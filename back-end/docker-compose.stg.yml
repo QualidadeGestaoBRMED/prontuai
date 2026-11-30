@@ -23,6 +23,9 @@ services:
       - RATE_LIMIT_JOBS_PER_MINUTE=${RATE_LIMIT_JOBS_PER_MINUTE:-600}
       - RATE_LIMIT_NOTIFICATIONS_PER_MINUTE=${RATE_LIMIT_NOTIFICATIONS_PER_MINUTE:-240}
       - RATE_LIMIT_UPLOAD_TOKEN_PER_MINUTE=${RATE_LIMIT_UPLOAD_TOKEN_PER_MINUTE:-240}
+      # Cache em disco da ficha lida pelo 4o mini: texto igual não é enviado de
+      # novo, nem depois de um deploy. No volume de dados; contém trechos da ficha.
+      - FICHA_CACHE_DIR=${FICHA_CACHE_DIR:-/app/data/ficha_cache}
       # Headers de proxy só são aceitos vindos destas origens
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
       # Observabilidade: métricas saem por OTLP para o otel-collector da stack
