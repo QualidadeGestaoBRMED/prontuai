@@ -626,7 +626,7 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                     </>
                   ) : (
                     <>
-                      <div className="sugg-val none">Sem sugestão</div>
+                      <div className="sugg-val none">Revisão</div>
                       <p className="sugg-expl">
                         {(analise.motivo_sem_sugestao && SEM_SUGESTAO[analise.motivo_sem_sugestao]) ||
                           SUGESTAO_INDISPONIVEL}
