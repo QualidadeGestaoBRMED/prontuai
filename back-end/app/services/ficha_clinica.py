@@ -355,6 +355,7 @@ def extrair_ficha(
     *,
     usar_llm: bool = True,
     valores_conhecidos: Iterable[Optional[str]] = (),
+    falhas: Optional[list[str]] = None,
 ) -> FichaClinica | None:
     """Lê a ficha clínica do texto: regras, e o 4o mini só para o que ficou `nao_informado`.
 
@@ -366,6 +367,9 @@ def extrair_ficha(
     `valores_conhecidos` recebe o que o pipeline local já extraiu do documento (nome, CPF,
     CNPJ) para reforçar a redação e a conferência antes do envio — mesmo contrato de
     `redigir_para_llm`/`verificar_payload`.
+
+    `falhas`, quando passada, recebe o nome do erro se a chamada ao 4o mini falhar: quem guarda o
+    resultado sabe que vale tentar de novo.
 
     Devolve `None` quando nem regras nem LLM acharam nada (caso sem sugestão). Nunca levanta.
     """
@@ -408,6 +412,8 @@ def extrair_ficha(
     except Exception as exc:
         # Só o nome da exceção: ValidationError carrega a saída do modelo, que tem trechos da ficha.
         logger.warning("ficha_clinica: chamada ao LLM falhou (%s)", type(exc).__name__)
+        if falhas is not None:
+            falhas.append(type(exc).__name__)
         return resultado_regras
     if resposta is None:
         return resultado_regras

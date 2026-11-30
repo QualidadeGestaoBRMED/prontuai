@@ -59,6 +59,7 @@ from app.core.db.models import (
     FaixaNormalidadeModel,
     DocumentoLayoutModel,
     CondutaSugestaoModel,
+    CondutaCalculoModel,
     CondutaExibicaoModel,
     CondutaDecisaoModel,
 )
@@ -2604,6 +2605,42 @@ class PostgresUserDatabase:
                 return None
             return {"id": m.id, "features_hash": m.features_hash, "versao_modelo": m.versao_modelo,
                     "resposta": m.resposta, "criado_em": m.criado_em}
+        finally:
+            session.close()
+
+    def registrar_conduta_calculo(
+        self, document_id: str, entrada_hash: str, sugestao_id: int, ficha_fonte: Optional[str],
+    ) -> None:
+        """Aponta a entrada para a sugestão que a respondeu; calculada duas vezes, vale a última."""
+        session = self._get_session()
+        try:
+            session.merge(CondutaCalculoModel(
+                document_id=document_id, entrada_hash=entrada_hash, sugestao_id=sugestao_id,
+                ficha_fonte=ficha_fonte, criado_em=datetime.utcnow(),
+            ))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def obter_conduta_calculo(self, document_id: str, entrada_hash: str) -> Optional[dict]:
+        """A sugestão guardada para essa entrada do documento, ou None."""
+        session = self._get_session()
+        try:
+            par = (
+                session.query(CondutaCalculoModel, CondutaSugestaoModel)
+                .join(CondutaSugestaoModel, CondutaSugestaoModel.id == CondutaCalculoModel.sugestao_id)
+                .filter(CondutaCalculoModel.document_id == document_id,
+                        CondutaCalculoModel.entrada_hash == entrada_hash,
+                        CondutaSugestaoModel.resposta.isnot(None))
+                .first()
+            )
+            if not par:
+                return None
+            calculo, m = par
+            return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte}
         finally:
             session.close()
 

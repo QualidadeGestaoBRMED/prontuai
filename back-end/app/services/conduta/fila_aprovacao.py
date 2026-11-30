@@ -38,6 +38,12 @@ class Guardada:
     def ler(self, features_hash):
         return user_db.ultima_conduta_sugestao(self.document_id, features_hash)
 
+    def ler_calculo(self, entrada_hash):
+        return user_db.obter_conduta_calculo(self.document_id, entrada_hash)
+
+    def gravar_calculo(self, entrada_hash, sugestao_id, ficha_fonte):
+        user_db.registrar_conduta_calculo(self.document_id, entrada_hash, sugestao_id, ficha_fonte)
+
     def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id):
         return user_db.registrar_conduta_sugestao(self.document_id, features_hash, cs.VERSAO_FEATURES, versao_modelo,
                                                   features, resposta, status_http, erro, duracao_ms, request_id)

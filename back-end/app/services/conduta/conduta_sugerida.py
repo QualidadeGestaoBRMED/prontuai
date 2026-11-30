@@ -34,6 +34,7 @@ import extrair_caso as _ec  # noqa: E402
 import montar_features as _mf  # noqa: E402
 import paciente as _paciente  # noqa: E402
 
+from app.core.config import settings  # noqa: E402
 from app.services import ficha_clinica as _fc  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,28 @@ _LISTAS = {"rx_torax__achados": "rx_torax_achado_", "rx_coluna__achados": "rx_co
            "ecg__achados": "ecg_achado_", "exame_fisico__achados": "exame_fisico_achado_"}
 
 
+# O que decide as features além do documento: o código que as monta. Entra no hash da entrada, para um deploy que
+# muda um leitor recalcular o que está guardado mesmo sem mudar a VERSAO.
+_APP = Path(__file__).resolve().parents[2]
+_FONTES_DO_EXTRATOR = sorted(Path(_LEITORES).glob("*.py")) + [
+    Path(__file__).resolve(), _APP / "services" / "ficha_clinica.py", _APP / "services" / "ficha_clinica_regras.py",
+    _APP / "models" / "ficha_clinica.py", _APP / "core" / "pii_redaction.py",
+]
+_HASH_EXTRATOR = hashlib.sha256(b"".join(p.read_bytes() for p in _FONTES_DO_EXTRATOR)).hexdigest()
+
+
+def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
+                 exames_brnet: Optional[list[str]] = None) -> str:
+    """Mesmo documento, mesmo extrator e mesma ficha = mesmas features: não remonta nem chama o 4o mini de novo.
+    Os exames ausentes ficam de fora (aplicados a cada abertura); nome e CPF também (só reforçam a redação)."""
+    corpo = json.dumps({
+        "versao_features": VERSAO_FEATURES, "extrator": _HASH_EXTRATOR, "markdown": markdown, "data": data_documento,
+        "exames_ocr": list(exames_ocr or []), "exames_brnet": list(exames_brnet or []),
+        "ficha_llm": [settings.MODELO_GPT, _fc.PROMPT_VERSAO] if CONDUTA_FICHA_LLM else None,
+    }, sort_keys=True, default=str)
+    return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
+
+
 def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
     """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela."""
     return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), CONDUTA_FICHA_LLM))
@@ -169,15 +192,18 @@ def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = ()) -> dict
 def _ficha_plana_cache(entrada: str, valores_conhecidos: tuple[str, ...], usar_llm: bool) -> dict[str, Any]:
     # A abertura do documento remonta as features para achar a resposta guardada pelo hash: sem este cache, cada
     # abertura chamaria o 4o mini de novo (o cache em disco da ficha só existe com FICHA_CACHE_DIR).
-    f = _fc.extrair_ficha(entrada, usar_llm=usar_llm, valores_conhecidos=valores_conhecidos)
+    falhas: list[str] = []
+    f = _fc.extrair_ficha(entrada, usar_llm=usar_llm, valores_conhecidos=valores_conhecidos, falhas=falhas)
+    # Chamada ao 4o mini que falhou: o resultado serve para agora, mas não é guardado no banco.
+    falhou = {"llm_falhou": True} if falhas else {}
     if f is None:
-        return {"fonte": "sem_ficha"}
+        return {"fonte": "sem_ficha", **falhou}
     f = f.model_dump()
     sv = f["sinais_vitais"]
     plano: dict[str, Any] = {
         "pa_sistolica": sv["pa_sistolica"], "pa_diastolica": sv["pa_diastolica"], "freq_cardiaca": sv["freq_cardiaca"],
         "peso": sv["peso_kg"], "altura": sv["altura_cm"], "imc": sv["imc"], "circ_abdominal": sv["circ_abdominal_cm"],
-        "fonte": f["fonte"], "n_outros_achados": len(f["outros_achados_relevantes"]),
+        "fonte": f["fonte"], "n_outros_achados": len(f["outros_achados_relevantes"]), **falhou,
     }
     for k, c in f["anamnese"].items():
         plano[k] = c["valor"]
@@ -217,9 +243,11 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
     caso, _ = _ec.extrair_caso(doc, markdown)
     entrada, _ = _ec.separar_rotulo(markdown)
     caso["ficha"] = _ficha_plana(entrada, valores_conhecidos)
+    llm_falhou = caso["ficha"].pop("llm_falhou", False)
     linha = _mf.montar_features(caso)
     # De onde veio a ficha (regras, regras+llm, llm, sem_ficha): fica na resposta, não vai ao modelo (_NUNCA_SAI).
     linha["ficha_fonte"] = caso["ficha"].get("fonte")
+    linha["ficha_llm_falhou"] = llm_falhou
     _travas_da_ficha(linha)
     # Listas viram uma coluna sim/não por valor, como no gerar_parquet; o serviço de ML completa as ausentes com "nao".
     for col, prefixo in _LISTAS.items():
@@ -232,7 +260,7 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
 
 
 _NUNCA_SAI = {"versao_features", "document_id", "data", "base_origem", "paciente_sexo", "paciente_sexo_fonte",
-              "alertas_laboratorio", "ficha_fonte", "fonte"}
+              "alertas_laboratorio", "ficha_fonte", "ficha_llm_falhou", "fonte"}
 
 
 def _nunca_sai(coluna: str) -> bool:
@@ -303,11 +331,14 @@ _ESPECIALIDADES = {"clinica_medica": "clínica médica", "otorrinolaringologia":
 
 
 class Guardada(Protocol):
-    """Trilha das chamadas ao ml-exams do documento (tabela conduta_sugestoes, só linhas novas)."""
+    """Trilha das chamadas ao ml-exams do documento (tabela conduta_sugestoes, só linhas novas) e o resultado de
+    cada entrada já calculada (conduta_calculos)."""
 
     def ler(self, features_hash: str) -> Optional[dict]: ...
     def gravar(self, features_hash: str, features: dict, versao_modelo: Optional[str], resposta: Optional[dict],
                status_http: Optional[int], erro: Optional[str], duracao_ms: int, request_id: str) -> Optional[int]: ...
+    def ler_calculo(self, entrada_hash: str) -> Optional[dict]: ...
+    def gravar_calculo(self, entrada_hash: str, sugestao_id: int, ficha_fonte: Optional[str]) -> None: ...
 
 
 def hash_features(features: dict) -> str:
@@ -322,13 +353,25 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
-    request id), e a resposta bem-sucedida é reaproveitada enquanto as features do documento não mudam: abrir o
-    documento de novo não chama o POST /prever. Depois de uma falha, a próxima abertura tenta de novo.
+    request id), e a resposta bem-sucedida é reaproveitada. Com a mesma entrada (`hash_entrada`), abrir o documento
+    de novo devolve o que está guardado sem remontar as features, sem 4o mini e sem POST /prever; com entrada nova e
+    features iguais, só o POST /prever é poupado. Depois de uma falha (modelo ou 4o mini), a próxima abertura tenta
+    de novo.
     """
     base = {"conduta_sugerida": None, "motivo_sem_sugestao": None, "versao_modelo": None, "confianca_calibrada": False,
             "versao_features": VERSAO_FEATURES}
     if not (markdown or "").strip():
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
+    entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet)
+    if guardada is not None:
+        try:
+            calculo = guardada.ler_calculo(entrada)
+        except Exception as exc:  # noqa: BLE001 — sem a tabela, calcula como antes
+            logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
+            calculo = None
+        if calculo:
+            return _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
+                                       calculo.get("id"), calculo.get("ficha_fonte"))
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos)
     except Exception as exc:  # noqa: BLE001
@@ -344,7 +387,6 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             logger.warning(f"[CONDUTA] Falha ao ler a resposta guardada: {type(exc).__name__}")
     if anterior:
         resp, guardada_em, sugestao_id = anterior["resposta"], anterior.get("criado_em"), anterior.get("id")
-        caso_id = ((resp.get("resultados") or [{}])[0]).get("caso_id")
     else:
         # caso_id: o id da chamada no ml-exams (aparece na tela para achar o caso no log do serviço).
         request_id, caso_id, inicio = uuid.uuid4().hex, uuid.uuid4().hex, time.monotonic()
@@ -371,11 +413,21 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         if resp is None:
             return {**base, "motivo_sem_sugestao": "CONFIANCA_BAIXA", "erro_modelo": erro, "sugestao_id": sugestao_id,
                     "caso_id": caso_id, "request_id": request_id}
+    if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
+        try:
+            guardada.gravar_calculo(entrada, sugestao_id, linha.get("ficha_fonte"))
+        except Exception as exc:  # noqa: BLE001 — não guardar só faz a próxima abertura recalcular
+            logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
+    return _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"))
+
+
+def _saida_com_resposta(resp: dict, exames_ausentes: list[str], base: dict, guardada_em: Any,
+                        sugestao_id: Optional[int], ficha_fonte: Optional[str]) -> dict[str, Any]:
     out = _conduta_da_resposta(resp, exames_ausentes, base)
     out["sugestao_guardada_em"] = guardada_em.isoformat() if hasattr(guardada_em, "isoformat") else guardada_em
     out["sugestao_id"] = sugestao_id
-    out["ficha_fonte"] = linha.get("ficha_fonte")
-    out["caso_id"] = caso_id
+    out["ficha_fonte"] = ficha_fonte
+    out["caso_id"] = ((resp.get("resultados") or [{}])[0]).get("caso_id")
     return out
 
 

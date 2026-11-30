@@ -488,6 +488,18 @@ class CondutaSugestaoModel(Base):
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class CondutaCalculoModel(Base):
+    """Entrada já calculada da conduta (migration 021): com o mesmo texto, extrator, exames e ficha, a abertura usa a
+    sugestão apontada aqui sem remontar as features. Sem nome, CPF nem texto: só o hash."""
+    __tablename__ = "conduta_calculos"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    entrada_hash = Column(String(64), primary_key=True)
+    sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="CASCADE"), nullable=False)
+    ficha_fonte = Column(String, nullable=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class CondutaExibicaoModel(Base):
     """Cada vez que a tela Conduta Médica mostrou a sugestão (ou a falta dela) a alguém (migration 020)."""
     __tablename__ = "conduta_exibicoes"

@@ -226,6 +226,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 020 necessária: tabelas da conduta sugerida não existem")
             migrations_needed.append("020_add_conduta_sugestoes.sql")
 
+        # Verificar migration 021: cálculo da conduta guardado por entrada (não relê o documento a cada abertura).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='conduta_calculos'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 021 necessária: tabela conduta_calculos não existe")
+            migrations_needed.append("021_add_conduta_calculos.sql")
+
         cursor.close()
         conn.close()
 

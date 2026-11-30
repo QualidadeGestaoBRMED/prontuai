@@ -14,6 +14,14 @@ RESPOSTA = {"versao_modelo": "teste-v1", "versao_features": cs.VERSAO_FEATURES,
 class Memoria:
     def __init__(self):
         self.linhas = []
+        self.calculos = {}
+
+    def ler_calculo(self, entrada_hash):
+        c = self.calculos.get(entrada_hash)
+        return {**self.linhas[c[0] - 1], "ficha_fonte": c[1]} if c else None
+
+    def gravar_calculo(self, entrada_hash, sugestao_id, ficha_fonte):
+        self.calculos[entrada_hash] = (sugestao_id, ficha_fonte)
 
     def ler(self, features_hash):
         ok = [l for l in self.linhas if l["features_hash"] == features_hash and l["resposta"] is not None]
@@ -120,7 +128,7 @@ def test_contrato_v13_confianca_da_zona_achado_contexto_e_motivos():
 def test_ficha_com_4o_mini_ligado_passa_valores_conhecidos_e_chama_uma_vez(monkeypatch, chamadas):
     vistos = []
 
-    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=()):
+    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=(), falhas=None):
         vistos.append((usar_llm, valores_conhecidos))
         return None
 
@@ -136,10 +144,69 @@ def test_ficha_com_4o_mini_ligado_passa_valores_conhecidos_e_chama_uma_vez(monke
 def test_ficha_so_regras_com_a_variavel_desligada(monkeypatch, chamadas):
     vistos = []
 
-    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=()):
+    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=(), falhas=None):
         vistos.append(usar_llm)
         return None
 
     monkeypatch.setattr(cs._fc, "extrair_ficha", extrair_falso)
     cs.sugerir(MD, "2026-11-25", [], [], [], Memoria())
     assert vistos == [False]
+
+
+def _ficha_contada(monkeypatch, falhar=False):
+    vistos = []
+
+    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=(), falhas=None):
+        vistos.append(usar_llm)
+        if falhar:
+            falhas.append("APITimeoutError")
+        return None
+
+    monkeypatch.setattr(cs, "CONDUTA_FICHA_LLM", True)
+    monkeypatch.setattr(cs._fc, "extrair_ficha", extrair_falso)
+    return vistos
+
+
+def test_depois_de_reiniciar_usa_o_guardado_sem_remontar_as_features(monkeypatch, chamadas):
+    vistos = _ficha_contada(monkeypatch)
+    memoria = Memoria()
+    a = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    cs._ficha_plana_cache.cache_clear()  # deploy ou reinício: a memória some, o banco fica
+    monkeypatch.setattr(cs, "features_do_documento", lambda *a, **k: pytest.fail("remontou as features"))
+    b = cs.sugerir(MD, "2026-11-25", ["AUDIOMETRIA"], [], [], memoria)
+    assert len(vistos) == len(chamadas) == 1
+    assert b["sugestao_id"] == a["sugestao_id"] and b["ficha_fonte"] == "sem_ficha" and b["sugestao_guardada_em"]
+    assert b["conduta_sugerida"]["situacao_aso"] == "RETIDO"  # exame ausente continua aplicado na abertura
+
+
+def test_extrator_novo_recalcula(monkeypatch, chamadas):
+    vistos = _ficha_contada(monkeypatch)
+    memoria = Memoria()
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    cs._ficha_plana_cache.cache_clear()
+    monkeypatch.setattr(cs, "_HASH_EXTRATOR", "outro")
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert len(vistos) == 2 and len(chamadas) == 1  # features iguais: o modelo não é chamado de novo
+    assert len(memoria.calculos) == 2
+
+
+def test_falha_do_4o_mini_nao_fica_guardada(monkeypatch, chamadas):
+    _ficha_contada(monkeypatch, falhar=True)
+    memoria = Memoria()
+    r = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert r["conduta_sugerida"] and not memoria.calculos
+    assert "ficha_llm_falhou" not in chamadas[0][0]["features"] and "llm_falhou" not in chamadas[0][0]["features"]
+    vistos = _ficha_contada(monkeypatch)
+    cs._ficha_plana_cache.cache_clear()
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert vistos == [True] and len(memoria.calculos) == 1
+
+
+def test_sem_a_tabela_de_calculos_a_sugestao_continua_saindo(chamadas):
+    class SemTabela(Memoria):
+        def ler_calculo(self, entrada_hash):
+            raise RuntimeError("relation does not exist")
+
+        gravar_calculo = ler_calculo
+
+    assert cs.sugerir(MD, "2026-11-25", [], [], [], SemTabela())["conduta_sugerida"]
