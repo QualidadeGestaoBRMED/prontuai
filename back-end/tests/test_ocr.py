@@ -78,6 +78,13 @@ def test_extrair_cnpj_regex():
     assert ocr_service.extrair_cnpj_regex(markdown) == "12345678000195"
 
 
+def test_extrair_cnpj_regex_aceita_virgula_no_lugar_do_ponto():
+    # STC-1182: o OCR trocou o ponto por vírgula ("12,345,678/0001-95") em 3 documentos
+    # de novembro/2026 e o CNPJ ficava vazio ("cnpj é obrigatório"). Mesmo CNPJ do teste acima.
+    assert ocr_service.extrair_cnpj_regex("## CNPJ: 12,345,678/0001-95") == "12345678000195"
+    assert ocr_service.extrair_cnpj_regex("Empresa X\n12,345.678/0001-95\n") == "12345678000195"
+
+
 def test_extrair_cnpj_regex_prioriza_voucher():
     """O CNPJ do voucher da BR MED vence o de laudos anexados ao mesmo PDF.
 
