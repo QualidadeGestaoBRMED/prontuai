@@ -120,6 +120,11 @@
       "chave": "hemoglobina_glicada",
       "nome": "Hemoglobina glicada",
       "descricao": ""
+    },
+    {
+      "chave": "questionario_sono",
+      "nome": "Questionário de sono e fadiga",
+      "descricao": "Questionário respondido pelo paciente; não tem laudo de resultado."
     }
   ],
   "regras": [
@@ -2178,6 +2183,94 @@
         ]
       },
       "notas": null
+    },
+    {
+      "chave": "prova_conteudo.questionario_sono",
+      "perfil": "questionario_sono",
+      "papel": "prova_conteudo",
+      "ordem": 100,
+      "padrao_nome": "^(?=.*SONO)(?=.*FADIGA)",
+      "condicao": {
+        "todos": [
+          {
+            "regex": "SONOLENTO DURANTE O DIA|ADORMECER ENQUANTO DIRIGE"
+          },
+          {
+            "regex": "PARA DE RESPIRAR|ENGASGA|IMC INDICE DE MASSA CORPORAL"
+          }
+        ]
+      },
+      "parametros": {},
+      "motivo": "questionário de sono e fadiga respondido",
+      "exemplos": {
+        "nome_sim": [
+          "QUESTIONARIO DE SONO E FADIGA"
+        ],
+        "nome_nao": [
+          "QUESTIONARIO DE SAUDE"
+        ],
+        "texto_sim": [
+          " VOCE FREQUENTEMENTE SE SENTE CANSADO EXAUSTO OU SONOLENTO DURANTE O DIA COMO POR EXEMPLO ADORMECER ENQUANTO DIRIGE 3 OBSERVOU ALGUEM OBSERVOU QUE VOCE PARA DE RESPIRAR OU ENGASGA "
+        ],
+        "texto_nao": [
+          " CIRCUITO DE SONO E FADIGA CAGE "
+        ]
+      },
+      "notas": "Novembro/2026: 2 questionários respondidos, citados só pelo nome na lista, estavam como faltantes e o revisor liberou. O conteúdo é o das perguntas, não um laudo. Não vê assinatura nem carimbo: um revisor rejeitou um deles por isso."
+    },
+    {
+      "chave": "prova_conteudo.vdrl",
+      "perfil": "sorologia",
+      "papel": "prova_conteudo",
+      "ordem": 110,
+      "padrao_nome": "^VDRL$",
+      "condicao": {
+        "regex": "REACAO DE V ?D ?R ?L.{0,300}REAGENTE"
+      },
+      "parametros": {},
+      "motivo": "reação de VDRL com resultado",
+      "exemplos": {
+        "nome_sim": [
+          "VDRL"
+        ],
+        "nome_nao": [
+          "VDRL QUANTITATIVO"
+        ],
+        "texto_sim": [
+          " REACAO DE V D R L DATA DE COLETA 28 10 2026 MATERIAL BIOLOGICO SORO METODO FLOCULACAO RESULTADO NAO REAGENTE "
+        ],
+        "texto_nao": [
+          " VDRL 28 10 2026 ESPIROMETRIA 28 10 2026 "
+        ]
+      },
+      "notas": "Novembro/2026: laudo de laboratório com 'Reação de V D R L' (letras separadas pelo OCR) e resultado, o exame vinha como faltante."
+    },
+    {
+      "chave": "prova_conteudo.colesterol_total",
+      "perfil": "lipidios",
+      "papel": "prova_conteudo",
+      "ordem": 120,
+      "padrao_nome": "^COLESTEROL TOTAL$",
+      "condicao": {
+        "regex": "COLESTEROL TOTAL METODO.{0,200}RESULTADO \\d"
+      },
+      "parametros": {},
+      "motivo": "colesterol total com método e resultado",
+      "exemplos": {
+        "nome_sim": [
+          "COLESTEROL TOTAL"
+        ],
+        "nome_nao": [
+          "COLESTEROL HDL"
+        ],
+        "texto_sim": [
+          " COLESTEROL TOTAL METODO ENZIMATICO MATERIAL SORO COLETADO EM 16 11 2026 RESULTADO 163 2 MG DL "
+        ],
+        "texto_nao": [
+          " COLESTEROL TOTAL 16 11 2026 RADIOGRAFIA DE TORAX PA "
+        ]
+      },
+      "notas": "Novembro/2026: laudo avulso de colesterol total (método, material, resultado) dentro de laudo de hemograma. Sem a regra só o lipidograma completo (3 de 4 componentes) provava o exame."
     }
   ]
 }
