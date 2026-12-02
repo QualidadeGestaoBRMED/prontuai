@@ -856,6 +856,19 @@
           },
           {
             "regex": "OLHO DIREITO OLHO ESQUERDO (?:S C |C C |SEM CORRECAO |COM CORRECAO )?20 \\d{2,3}\\b"
+          },
+          {
+            "todos": [
+              {
+                "regex": "\\bSNELLEN\\b"
+              },
+              {
+                "regex": "\\bOD 20 \\d{2,3}\\b"
+              },
+              {
+                "regex": "\\bOE 20 \\d{2,3}\\b"
+              }
+            ]
           }
         ]
       },
@@ -870,14 +883,15 @@
         ],
         "texto_sim": [
           " OLHO DIREITO 20 25 OLHO ESQUERDO 20 25 ",
-          " AV PARA LONGE OLHO DIREITO OLHO ESQUERDO S C 20 50 20 40 "
+          " AV PARA LONGE OLHO DIREITO OLHO ESQUERDO S C 20 50 20 40 ",
+          " ACUIDADE VISUAL SNELLEN OD 20 20 JAEGER OD J1 OE 20 20 OE J1 "
         ],
         "texto_nao": [
           " OLHO DIREITO OLHO ESQUERDO TESTE DE ISHIHARA ",
           " OLHO DIREITO 20 20 OLHO ESQUERDO "
         ]
       },
-      "notas": "'Snellen' está IMPRESSO no formulário da BR MED, preenchido ou em branco (2.570 ocorrências desde ago/26): a palavra não prova nada. Prova a fração anotada nos DOIS olhos, ou a tabela de oftalmologista (olhos como cabeçalho de coluna, 23 documentos de 14/09 a 19/10, todos preenchidos)."
+      "notas": "'Snellen' está IMPRESSO no formulário da BR MED, preenchido ou em branco (2.570 ocorrências desde ago/26): a palavra não prova nada. Prova a fração anotada nos DOIS olhos, ou a tabela de oftalmologista (olhos como cabeçalho de coluna, 23 documentos de 14/09 a 19/10, todos preenchidos). STC-1182 (02/12/2026): aceita também 'Snellen OD 20/20 … OE 20/20' (ficha de oftalmologista com OD/OE em vez de OLHO DIREITO/ESQUERDO). Replay em novembro: recupera 5 faltantes que o revisor liberou e 2 que ele rejeitou por 'Faltou: Avaliação oftalmológica' com o mesmo formulário (sem fundoscopia)."
     },
     {
       "chave": "prova_conteudo.acuidade_cromatica",
@@ -901,6 +915,19 @@
               },
               {
                 "regex": "OLHO DIREITO OLHO ESQUERDO (?:S C |C C |SEM CORRECAO |COM CORRECAO )?20 \\d{2,3}\\b"
+              },
+              {
+                "todos": [
+                  {
+                    "regex": "\\bSNELLEN\\b"
+                  },
+                  {
+                    "regex": "\\bOD 20 \\d{2,3}\\b"
+                  },
+                  {
+                    "regex": "\\bOE 20 \\d{2,3}\\b"
+                  }
+                ]
               }
             ]
           },
@@ -919,7 +946,8 @@
           "ACUIDADE VISUAL"
         ],
         "texto_sim": [
-          " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 TESTE DE ISHIHARA NORMAL "
+          " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 TESTE DE ISHIHARA NORMAL ",
+          " SNELLEN OD 20 20 OE 20 20 TESTE DE ISHIHARA NORMAL "
         ],
         "texto_nao": [
           " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 "
