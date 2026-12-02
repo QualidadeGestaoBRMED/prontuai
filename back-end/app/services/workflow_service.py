@@ -5,7 +5,7 @@ import unicodedata
 from typing import Dict, Any, Optional, List
 from fastapi import UploadFile
 from app.services import ocr_service, brmed_service, validacao_service
-from app.services import exam_catalog_source, laudo_evidencia, evidencia_laboratorio, identidade_laudo, layout_ocr
+from app.services import exam_catalog_source, laudo_evidencia, evidencia_laboratorio, identidade_laudo, layout_ocr, tipo_documento
 from app.services import data_exame, monitoramento_checagem, nomes_conhecidos, regras_identificacao, sinais_vitais
 from app.core.config import settings
 from app.core import metrics
@@ -1323,6 +1323,12 @@ async def _processar_documento_completo_impl(
             if business_error
             else "Não foi possível validar os exames devido à falha na consulta dos exames obrigatórios."
         )
+        # Homologação de atestado e atendimento assistencial não têm CNPJ nem exames do
+        # BR NET: dizer o que o documento é, em vez de repassar o erro da consulta.
+        tipo_nao_aso = tipo_documento.nao_aso(markdown_content)
+        if tipo_nao_aso:
+            mensagem_falha = tipo_documento.mensagem(tipo_nao_aso)
+            analise_falha = mensagem_falha
         # O documento já sai rejeitado pela falha; o aviso de outra pessoa vai
         # junto, no motivo e na Checklist de Campos. Ver `_outra_pessoa_sem_brnet`.
         outra_pessoa_falha, motivo_outra_pessoa = _outra_pessoa_sem_brnet(
