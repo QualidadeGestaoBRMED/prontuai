@@ -65,6 +65,7 @@ export interface PontoAcuracia {
   ext_atendimento_nao_registrado?: number;
   ext_outro_ticket?: number;
   ext_cliente_autorizou?: number;
+  ext_exame_nao_exigido?: number;
   ext_outro?: number;
   /** Histórico anterior ao modal, achado por palavra-chave na justificativa. */
   ext_sem_codigo?: number;
