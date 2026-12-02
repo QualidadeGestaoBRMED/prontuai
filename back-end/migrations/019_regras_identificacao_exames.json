@@ -1282,7 +1282,7 @@
       "ordem": 110,
       "padrao_nome": "TRIGLICER|LIPIDOGRAMA|COLESTEROL",
       "condicao": {
-        "regex": "(TRIGLICER|COLESTEROL).{0,150}MG ?DL"
+        "regex": "(TRIGLICER|COLESTEROL).{0,300}MG ?DL"
       },
       "parametros": {
         "tipo": "LIPIDES",
@@ -1296,13 +1296,14 @@
           "LIPIDOGRAMA"
         ],
         "texto_sim": [
-          " TRIGLICERIDES RESULTADO 140 MG DL "
+          " TRIGLICERIDES RESULTADO 140 MG DL ",
+          " COLESTEROL TOTAL METODO ENZIMATICO MATERIAL SORO COLETADO EM 16 11 2026 07 33 LIBERADO POR FULANO LIBERADO EM 17 11 2026 16 13 RESULTADO 163 2 MG DL "
         ],
         "texto_nao": [
           " COLESTEROL TOTAL 10 10 2026 "
         ]
       },
-      "notas": null
+      "notas": "STC-1182 (02/12/2026): janela do resultado de 150 para 300 caracteres. Laudo avulso de colesterol (método, material, coleta, liberação) tem o resultado a mais de 150 caracteres do nome. Replay em novembro: +4 exames que o revisor liberou, 0 que ele apontou."
     },
     {
       "chave": "marca_laudo.ggt",
@@ -1593,7 +1594,7 @@
       "ordem": 70,
       "padrao_nome": "VDRL",
       "condicao": {
-        "regex": "VDRL|SIFILIS"
+        "regex": "\\bV ?D ?R ?L\\b|SIFILIS"
       },
       "parametros": {},
       "motivo": null,
@@ -1602,10 +1603,11 @@
           "VDRL"
         ],
         "texto_sim": [
-          " SIFILIS NAO REAGENTE "
+          " SIFILIS NAO REAGENTE ",
+          " REACAO DE V D R L DATA DE COLETA "
         ]
       },
-      "notas": null
+      "notas": "STC-1182 (02/12/2026): aceita 'V D R L' com letras separadas (saída do OCR). Replay em novembro: +2 exames que o revisor liberou, 0 que ele apontou."
     },
     {
       "chave": "sorologia_analito.hiv",
