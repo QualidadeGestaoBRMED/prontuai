@@ -402,6 +402,9 @@ acc AS (
                            AND j.jeitinho AND j.motivo_externo = 'CLIENTE_AUTORIZOU')       AS ext_cliente_autorizou,
         count(*) FILTER (WHERE ((j.ia_status = 'validated' AND j.humano_status = 'rejected')
                              OR (j.ia_status = 'pending' AND j.humano_status = 'validated'))
+                           AND j.jeitinho AND j.motivo_externo = 'EXAME_NAO_EXIGIDO')       AS ext_exame_nao_exigido,
+        count(*) FILTER (WHERE ((j.ia_status = 'validated' AND j.humano_status = 'rejected')
+                             OR (j.ia_status = 'pending' AND j.humano_status = 'validated'))
                            AND j.jeitinho AND j.motivo_externo = 'OUTRO')                   AS ext_outro,
         count(*) FILTER (WHERE ((j.ia_status = 'validated' AND j.humano_status = 'rejected')
                              OR (j.ia_status = 'pending' AND j.humano_status = 'validated'))
@@ -663,6 +666,7 @@ SELECT jsonb_pretty(jsonb_build_object(
                    'ext_atendimento_nao_registrado', ext_atendimento_nao_registrado,
                    'ext_outro_ticket',      ext_outro_ticket,
                    'ext_cliente_autorizou', ext_cliente_autorizou,
+                   'ext_exame_nao_exigido', ext_exame_nao_exigido,
                    'ext_outro',             ext_outro,
                    'ext_sem_codigo',        ext_sem_codigo,
                    'mot_exame_nao_detectado', mot_exame_nao_detectado,

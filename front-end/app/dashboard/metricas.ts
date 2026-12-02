@@ -1581,6 +1581,7 @@ export function calcularVisao({ dados, filtro, comparar, verTodasClinicas }: Opc
     ATENDIMENTO_NAO_REGISTRADO: "ext_atendimento_nao_registrado",
     OUTRO_TICKET: "ext_outro_ticket",
     CLIENTE_AUTORIZOU: "ext_cliente_autorizou",
+    EXAME_NAO_EXIGIDO: "ext_exame_nao_exigido",
     OUTRO: "ext_outro",
   };
   const motivosExternos = [

@@ -837,6 +837,27 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
 
                 {errou && (
                   <div className="grid gap-[18px]">
+                    {/* STC-1182: em novembro/2026, 13 liberações de "a IA apontou falta"
+                        foram marcadas como "Errou" quando o exame de fato não estava no
+                        documento e o motivo era de fora (feito por parceiro, demissional,
+                        outro ticket). O painel contou erro da IA. */}
+                    {liberandoContraIA && ia && ia.faltantes.length > 0 && (
+                      <p
+                        role="note"
+                        className="rounded-md bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+                      >
+                        A IA apontou {ia.faltantes.length === 1 ? "um exame faltante" : `${ia.faltantes.length} exames faltantes`}.
+                        Se eles realmente não estão no documento e você liberou por outro motivo (feito por fora,
+                        demissional, outro ticket, cliente autorizou), a IA acertou.{" "}
+                        <button
+                          type="button"
+                          className="font-semibold text-foreground underline underline-offset-2"
+                          onClick={() => escolherVeredito("acertou")}
+                        >
+                          Foi motivo externo
+                        </button>
+                      </p>
+                    )}
                     <section className={ESTILO.passo}>
                       <p className={ESTILO.pergunta}>
                         Onde ela errou? <span className={ESTILO.dica}>pode marcar mais de um</span>
