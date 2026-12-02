@@ -253,6 +253,11 @@ export const MOTIVOS_EXTERNOS: Array<{ codigo: MotivoExterno; rotulo: string; fr
     frase: "Os exames apontados são de outro ticket ou foram lançados duas vezes.",
   },
   { codigo: "CLIENTE_AUTORIZOU", rotulo: "Cliente autorizou liberar sem o exame", frase: "Liberado sem o exame, autorizado pelo cliente." },
+  {
+    codigo: "EXAME_NAO_EXIGIDO",
+    rotulo: "O atendimento não leva esse exame (ex.: demissional)",
+    frase: "O BRNET pediu exame que esse tipo de atendimento não leva (ex.: demissional ou grade menor que o pedido).",
+  },
   { codigo: "OUTRO", rotulo: "Outro", frase: "" },
 ];
 
@@ -263,6 +268,7 @@ export type MotivoExterno =
   | "ATENDIMENTO_NAO_REGISTRADO"
   | "OUTRO_TICKET"
   | "CLIENTE_AUTORIZOU"
+  | "EXAME_NAO_EXIGIDO"
   | "OUTRO";
 
 /** Um par (motivo, exame) — o que a IA errou e onde. */

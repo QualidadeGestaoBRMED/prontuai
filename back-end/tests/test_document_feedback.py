@@ -542,6 +542,15 @@ def test_motivo_externo_nao_aceita_problema_apontado(monkeypatch):
     assert exc.value.status_code == 422
 
 
+def test_motivo_externo_exame_nao_exigido_e_valido_e_gravado(monkeypatch):
+    """STC-1182: o BRNET pediu a mais (demissional só com clínico); a IA acertou
+    ao apontar a falta e o revisor liberou por motivo de fora."""
+    banco = BancoFalso([documento()])
+    mod = carregar(monkeypatch, banco)
+    salvar(mod, banco, DocumentFeedbackInput(status="IA_CORRETA", motivo_externo="EXAME_NAO_EXIGIDO"))
+    assert banco.gravados[-1].motivo_externo == "EXAME_NAO_EXIGIDO"
+
+
 def test_reavaliar_sem_motivo_apaga_o_motivo_anterior(monkeypatch):
     """O upsert reescreve o parecer inteiro: trocar para "a IA errou" não pode
     deixar o motivo externo da versão anterior grudado."""

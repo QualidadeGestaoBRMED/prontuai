@@ -126,6 +126,12 @@ CATEGORIAS: frozenset[str] = CATEGORIAS_EXAME | CATEGORIAS_DOCUMENTO
 #     expedição em aberto) quando a IA consultou.
 # Os dois, aprovados, também deixam de contar como falha técnica no painel: a
 # IA não falhou, o dado de fora é que não batia.
+#
+# STC-1182 (02/12/2026): EXAME_NAO_EXIGIDO. Em novembro, 5 de 9 liberações de
+# "o exame que a IA apontou não está no documento" eram o mesmo caso: o BRNET
+# pediu um exame que o atendimento não leva (demissional só com clínico, grade
+# do ASO menor que o pedido). A IA acertou ao apontar a falta; sem opção própria
+# o revisor ia por "Errou" e o painel contava erro dela.
 MOTIVOS_EXTERNOS: frozenset[str] = frozenset({
     "EXAME_POR_FORA",               # feito em parceiro ou registrado em outro sistema
     "GUIA_NAO_ANEXADA",             # a clínica não anexou o voucher/guia; os exames estão no PDF
@@ -133,6 +139,7 @@ MOTIVOS_EXTERNOS: frozenset[str] = frozenset({
     "ATENDIMENTO_NAO_REGISTRADO",   # o atendimento ainda não estava registrado no BRNET
     "OUTRO_TICKET",                 # enviado em duplicidade, ou os exames são de outro ticket
     "CLIENTE_AUTORIZOU",            # liberação sem o exame, autorizada pelo cliente
+    "EXAME_NAO_EXIGIDO",            # o BRNET pediu a mais: o tipo de atendimento (ex.: demissional) não leva o exame
     "OUTRO",                        # contado em `notes`, que aí é obrigatório
 })
 
