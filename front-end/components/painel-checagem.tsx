@@ -34,6 +34,8 @@ import { authFetch } from "@/lib/auth-fetch"
  */
 export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: number }) {
   const [selectedResult, setSelectedResult] = useState<ProcessResult | null>(null)
+  // Ordem dos documentos na tela, informada pela tabela: as setas do modal andam por ela.
+  const [ordemVisivel, setOrdemVisivel] = useState<string[]>([])
   const [documentPreviewUrl, setDocumentPreviewUrl] = useState<string | null>(null)
   // Os bytes do mesmo PDF, para o visualizador do modal (ver `VisualizadorPdf`).
   const [documentPreviewBlob, setDocumentPreviewBlob] = useState<Blob | null>(null)
@@ -417,6 +419,20 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
     reviewTimer.abrir(id)
   }, [reviewTimer])
 
+  // Anterior e próximo na ordem da tabela. O cronômetro da revisão fecha o documento
+  // que sai e abre o que entra, como se o revisor tivesse fechado e clicado no outro.
+  const indiceAtual = selectedResult ? ordemVisivel.indexOf(selectedResult.id) : -1
+  const irParaVizinho = useCallback(
+    (delta: number) => {
+      if (!selectedResult) return
+      const id = ordemVisivel[ordemVisivel.indexOf(selectedResult.id) + delta]
+      if (!id) return
+      reviewTimer.fechar(selectedResult.id)
+      handleViewDetails(id)
+    },
+    [selectedResult, ordemVisivel, reviewTimer, handleViewDetails],
+  )
+
   // `?viewId=<id>` (o "Copiar link" do modal) abre o documento, esteja ele na
   // página carregada ou não. Fora da página, abre mesmo que ele não esteja na
   // fila da Checagem, como o Histórico faz.
@@ -498,6 +514,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
             onAprovar={handleAprovar}
             onRejeitar={(id) => handleRejeitar(id)}
             onViewDetails={handleViewDetails}
+            onOrdemVisivel={setOrdemVisivel}
             serverPagination={{
               page,
               totalPages,
@@ -544,6 +561,16 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           }
         }}
         result={selectedResult}
+        entreDocumentos={
+          indiceAtual >= 0
+            ? {
+                posicao: indiceAtual + 1,
+                total: ordemVisivel.length,
+                onAnterior: indiceAtual > 0 ? () => irParaVizinho(-1) : undefined,
+                onProximo: indiceAtual < ordemVisivel.length - 1 ? () => irParaVizinho(1) : undefined,
+              }
+            : undefined
+        }
         onViewDocument={selectedResult ? () => handleViewDocument(selectedResult) : undefined}
         onAbrirPdfExterno={
           selectedResult ? () => reviewTimer.registrarPdfExterno(selectedResult.id) : undefined
