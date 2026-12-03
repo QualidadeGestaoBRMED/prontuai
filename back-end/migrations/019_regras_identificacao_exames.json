@@ -120,6 +120,11 @@
       "chave": "hemoglobina_glicada",
       "nome": "Hemoglobina glicada",
       "descricao": ""
+    },
+    {
+      "chave": "questionario_sono",
+      "nome": "Questionário de sono e fadiga",
+      "descricao": "Questionário respondido pelo paciente; não tem laudo de resultado."
     }
   ],
   "regras": [
@@ -851,6 +856,19 @@
           },
           {
             "regex": "OLHO DIREITO OLHO ESQUERDO (?:S C |C C |SEM CORRECAO |COM CORRECAO )?20 \\d{2,3}\\b"
+          },
+          {
+            "todos": [
+              {
+                "regex": "\\bSNELLEN\\b"
+              },
+              {
+                "regex": "\\bOD 20 \\d{2,3}\\b"
+              },
+              {
+                "regex": "\\bOE 20 \\d{2,3}\\b"
+              }
+            ]
           }
         ]
       },
@@ -865,14 +883,15 @@
         ],
         "texto_sim": [
           " OLHO DIREITO 20 25 OLHO ESQUERDO 20 25 ",
-          " AV PARA LONGE OLHO DIREITO OLHO ESQUERDO S C 20 50 20 40 "
+          " AV PARA LONGE OLHO DIREITO OLHO ESQUERDO S C 20 50 20 40 ",
+          " ACUIDADE VISUAL SNELLEN OD 20 20 JAEGER OD J1 OE 20 20 OE J1 "
         ],
         "texto_nao": [
           " OLHO DIREITO OLHO ESQUERDO TESTE DE ISHIHARA ",
           " OLHO DIREITO 20 20 OLHO ESQUERDO "
         ]
       },
-      "notas": "'Snellen' está IMPRESSO no formulário da BR MED, preenchido ou em branco (2.570 ocorrências desde ago/26): a palavra não prova nada. Prova a fração anotada nos DOIS olhos, ou a tabela de oftalmologista (olhos como cabeçalho de coluna, 23 documentos de 14/09 a 19/10, todos preenchidos)."
+      "notas": "'Snellen' está IMPRESSO no formulário da BR MED, preenchido ou em branco (2.570 ocorrências desde ago/26): a palavra não prova nada. Prova a fração anotada nos DOIS olhos, ou a tabela de oftalmologista (olhos como cabeçalho de coluna, 23 documentos de 14/09 a 19/10, todos preenchidos). STC-1182 (02/12/2026): aceita também 'Snellen OD 20/20 … OE 20/20' (ficha de oftalmologista com OD/OE em vez de OLHO DIREITO/ESQUERDO). Replay em novembro: recupera 5 faltantes que o revisor liberou e 2 que ele rejeitou por 'Faltou: Avaliação oftalmológica' com o mesmo formulário (sem fundoscopia)."
     },
     {
       "chave": "prova_conteudo.acuidade_cromatica",
@@ -896,6 +915,19 @@
               },
               {
                 "regex": "OLHO DIREITO OLHO ESQUERDO (?:S C |C C |SEM CORRECAO |COM CORRECAO )?20 \\d{2,3}\\b"
+              },
+              {
+                "todos": [
+                  {
+                    "regex": "\\bSNELLEN\\b"
+                  },
+                  {
+                    "regex": "\\bOD 20 \\d{2,3}\\b"
+                  },
+                  {
+                    "regex": "\\bOE 20 \\d{2,3}\\b"
+                  }
+                ]
               }
             ]
           },
@@ -914,7 +946,8 @@
           "ACUIDADE VISUAL"
         ],
         "texto_sim": [
-          " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 TESTE DE ISHIHARA NORMAL "
+          " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 TESTE DE ISHIHARA NORMAL ",
+          " SNELLEN OD 20 20 OE 20 20 TESTE DE ISHIHARA NORMAL "
         ],
         "texto_nao": [
           " OLHO DIREITO 20 20 OLHO ESQUERDO 20 20 "
@@ -1249,7 +1282,7 @@
       "ordem": 110,
       "padrao_nome": "TRIGLICER|LIPIDOGRAMA|COLESTEROL",
       "condicao": {
-        "regex": "(TRIGLICER|COLESTEROL).{0,150}MG ?DL"
+        "regex": "(TRIGLICER|COLESTEROL).{0,300}MG ?DL"
       },
       "parametros": {
         "tipo": "LIPIDES",
@@ -1263,13 +1296,14 @@
           "LIPIDOGRAMA"
         ],
         "texto_sim": [
-          " TRIGLICERIDES RESULTADO 140 MG DL "
+          " TRIGLICERIDES RESULTADO 140 MG DL ",
+          " COLESTEROL TOTAL METODO ENZIMATICO MATERIAL SORO COLETADO EM 16 11 2026 07 33 LIBERADO POR FULANO LIBERADO EM 17 11 2026 16 13 RESULTADO 163 2 MG DL "
         ],
         "texto_nao": [
           " COLESTEROL TOTAL 10 10 2026 "
         ]
       },
-      "notas": null
+      "notas": "STC-1182 (02/12/2026): janela do resultado de 150 para 300 caracteres. Laudo avulso de colesterol (método, material, coleta, liberação) tem o resultado a mais de 150 caracteres do nome. Replay em novembro: +4 exames que o revisor liberou, 0 que ele apontou."
     },
     {
       "chave": "marca_laudo.ggt",
@@ -1560,7 +1594,7 @@
       "ordem": 70,
       "padrao_nome": "VDRL",
       "condicao": {
-        "regex": "VDRL|SIFILIS"
+        "regex": "\\bV ?D ?R ?L\\b|SIFILIS"
       },
       "parametros": {},
       "motivo": null,
@@ -1569,10 +1603,11 @@
           "VDRL"
         ],
         "texto_sim": [
-          " SIFILIS NAO REAGENTE "
+          " SIFILIS NAO REAGENTE ",
+          " REACAO DE V D R L DATA DE COLETA "
         ]
       },
-      "notas": null
+      "notas": "STC-1182 (02/12/2026): aceita 'V D R L' com letras separadas (saída do OCR). Replay em novembro: +2 exames que o revisor liberou, 0 que ele apontou."
     },
     {
       "chave": "sorologia_analito.hiv",
@@ -2178,6 +2213,94 @@
         ]
       },
       "notas": null
+    },
+    {
+      "chave": "prova_conteudo.questionario_sono",
+      "perfil": "questionario_sono",
+      "papel": "prova_conteudo",
+      "ordem": 100,
+      "padrao_nome": "^(?=.*SONO)(?=.*FADIGA)",
+      "condicao": {
+        "todos": [
+          {
+            "regex": "SONOLENTO DURANTE O DIA|ADORMECER ENQUANTO DIRIGE"
+          },
+          {
+            "regex": "PARA DE RESPIRAR|ENGASGA|IMC INDICE DE MASSA CORPORAL"
+          }
+        ]
+      },
+      "parametros": {},
+      "motivo": "questionário de sono e fadiga respondido",
+      "exemplos": {
+        "nome_sim": [
+          "QUESTIONARIO DE SONO E FADIGA"
+        ],
+        "nome_nao": [
+          "QUESTIONARIO DE SAUDE"
+        ],
+        "texto_sim": [
+          " VOCE FREQUENTEMENTE SE SENTE CANSADO EXAUSTO OU SONOLENTO DURANTE O DIA COMO POR EXEMPLO ADORMECER ENQUANTO DIRIGE 3 OBSERVOU ALGUEM OBSERVOU QUE VOCE PARA DE RESPIRAR OU ENGASGA "
+        ],
+        "texto_nao": [
+          " CIRCUITO DE SONO E FADIGA CAGE "
+        ]
+      },
+      "notas": "Novembro/2026: 2 questionários respondidos, citados só pelo nome na lista, estavam como faltantes e o revisor liberou. O conteúdo é o das perguntas, não um laudo. Não vê assinatura nem carimbo: um revisor rejeitou um deles por isso."
+    },
+    {
+      "chave": "prova_conteudo.vdrl",
+      "perfil": "sorologia",
+      "papel": "prova_conteudo",
+      "ordem": 110,
+      "padrao_nome": "^VDRL$",
+      "condicao": {
+        "regex": "REACAO DE V ?D ?R ?L.{0,300}REAGENTE"
+      },
+      "parametros": {},
+      "motivo": "reação de VDRL com resultado",
+      "exemplos": {
+        "nome_sim": [
+          "VDRL"
+        ],
+        "nome_nao": [
+          "VDRL QUANTITATIVO"
+        ],
+        "texto_sim": [
+          " REACAO DE V D R L DATA DE COLETA 28 10 2026 MATERIAL BIOLOGICO SORO METODO FLOCULACAO RESULTADO NAO REAGENTE "
+        ],
+        "texto_nao": [
+          " VDRL 28 10 2026 ESPIROMETRIA 28 10 2026 "
+        ]
+      },
+      "notas": "Novembro/2026: laudo de laboratório com 'Reação de V D R L' (letras separadas pelo OCR) e resultado, o exame vinha como faltante."
+    },
+    {
+      "chave": "prova_conteudo.colesterol_total",
+      "perfil": "lipidios",
+      "papel": "prova_conteudo",
+      "ordem": 120,
+      "padrao_nome": "^COLESTEROL TOTAL$",
+      "condicao": {
+        "regex": "COLESTEROL TOTAL METODO.{0,200}RESULTADO \\d"
+      },
+      "parametros": {},
+      "motivo": "colesterol total com método e resultado",
+      "exemplos": {
+        "nome_sim": [
+          "COLESTEROL TOTAL"
+        ],
+        "nome_nao": [
+          "COLESTEROL HDL"
+        ],
+        "texto_sim": [
+          " COLESTEROL TOTAL METODO ENZIMATICO MATERIAL SORO COLETADO EM 16 11 2026 RESULTADO 163 2 MG DL "
+        ],
+        "texto_nao": [
+          " COLESTEROL TOTAL 16 11 2026 RADIOGRAFIA DE TORAX PA "
+        ]
+      },
+      "notas": "Novembro/2026: laudo avulso de colesterol total (método, material, resultado) dentro de laudo de hemograma. Sem a regra só o lipidograma completo (3 de 4 componentes) provava o exame."
     }
   ]
 }

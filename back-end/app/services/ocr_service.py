@@ -1359,7 +1359,7 @@ _VOUCHER_ANCHOR_RE = re.compile(r"^[#>*\s]*VOUCHER\b", flags=re.IGNORECASE)
 # O CNPJ do voucher fica entre o cabeçalho e a seção "1. Identificação".
 _VOUCHER_CNPJ_MAX_LINES = 25
 _VOUCHER_CNPJ_STOP_RE = re.compile(r"IDENTIFICA[ÇC][ÃA]O|IDENTIFICATION", flags=re.IGNORECASE)
-_CNPJ_LABEL_RE = re.compile(r"CNPJ[^0-9]{0,10}([0-9.\-/ ]{14,24})", flags=re.IGNORECASE)
+_CNPJ_LABEL_RE = re.compile(r"CNPJ[^0-9]{0,10}([0-9.,\-/ ]{14,24})", flags=re.IGNORECASE)
 
 # Título do ASO: "Atestado de Saúde Ocupacional" / "Medical Health Certificate"
 # (BR MED) ou "ASO Atestado de Saúde Ocupacional" (formulário da VIX). Só vale
@@ -1469,7 +1469,7 @@ def extrair_cnpj_regex(markdown: str) -> str:
     # verificador passa a falhar e o rótulo correto acaba descartado, caindo
     # no fallback genérico que pode pegar o CNPJ de outra empresa citada
     # antes no documento).
-    cnpj_label_match = re.search(r"CNPJ[^0-9]{0,10}([0-9.\-/ ]{14,24})", markdown, flags=re.IGNORECASE)
+    cnpj_label_match = re.search(r"CNPJ[^0-9]{0,10}([0-9.,\-/ ]{14,24})", markdown, flags=re.IGNORECASE)
     if cnpj_label_match:
         digits = _digits_only(cnpj_label_match.group(1))
         if _is_valid_cnpj(digits):
@@ -1478,7 +1478,7 @@ def extrair_cnpj_regex(markdown: str) -> str:
     for line in markdown.splitlines():
         if _line_mentions_any(line, ("PASSAPORTE", "PASSPORT", "CPF")):
             continue
-        generic_cnpj_match = re.search(r"\b\d{2}[.\s-]?\d{3}[.\s-]?\d{3}[/\s-]?\d{4}[-\s]?\d{2}\b", line)
+        generic_cnpj_match = re.search(r"\b\d{2}[.,\s-]?\d{3}[.,\s-]?\d{3}[/\s-]?\d{4}[-\s]?\d{2}\b", line)
         if generic_cnpj_match:
             digits = _digits_only(generic_cnpj_match.group(0))
             if _is_valid_cnpj(digits):
