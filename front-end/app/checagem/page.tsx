@@ -23,6 +23,7 @@ import {
 } from "@/components/feedback-checagem-dialog"
 import { RequireRole } from "@/components/require-role"
 import { useDocumentsPaged } from "@/hooks/use-documents-paged"
+import { useDocumentoDoLink } from "@/hooks/use-documento-do-link"
 import { useReviewTimer } from "@/hooks/use-review-timer"
 import { usePermissions } from "@/hooks/usePermissions"
 import { useClinicOptions } from "@/hooks/use-clinic-options"
@@ -33,6 +34,8 @@ import { authFetch } from "@/lib/auth-fetch"
 
 export default function Page() {
   const [selectedResult, setSelectedResult] = useState<ProcessResult | null>(null)
+  // Ordem dos documentos na tela, informada pela tabela: as setas do modal andam por ela.
+  const [ordemVisivel, setOrdemVisivel] = useState<string[]>([])
   const [documentPreviewUrl, setDocumentPreviewUrl] = useState<string | null>(null)
   // Os bytes do mesmo PDF, para o visualizador do modal (ver `VisualizadorPdf`).
   const [documentPreviewBlob, setDocumentPreviewBlob] = useState<Blob | null>(null)
@@ -416,6 +419,37 @@ export default function Page() {
     reviewTimer.abrir(id)
   }, [reviewTimer])
 
+  // Anterior e próximo na ordem da tabela. O cronômetro da revisão fecha o documento
+  // que sai e abre o que entra, como se o revisor tivesse fechado e clicado no outro.
+  const indiceAtual = selectedResult ? ordemVisivel.indexOf(selectedResult.id) : -1
+  const irParaVizinho = useCallback(
+    (delta: number) => {
+      if (!selectedResult) return
+      const id = ordemVisivel[ordemVisivel.indexOf(selectedResult.id) + delta]
+      if (!id) return
+      reviewTimer.fechar(selectedResult.id)
+      handleViewDetails(id)
+    },
+    [selectedResult, ordemVisivel, reviewTimer, handleViewDetails],
+  )
+
+  // `?viewId=<id>` (o "Copiar link" do modal) abre o documento, esteja ele na
+  // página carregada ou não. Fora da página, abre mesmo que ele não esteja na
+  // fila da Checagem, como o Histórico faz.
+  useDocumentoDoLink({
+    carregando: loading,
+    naPagina: (id) => documents.find((d) => d.id === id),
+    abrir: (doc) => {
+      setDocumentPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return null
+      })
+      setDocumentPreviewBlob(null)
+      setSelectedResult(documentToProcessResult(doc))
+      reviewTimer.abrir(doc.id)
+    },
+  })
+
   return (
     <RequireRole allowedRoles={["ADMIN", "MANAGER", "CHECKER", "CURATOR"]}>
       <SidebarProvider>
@@ -498,6 +532,7 @@ export default function Page() {
                     onAprovar={handleAprovar}
                     onRejeitar={(id) => handleRejeitar(id)}
                     onViewDetails={handleViewDetails}
+                    onOrdemVisivel={setOrdemVisivel}
                     serverPagination={{
                       page,
                       totalPages,
@@ -548,6 +583,16 @@ export default function Page() {
             }
           }}
           result={selectedResult}
+          entreDocumentos={
+            indiceAtual >= 0
+              ? {
+                  posicao: indiceAtual + 1,
+                  total: ordemVisivel.length,
+                  onAnterior: indiceAtual > 0 ? () => irParaVizinho(-1) : undefined,
+                  onProximo: indiceAtual < ordemVisivel.length - 1 ? () => irParaVizinho(1) : undefined,
+                }
+              : undefined
+          }
           onViewDocument={selectedResult ? () => handleViewDocument(selectedResult) : undefined}
           onAbrirPdfExterno={
             selectedResult ? () => reviewTimer.registrarPdfExterno(selectedResult.id) : undefined
