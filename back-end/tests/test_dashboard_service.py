@@ -87,6 +87,26 @@ def test_resultado_do_redis_vencido_na_virada_e_recalculado(monkeypatch):
     assert ds.obter_indicadores()["totais"]["enviados"] == 2
 
 
+def test_deploy_que_muda_o_painel_nao_serve_o_formato_antigo(monkeypatch):
+    """A chave leva a assinatura do código: mudou o serviço ou o SQL, o Redis antigo não vale."""
+    redis = RedisFalso()
+    monkeypatch.setattr(ds, "_redis", lambda: redis)
+    monkeypatch.setattr(ds, "agora", lambda: datetime(2026, 12, 3, 15, 0, tzinfo=ds.FUSO))
+    monkeypatch.setattr(ds, "_assinatura_do_codigo", lambda: "versaoA")
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(1))
+    ds.obter_indicadores()
+
+    ds.invalidar_cache()
+    monkeypatch.setattr(ds, "_assinatura_do_codigo", lambda: "versaoB")   # deploy com painel diferente
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(2))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 2
+
+
+def test_assinatura_do_codigo_e_estavel_e_curta():
+    assert ds._assinatura_do_codigo() == ds._assinatura_do_codigo()
+    assert len(ds._assinatura_do_codigo()) == 10
+
+
 def test_forcar_ignora_o_redis_e_regrava(monkeypatch):
     redis = RedisFalso()
     monkeypatch.setattr(ds, "_redis", lambda: redis)

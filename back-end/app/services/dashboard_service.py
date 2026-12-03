@@ -26,6 +26,7 @@ a própria atualização diária — aceitável porque o dado é agregado e a ja
 a mesma; se virar problema, o caminho é Redis, como no rate limit.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -1043,8 +1044,24 @@ def _consultar() -> dict[str, Any]:
     return dados
 
 
+def _assinatura_do_codigo() -> str:
+    """Resumo do serviço e do SQL do painel.
+
+    Entra na chave do Redis: um deploy que mude o formato do resultado muda a chave, e o
+    painel é recalculado em vez de servir até as 7h o formato antigo (a tela esperaria
+    campos que o resultado guardado não tem). Deploy que não mexe no painel mantém a chave."""
+    try:
+        resumo = hashlib.sha1()
+        for caminho in (__file__, _SQL_PATH):
+            with open(caminho, "rb") as arquivo:
+                resumo.update(arquivo.read())
+        return resumo.hexdigest()[:10]
+    except OSError:
+        return "sem-assinatura"
+
+
 def _chave_redis() -> str:
-    return f"prontuai:dashboard:indicadores:{Settings.APP_ENV}"
+    return f"prontuai:dashboard:indicadores:{Settings.APP_ENV}:{_assinatura_do_codigo()}"
 
 
 def _redis():
