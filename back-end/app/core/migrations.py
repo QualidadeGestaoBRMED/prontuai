@@ -236,6 +236,19 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 021 necessária: tabela conduta_calculos não existe")
             migrations_needed.append("021_add_conduta_calculos.sql")
 
+        # Verificar migration 022: regras de conduta por empresa, editáveis na tela (STC-1240).
+        cursor.execute("""
+            SELECT count(*)
+            FROM information_schema.tables
+            WHERE table_name IN (
+                'conduta_empresas', 'conduta_regras_empresa', 'conduta_obs_empresa', 'conduta_regras_historico',
+                'conduta_protocolo_fluxos', 'conduta_protocolo_parametros'
+            )
+        """)
+        if cursor.fetchone()[0] < 6:
+            logger.warning("⚠️  Migration 022 necessária: tabelas das regras de conduta (empresas e protocolo BR MED) não existem")
+            migrations_needed.append("022_add_regras_conduta_empresa.sql")
+
         cursor.close()
         conn.close()
 
@@ -418,6 +431,38 @@ def semear_regras_de_exame() -> bool:
             conn.close()
 
 
+def semear_regras_de_conduta() -> bool:
+    """
+    Grava as cargas iniciais da migração 022 quando as tabelas existem e estão
+    vazias: regras de conduta por empresa e ajustes do protocolo BR MED, cada uma
+    por conta própria. Roda em todo startup, como a das regras de exame: é só um
+    COUNT quando já há dados, e nada do que foi ajustado na tela é regravado.
+    """
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        return False
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.orm import Session
+
+    engine = create_engine(database_url)
+    try:
+        if not inspect(engine).has_table("conduta_empresas"):
+            return False
+        from app.services.conduta import protocolo_brmed, regras_empresa
+
+        with Session(engine) as session:
+            regras_empresa.semear_se_vazio(session)
+        if inspect(engine).has_table("conduta_protocolo_parametros"):
+            with Session(engine) as session:
+                protocolo_brmed.semear_se_vazio(session)
+        return True
+    except Exception as e:
+        logger.exception(f"❌ Erro ao gravar a carga inicial das regras de conduta: {e}")
+        return False
+    finally:
+        engine.dispose()
+
+
 def auto_migrate():
     """
     Função principal - executa migração automaticamente se necessário.
@@ -433,6 +478,7 @@ def auto_migrate():
     if not needs_migration:
         logger.info("Nenhuma migração necessária - banco já atualizado")
         semear_regras_de_exame()
+        semear_regras_de_conduta()
         return
 
     # 2. Executar migrações SQL
@@ -445,6 +491,8 @@ def auto_migrate():
     # Carga inicial das regras de exame (019). Fora do SQL porque ela vem do
     # JSON que o teste de regressão também lê.
     semear_regras_de_exame()
+    # Carga inicial das regras de conduta por empresa (022), do JSON da migração.
+    semear_regras_de_conduta()
 
     # 3. Migrar dados existentes (somente se migration 001 foi executada)
     if "001_add_multi_tenant.sql" in migration_files:

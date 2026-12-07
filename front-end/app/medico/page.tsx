@@ -24,7 +24,7 @@ import { useNotifications } from "@/hooks/use-notifications"
  * fluxo é clínica envia → revisor aprova → médico decide; rejeitado e o
  * aprovado só pela IA não chegam aqui. A normalidade é a leitura que já existe;
  * a sugestão de conduta ainda não (a API não existe), e a decisão fica só na
- * memória da página. Só ADMIN e MANAGER, até haver um cargo de médico.
+ * memória da página. ADMIN, MANAGER e MEDICO (`CONDUTA_ROLES`).
  */
 /**
  * `?viewId=<id>` (o "Copiar link" da Revisão do ASO) abre o documento. À parte,
@@ -66,7 +66,7 @@ export default function Page() {
   const documentos = useMemo(() => fila.documents.map(paraDocumentoAprovado), [fila.documents])
 
   return (
-    <RequireRole allowedRoles={["ADMIN", "MANAGER"]}>
+    <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="bg-sidebar group/sidebar-inset min-w-0">

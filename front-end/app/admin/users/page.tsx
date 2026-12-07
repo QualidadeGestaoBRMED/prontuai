@@ -68,6 +68,7 @@ const roleLabels: Record<UserRole, string> = {
   // Rótulo de exibição. O identificador (CURATOR) vive no enum do Postgres e
   // não acompanha mudanças de nome — trocar o texto aqui basta.
   CURATOR: "Saúde",
+  MEDICO: "Médico",
   CHECKER: "Checador",
   SENDER: "Enviador",
   FILIAL: "Filial",
@@ -80,6 +81,7 @@ const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Acesso total + gerenciar usuários",
   MANAGER: "Gerencia clínicas e usuários",
   CURATOR: "Catálogo de exames",
+  MEDICO: "Conduta Médica e regras de conduta por empresa",
   CHECKER: "Checagem de documentos",
   SENDER: "Envio de documentos de uma clínica",
   FILIAL: "Aprova os documentos que enviou (inclui Enviador)",
@@ -90,6 +92,7 @@ const roleBadges: Record<UserRole, string> = {
   ADMIN: "bg-purple-100 text-purple-800",
   MANAGER: "bg-amber-100 text-amber-800",
   CURATOR: "bg-teal-100 text-teal-800",
+  MEDICO: "bg-rose-100 text-rose-800",
   CHECKER: "bg-blue-100 text-blue-800",
   SENDER: "bg-green-100 text-green-800",
   FILIAL: "bg-emerald-100 text-emerald-800",

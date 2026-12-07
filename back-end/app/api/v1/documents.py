@@ -719,7 +719,9 @@ async def envios_do_colaborador(document_id: str, current_user: User = Depends(r
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    restrito = not current_user.tem_papel(UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR)
+    restrito = not current_user.tem_papel(
+        UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO
+    )
     if restrito and (not current_user.clinic_id or document.clinic_id != current_user.clinic_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Você não tem permissão para acessar este documento")
     envios = user_db.envios_relacionados(document_id)

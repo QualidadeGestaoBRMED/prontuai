@@ -29,6 +29,7 @@ import {
   RiBarChartBoxLine,
   RiPulseLine,
   RiStethoscopeLine,
+  RiListCheck3,
 } from "@remixicon/react";
 import { CentroAjudaDialog } from "@/components/centro-ajuda-dialog";
 import { TourGuiado } from "@/components/tour-guiado";
@@ -86,11 +87,11 @@ const data = {
           roles: ["ADMIN", "CHECKER", "CURATOR"],
         },
         {
-          // Só a gestão vê enquanto não houver cargo de médico (ver app/medico/page.tsx).
+          // Espelho de `CONDUTA_ROLES` (hooks/usePermissions.ts).
           title: "Conduta Médica",
           url: "/medico",
           icon: RiStethoscopeLine,
-          roles: ["ADMIN", "MANAGER"],
+          roles: ["ADMIN", "MANAGER", "MEDICO"],
         },
       ],
     },
@@ -98,7 +99,7 @@ const data = {
 };
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdmin, isManagement, canCurateExams, canViewDashboard, isFilial, roles } = usePermissions();
+  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, isFilial, roles } = usePermissions();
   const documentsRoutes = new Set(["/filial", "/pendentes", "/historico", "/checagem"]);
   const handleDocumentsRefresh = (url?: string) => {
     if (!url || !documentsRoutes.has(url)) return;
@@ -172,7 +173,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         )}
 
         {/* Admin Section - Apenas para administradores */}
-        {(isManagement || canCurateExams || canViewDashboard) && (
+        {(isManagement || canCurateExams || canViewDashboard || canUseConduta) && (
           <SidebarGroup>
             <SidebarGroupLabel className="uppercase text-sidebar-foreground/50">
               Administração
@@ -294,6 +295,23 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         aria-hidden="true"
                       />
                       <span>Normalidade</span>
+                    </a>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canUseConduta && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    className="group/menu-button font-medium gap-3 h-9 rounded-md data-[active=true]:hover:bg-transparent data-[active=true]:bg-gradient-to-b data-[active=true]:from-sidebar-primary data-[active=true]:to-sidebar-primary/70 data-[active=true]:shadow-[0_1px_2px_0_rgb(0_0_0/.05),inset_0_1px_0_0_rgb(255_255_255/.12)] [&>svg]:size-auto"
+                  >
+                    <a href="/admin/regras-conduta">
+                      <RiListCheck3
+                        className="text-sidebar-foreground/50 group-data-[active=true]/menu-button:text-sidebar-foreground"
+                        size={22}
+                        aria-hidden="true"
+                      />
+                      <span>Regras de Conduta</span>
                     </a>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

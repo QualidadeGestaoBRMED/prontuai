@@ -34,10 +34,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Localização no PDF"])
 
-# Quem checa ou acompanha a checagem. Espelha o modal: CHECKER decide, CURATOR
+# Quem checa ou acompanha a checagem, e o MEDICO na tela Conduta Médica. Espelha o modal: CHECKER decide, CURATOR
 # acompanha em modo leitura, gestão vê tudo. A FILIAL usa o mesmo modal, mas só
 # nos documentos que enviou (`_garantir_leitura`).
-_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.FILIAL]
+_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO, UserRole.FILIAL]
 
 
 def _garantir_leitura(current_user: User, document) -> None:

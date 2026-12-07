@@ -10,6 +10,7 @@ class UserRole(str, Enum):
     MANAGER = "MANAGER"  # Gestor: igual ao ADMIN, exceto exclusões e operações de sistema
     CURATOR = "CURATOR"  # Curadoria do catálogo de exames + Menu Principal em somente leitura
     CHECKER = "CHECKER"  # Apenas checagem de exames
+    MEDICO = "MEDICO"    # Tela Conduta Médica + regras de conduta por empresa; não aprova na Checagem
     SENDER = "SENDER"    # Apenas enviar documentos (pendentes)
     VIEWER = "VIEWER"    # Visualizador: só o dashboard de indicadores, sem acesso a documentos
     FILIAL = "FILIAL"    # Soma-se ao SENDER: decide os documentos que o próprio usuário enviou
@@ -20,7 +21,7 @@ class UserRole(str, Enum):
 # lugares (rota de documentos e duas consultas), e um papel novo precisava ser
 # lembrado em cada um — esquecer um deles fazia o papel cair no ramo do SENDER.
 GLOBAL_READ_ROLES = frozenset({
-    UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR,
+    UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO,
 })
 
 
@@ -48,18 +49,24 @@ GLOBAL_READ_ROLES = frozenset({
 # (`_exigir_enviador_na_filial` em api/v1/users.py), por isso não existe no enum
 # `userrole` do Postgres: a coluna `role` jamais recebe esse valor.
 #
+# MEDICO lê documento de todas as clínicas (a tela Conduta Médica), então vem
+# antes do SENDER pela mesma razão do CURATOR; e depois do CHECKER, para quem
+# acumula os dois continuar com a revisão contada no dashboard. Pode ser o único
+# cargo, e por isso está no enum `userrole` do Postgres.
+#
 # Permissão é outra coisa: para PODER algo, basta ter o cargo em qualquer
 # posição da lista (ver `User.tem_papel` e `_exigir_papel` em core/auth.py).
 PRECEDENCIA_PAPEIS = (
-    UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.SENDER,
-    UserRole.FILIAL, UserRole.VIEWER,
+    UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO,
+    UserRole.SENDER, UserRole.FILIAL, UserRole.VIEWER,
 )
 
 
 # Cargo que outro já contém não se acumula com ele: "Gestor + Visualizador"
 # não dá nada além do Gestor sozinho, e a lista dizia o contrário a quem a lia.
-# O ADMIN contém todos; o MANAGER contém checagem, envio e dashboard
-# (`require_checker`, `require_sender` e `DASHBOARD_ROLES` em core/auth.py).
+# O ADMIN contém todos; o MANAGER contém checagem, envio, dashboard e conduta
+# (`require_checker`, `require_sender`, `DASHBOARD_ROLES` e `require_conduta` em
+# core/auth.py).
 #
 # O SENDER entra mesmo prendendo o usuário a uma clínica: decisão de produto
 # (out/2026). Ninguém usava a combinação, e o ADMIN/MANAGER que envia segue o
@@ -69,7 +76,11 @@ PRECEDENCIA_PAPEIS = (
 # juntos — e ao dar acesso novo ao MANAGER, veja se ele passou a conter mais um.
 CARGOS_CONTIDOS: dict[UserRole, frozenset[UserRole]] = {
     UserRole.ADMIN: frozenset(UserRole) - {UserRole.ADMIN},
-    UserRole.MANAGER: frozenset({UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER, UserRole.FILIAL}),
+    # O MANAGER contém o MEDICO: a tela Conduta Médica e as regras de conduta
+    # (`require_conduta` em core/auth.py) já são dele.
+    UserRole.MANAGER: frozenset({
+        UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER, UserRole.FILIAL, UserRole.MEDICO,
+    }),
     # Quem decide qualquer documento já decide os que enviou.
     UserRole.CHECKER: frozenset({UserRole.FILIAL}),
 }

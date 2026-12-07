@@ -172,13 +172,15 @@ _HASH_EXTRATOR = hashlib.sha256(b"".join(p.read_bytes() for p in _FONTES_DO_EXTR
 
 
 def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
-                 exames_brnet: Optional[list[str]] = None) -> str:
+                 exames_brnet: Optional[list[str]] = None, protocolo: Optional[dict] = None) -> str:
     """Mesmo documento, mesmo extrator e mesma ficha = mesmas features: não remonta nem chama o 4o mini de novo.
-    Os exames ausentes ficam de fora (aplicados a cada abertura); nome e CPF também (só reforçam a redação)."""
+    Os exames ausentes ficam de fora (aplicados a cada abertura); nome e CPF também (só reforçam a redação).
+    Ajuste do protocolo BR MED muda a resposta do modelo, então entra no hash; sem ajuste, o hash é o de antes."""
     corpo = json.dumps({
         "versao_features": VERSAO_FEATURES, "extrator": _HASH_EXTRATOR, "markdown": markdown, "data": data_documento,
         "exames_ocr": list(exames_ocr or []), "exames_brnet": list(exames_brnet or []),
         "ficha_llm": [settings.MODELO_GPT, _fc.PROMPT_VERSAO] if CONDUTA_FICHA_LLM else None,
+        **({"protocolo": protocolo} if protocolo else {}),
     }, sort_keys=True, default=str)
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
@@ -282,8 +284,10 @@ def _saude() -> str:
         return f"sem resposta ({type(exc).__name__})"
 
 
-def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None) -> dict:
-    """POST /prever do contrato: {versao_features, casos: [{caso_id, features}]}."""
+def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None, protocolo: Optional[dict] = None) -> dict:
+    """POST /prever do contrato: {versao_features, casos: [{caso_id, features}], protocolo?}. `protocolo` são os
+    ajustes da coordenação médica ao protocolo BR MED ({parametros, fluxos_desligados}); sem ele, o ml-exams usa o
+    protocolo de 08/01/2026 como está."""
     if not ML_SERVICE_URL:
         raise RuntimeError("ML_SERVICE_URL não configurada")
     headers = dict(_HEADERS_TUNEL)
@@ -292,7 +296,8 @@ def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None) -> dict:
     if request_id:
         headers["X-Request-Id"] = request_id
     with httpx.Client(timeout=ML_TIMEOUT) as cli:
-        r = cli.post(f"{ML_SERVICE_URL}/prever", json={"versao_features": VERSAO_FEATURES, "casos": casos}, headers=headers)
+        corpo = {"versao_features": VERSAO_FEATURES, "casos": casos, **({"protocolo": protocolo} if protocolo else {})}
+        r = cli.post(f"{ML_SERVICE_URL}/prever", json=corpo, headers=headers)
         r.raise_for_status()
         return r.json()
 
@@ -341,15 +346,18 @@ class Guardada(Protocol):
     def gravar_calculo(self, entrada_hash: str, sugestao_id: int, ficha_fonte: Optional[str]) -> None: ...
 
 
-def hash_features(features: dict) -> str:
-    """Mesmas features (e mesma versão delas) = mesmo hash = não chama o ml-exams de novo."""
-    corpo = json.dumps({"versao_features": VERSAO_FEATURES, "features": features}, sort_keys=True, default=str)
+def hash_features(features: dict, protocolo: Optional[dict] = None) -> str:
+    """Mesmas features (e mesma versão delas) e mesmos ajustes do protocolo = mesmo hash = não chama o ml-exams de
+    novo. Sem ajuste do protocolo, o hash é o de antes dele existir."""
+    corpo = json.dumps({"versao_features": VERSAO_FEATURES, "features": features,
+                        **({"protocolo": protocolo} if protocolo else {})}, sort_keys=True, default=str)
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
 
 def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[str],
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
-            guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
+            guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
+            protocolo: Optional[dict] = None) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -357,12 +365,15 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     de novo devolve o que está guardado sem remontar as features, sem 4o mini e sem POST /prever; com entrada nova e
     features iguais, só o POST /prever é poupado. Depois de uma falha (modelo ou 4o mini), a próxima abertura tenta
     de novo.
+
+    `protocolo`: ajustes do protocolo BR MED (protocolo_brmed.ajustes_para_o_modelo). Mudou o ajuste, muda o hash
+    e o documento é recalculado na próxima abertura.
     """
     base = {"conduta_sugerida": None, "motivo_sem_sugestao": None, "versao_modelo": None, "confianca_calibrada": False,
             "versao_features": VERSAO_FEATURES}
     if not (markdown or "").strip():
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
-    entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet)
+    entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet, protocolo)
     if guardada is not None:
         try:
             calculo = guardada.ler_calculo(entrada)
@@ -378,7 +389,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         logger.warning(f"[CONDUTA] Falha ao montar as features: {type(exc).__name__}")
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
     features = {k: v for k, v in linha.items() if not _nunca_sai(k)}
-    chave = hash_features(features)
+    chave = hash_features(features, protocolo)
     anterior = None
     if guardada is not None:
         try:
@@ -391,7 +402,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         # caso_id: o id da chamada no ml-exams (aparece na tela para achar o caso no log do serviço).
         request_id, caso_id, inicio = uuid.uuid4().hex, uuid.uuid4().hex, time.monotonic()
         try:
-            resp = _chamar_modelo([{"caso_id": caso_id, "features": features}], request_id)
+            resp = _chamar_modelo([{"caso_id": caso_id, "features": features}], request_id, protocolo)
             status_http, erro = 200, None
         except Exception as exc:  # noqa: BLE001 — erro ou demora nunca bloqueiam: segue sem sugestão
             resp, erro = None, type(exc).__name__

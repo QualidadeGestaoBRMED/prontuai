@@ -17,7 +17,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (status !== "authenticated") return;
-    // Mesma ordem do papel principal (ADMIN > MANAGER > CHECKER > CURATOR >
+    // Mesma ordem do papel principal (ADMIN > MANAGER > CHECKER > CURATOR > MEDICO >
     // SENDER): quem tem ADMIN ou MANAGER cai no envio, como antes, e o
     // CHECKER + SENDER cai na checagem.
     const papeis = papeisDoUsuario(session?.user);
@@ -28,6 +28,8 @@ export default function LoginPage() {
       router.replace("/checagem");
     } else if (role === "CURATOR") {
       router.replace("/admin/exames");
+    } else if (role === "MEDICO") {
+      router.replace("/medico");
     } else if (role === "VIEWER") {
       // Principal VIEWER = só o Visualizador: a única tela dele é o dashboard.
       router.replace("/dashboard");

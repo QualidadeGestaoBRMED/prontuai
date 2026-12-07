@@ -226,6 +226,8 @@ class PostgresUserDatabase:
                 # Visualizador só do dashboard: a coluna `role` (papel principal)
                 # é o enum, e o principal de quem só tem VIEWER é VIEWER.
                 autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'VIEWER'"))
+                # Médico: tela Conduta Médica e regras de conduta; pode ser o único cargo.
+                autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MEDICO'"))
 
     def _ensure_user_columns(self) -> None:
         """Garante a coluna `roles` (migration 012) antes de qualquer consulta a users.

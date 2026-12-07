@@ -74,6 +74,28 @@ export const API_ENDPOINTS = {
   // Parâmetros que o ProntuAI lê nos laudos (tela de Normalidade)
   NORMALIDADE_PARAMETROS: `${API_PROXY_BASE}/v1/normalidade/parametros`,
 
+  // Regras de conduta por empresa (Administração › Regras de Conduta)
+  CONDUTA_REGRAS_EMPRESAS: `${API_PROXY_BASE}/v1/conduta-regras/empresas`,
+  CONDUTA_REGRAS_EMPRESA: (id: string) => `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}`,
+  CONDUTA_REGRAS_EMPRESA_ATIVO: (id: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}/ativo`,
+  CONDUTA_REGRAS_NOVA_REGRA: (empresaId: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(empresaId)}/regras`,
+  CONDUTA_REGRAS_REGRA: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/regras/${id}`,
+  CONDUTA_REGRAS_REGRA_ATIVO: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/regras/${id}/ativo`,
+  CONDUTA_REGRAS_NOVA_OBS: (empresaId: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(empresaId)}/obs`,
+  CONDUTA_REGRAS_OBS: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/obs/${id}`,
+  CONDUTA_REGRAS_OBS_ATIVO: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/obs/${id}/ativo`,
+  CONDUTA_REGRAS_HISTORICO: `${API_PROXY_BASE}/v1/conduta-regras/historico`,
+  CONDUTA_REGRAS_PROTOCOLO: `${API_PROXY_BASE}/v1/conduta-regras/protocolo`,
+  CONDUTA_REGRAS_PROTOCOLO_PARAMETRO: (chave: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/parametros/${encodeURIComponent(chave)}`,
+  CONDUTA_REGRAS_PROTOCOLO_PADRAO: (chave: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/parametros/${encodeURIComponent(chave)}/padrao`,
+  CONDUTA_REGRAS_PROTOCOLO_FLUXO: (id: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/fluxos/${encodeURIComponent(id)}/ligado`,
+
   // Notifications
   NOTIFICATIONS: `${API_PROXY_BASE}/v1/notifications`,
   NOTIFICATION_READ: (id: string) => `${API_PROXY_BASE}/v1/notifications/${id}/read`,

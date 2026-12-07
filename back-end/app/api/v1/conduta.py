@@ -13,9 +13,9 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from app.core.auth import require_roles
+from app.core.auth import require_conduta
 from app.core.database import user_db
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.services.conduta import conduta_sugerida as cs
 from app.services.conduta.fila_aprovacao import fila as fila_conduta, sugerir_para_documento
 
@@ -34,7 +34,7 @@ def _iso(valor) -> Optional[str]:
 @router.get("/documents/{document_id}/conduta-sugerida")
 async def conduta_do_documento(
     document_id: str,
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER])),
+    current_user: User = Depends(require_conduta),
 ) -> dict:
     document = user_db.get_document_by_id(document_id)
     if not document:
@@ -72,7 +72,7 @@ async def conduta_do_documento(
 async def detalhes_da_sugestao(
     document_id: str,
     sugestao_id: Optional[int] = None,
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER])),
+    current_user: User = Depends(require_conduta),
 ) -> dict:
     """O que foi enviado ao ml-exams e o que ele respondeu, mais o que o OCR leu do documento.
 
@@ -131,7 +131,7 @@ async def registrar_decisao(
     document_id: str,
     corpo: DecisaoMedico,
     request: Request,
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.MANAGER])),
+    current_user: User = Depends(require_conduta),
 ) -> dict:
     if not user_db.get_document_by_id(document_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
