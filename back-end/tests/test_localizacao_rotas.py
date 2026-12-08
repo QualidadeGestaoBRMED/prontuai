@@ -128,6 +128,7 @@ def test_sender_fica_de_fora(monkeypatch):
 # ── Checklist de Campos ────────────────────────────────────────────────────
 
 FICHA = _resposta(
+    ("## ASO - Atestado de Saúde Ocupacional", 0.08),
     ("Nome: FULANO DE TAL", 0.10),
     ("CPF: 123.456.789-09", 0.12),
     ("Data do exame: 10/10/2026", 0.14),
@@ -150,7 +151,7 @@ def test_campos_apontam_o_trecho_que_a_checklist_achou(monkeypatch):
     )
     rota = carregar(monkeypatch, BancoFalso(documento, LAYOUT_FICHA))
     campos = {c.campo: c.ocorrencias for c in rota.localizacoes_do_documento("doc-1", current_user=usuario()).campos}
-    assert list(campos) == ["cpf", "nome_paciente", "data", "crm_medico", "assinatura"]
+    assert list(campos) == ["cpf", "nome_paciente", "data", "crm_medico", "assinatura", "aso"]
     # Cada palavra tem 0,01 por letra e 0,01 de espaço, a partir de x = 0,1.
     assert _caixa(campos["cpf"][0].caixas[0]) == (0.15, 0.12, 0.14)          # "123.456.789-09"
     assert _caixa(campos["nome_paciente"][0].caixas[0]) == (0.16, 0.10, 0.13)  # "FULANO DE TAL", sem o acento
@@ -174,6 +175,25 @@ def test_crm_sem_numero_fica_so_com_a_sigla():
     assert trecho_do_campo("crm_medico", "CRM/RJ 123456 - Dr.") == (0, 13)
     assert trecho_do_campo("assinatura", "Data ____________") == (5, 17)
     assert trecho_do_campo("nome_paciente", "Paciente: FULANO DE TAL", "Fulano") == (10, 16)
+
+
+def test_aso_so_pelo_titulo():
+    """Título do ASO conta; a sigla citada no meio da frase (e-mail, observação) não."""
+    from app.services import workflow_service as ws
+
+    def achou(*linhas):
+        md = "\n".join(linhas)
+        campos = ws._avaliar_campos(md, ws._extrair_linhas_markdown(md))
+        return next(c for c in campos if c["field"] == "aso")["found"]
+
+    assert achou("ATESTADO DE SAÚDE OCUPACIONAL")
+    assert achou("Atestado de Saúde Ocupacional / Medical Health Certificate")
+    assert achou("## ASO")
+    assert achou("ASO - Atestado de", "Saúde Ocupacional")
+    assert not achou("Aguardo retorno para a liberação do ASO.", "Imprimir ASO")
+    assert not achou("ASO - ASSESSORIA EM SAÚDE OCUPACIONAL LTDA")  # nome de empresa, não o título
+    assert not achou("Hemograma completo", "Glicemia de jejum")
+    assert ws.trecho_do_campo("aso", "## ASO - Atestado de Saúde Ocupacional") == (3, 38)
 
 
 # ── Dados de outra pessoa (STC-947) ────────────────────────────────────────

@@ -75,12 +75,22 @@ function ItemChecklist({
 }
 
 function ConteudoCampo({ item }: { item: FieldCheck }) {
+  // ASO não encontrado é aviso (âmbar), não só um campo vazio: sem o ASO a conduta não se lê do documento.
+  // Não muda o status nem a decisão; quem decide é o revisor.
+  const avisoAso = item.field === "aso" && !item.found
   return (
     <>
-      <span className="text-sm">{item.label}</span>
+      <span className={cn("text-sm", avisoAso && "font-medium text-amber-800")}>{item.label}</span>
       <Badge
         variant="secondary"
-        className={item.found ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}
+        title={avisoAso ? "O título do ASO (Atestado de Saúde Ocupacional) não foi encontrado no documento" : undefined}
+        className={
+          item.found
+            ? "bg-emerald-100 text-emerald-700"
+            : avisoAso
+              ? "bg-amber-100 text-amber-800"
+              : "bg-slate-100 text-slate-600"
+        }
       >
         {item.found ? "Encontrado" : "Não encontrado"}
       </Badge>

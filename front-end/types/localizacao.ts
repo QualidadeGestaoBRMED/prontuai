@@ -19,7 +19,7 @@ export type LocalizacaoExame = {
 
 /** Um campo da Checklist de Campos e as linhas que o comprovam (as da evidência). */
 export type LocalizacaoCampo = {
-  /** Mesmo `field` da checklist: cpf, nome_paciente, data, crm_medico, assinatura. */
+  /** Mesmo `field` da checklist: cpf, nome_paciente, data, crm_medico, assinatura, aso. */
   campo: string
   ocorrencias: Localizacao[]
 }
