@@ -510,6 +510,18 @@ class CondutaCalculoModel(Base):
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class DocumentoAlteracaoModel(Base):
+    """Alterações do documento aprovado (migration 024): a tela do médico só lista o aprovado com alteração.
+    Lista vazia = sem alteração (sai da tela); sem linha = ainda não calculado (continua na tela).
+    Só nomes de exame e a situação, nunca valor, nome ou CPF (app/services/conduta/alteracao.py)."""
+    __tablename__ = "documento_alteracoes"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    alteracoes = Column(JSONB, nullable=False, default=list)
+    versao = Column(String, nullable=False)
+    calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class CondutaExibicaoModel(Base):
     """Cada vez que a tela Conduta Médica mostrou a sugestão (ou a falta dela) a alguém (migration 020)."""
     __tablename__ = "conduta_exibicoes"

@@ -264,6 +264,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 023 necessária: colunas da empresa do documento e das particularidades não existem")
             migrations_needed.append("023_add_particularidades_empresa.sql")
 
+        # Verificar migration 024: alterações do documento aprovado (a tela do médico só lista o com alteração).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='documento_alteracoes'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 024 necessária: tabela documento_alteracoes não existe")
+            migrations_needed.append("024_add_documento_alteracoes.sql")
+
         cursor.close()
         conn.close()
 
