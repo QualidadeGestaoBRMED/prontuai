@@ -6,6 +6,17 @@ import { API_ENDPOINTS } from "@/lib/config"
 import type { NormalidadeDocumento } from "@/types/normalidade"
 import type { NormalidadePorExame } from "./documento-medico"
 
+/**
+ * As leituras que a lista já trouxe, para o modal abrir sem pedir de novo (a rota calcula na hora, ~0,5 s). Vale
+ * enquanto a página está aberta, como as próprias leituras da lista, que o refresh não repete.
+ */
+const jaLidas = new Map<string, NormalidadePorExame | null>()
+
+/** A leitura que a lista já trouxe; `undefined` se ainda não chegou. */
+export function normalidadeJaLida(id: string): NormalidadePorExame | null | undefined {
+  return jaLidas.get(id)
+}
+
 /** `undefined` enquanto carrega; `null` se a rota falhou ou está desligada. */
 export type NormalidadesDaPagina = Record<string, NormalidadePorExame | null | undefined>
 
@@ -30,6 +41,7 @@ export function useNormalidadesDaPagina(ids: string[]): NormalidadesDaPagina {
           const porExame = dados.habilitada
             ? Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros]))
             : null
+          jaLidas.set(id, porExame)
           setLidas((l) => ({ ...l, [id]: porExame }))
         })
         .catch(() => {

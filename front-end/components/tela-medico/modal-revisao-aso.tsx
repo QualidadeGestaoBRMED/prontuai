@@ -2,14 +2,22 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
-import { useNormalidade } from "@/components/comparacao-detalhada"
+import { useNormalidade, type EstadoNormalidade } from "@/components/comparacao-detalhada"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { montarAnalise } from "./documento-medico"
 import { TelaMedico, type PdfDocumento } from "./tela-medico"
-import type { AcaoObrigatoria, Analise, DecisaoMedico, DocumentoAprovado, SituacaoAso } from "./tipos"
+import { normalidadeJaLida } from "./use-normalidades-da-pagina"
+import type {
+  AcaoObrigatoria,
+  Analise,
+  DecisaoMedico,
+  DocumentoAprovado,
+  ReferenciasCliente,
+  SituacaoAso,
+} from "./tipos"
 
 type Sugestao = Pick<
   Analise,
@@ -25,6 +33,8 @@ type Sugestao = Pick<
   particularidades: string[]
   /** Exigência de regra (reter o ASO, inapto): mudar pede justificativa. */
   acao_obrigatoria: AcaoObrigatoria | null
+  /** A referência da empresa ao lado da faixa do laudo; null no Protocolo BR MED. */
+  referencias_cliente: ReferenciasCliente | null
 }
 
 interface Particularidade {
@@ -60,6 +70,7 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   empresa: null,
   particularidades: [],
   acao_obrigatoria: null,
+  referencias_cliente: null,
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -89,6 +100,10 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
             ? (dados.particularidades as Particularidade[]).map(textoParticularidade)
             : [],
           acao_obrigatoria: dados.acao_obrigatoria?.situacao_aso ? (dados.acao_obrigatoria as AcaoObrigatoria) : null,
+          referencias_cliente:
+            dados.referencias_cliente?.empresa && Array.isArray(dados.referencias_cliente.regras)
+              ? (dados.referencias_cliente as ReferenciasCliente)
+              : null,
         })
       })
       .catch(() => {
@@ -149,13 +164,23 @@ function usePdf(documentoId: string | null): PdfDocumento | null {
  */
 export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, onRegistrar }: ModalRevisaoAsoProps) {
   const id = documento?.documento_id ?? null
-  const normalidade = useNormalidade(id)
+  // A leitura que a lista já trouxe abre o modal na hora; sem ela (link direto), a rota.
+  const lida = id ? normalidadeJaLida(id) : undefined
+  const normalidadeDaRota = useNormalidade(lida === undefined ? id : null)
+  const normalidade: EstadoNormalidade = useMemo(
+    () => (lida === undefined ? normalidadeDaRota : lida ? { fase: "pronta", porExame: lida } : { fase: "indisponivel" }),
+    [lida, normalidadeDaRota],
+  )
   const localizacoes = useLocalizacoes(id)
   const pdf = usePdf(id)
-  const sugestao = useCondutaSugerida(id)
+  const sugestaoCarregada = useCondutaSugerida(id)
+  // A tela não espera a sugestão: logo depois da aprovação a fila ainda a calcula (até ~30 s, com a ficha e o
+  // ml-exams), e os exames já estão prontos. O bloco da sugestão mostra "Calculando" até ela chegar.
+  const condutaCarregando = sugestaoCarregada === null
+  const sugestao = sugestaoCarregada ?? SEM_SUGESTAO_CARREGADA
 
   const analise = useMemo(() => {
-    if (!documento || normalidade.fase === "carregando" || !sugestao) return null
+    if (!documento || normalidade.fase === "carregando") return null
     const base = montarAnalise(documento, normalidade.fase === "pronta" ? normalidade.porExame : null, localizacoes.porExame)
     return {
       ...base,
@@ -167,6 +192,7 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
       conduta_sugerida: sugestao.conduta_sugerida,
       motivo_sem_sugestao: sugestao.motivo_sem_sugestao,
       acao_obrigatoria: sugestao.acao_obrigatoria,
+      referencias_cliente: sugestao.referencias_cliente,
       versao_modelo: sugestao.versao_modelo,
       confianca_calibrada: sugestao.confianca_calibrada,
       prob_encaminhamento: sugestao.prob_encaminhamento,
@@ -181,7 +207,7 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
     const resposta = await authFetch(API_ENDPOINTS.DOCUMENT_CONDUTA_DECISAO(documento.documento_id), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...decisao, exibicao_id: sugestao?.exibicao_id ?? null }),
+      body: JSON.stringify({ ...decisao, exibicao_id: sugestao.exibicao_id ?? null }),
     })
     if (!resposta.ok) return false
     onRegistrar?.(decisao)
@@ -201,12 +227,14 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
             paciente={documento.paciente_nome}
             pdf={pdf}
             onFechar={() => onOpenChange(false)}
-            decisaoRegistrada={decisaoRegistrada ?? sugestao?.decisao_registrada ?? null}
+            decisaoRegistrada={decisaoRegistrada ?? sugestao.decisao_registrada ?? null}
+            condutaCarregando={condutaCarregando}
             onRegistrar={registrar}
           />
         ) : (
           // Enquanto a leitura de normalidade chega: a tela abriria sem os
-          // valores e mudaria os "Pontos de atenção" na frente do médico.
+          // valores e mudaria os "Pontos de atenção" na frente do médico. A
+          // sugestão não segura a tela: ela carrega à parte.
           <div
             className="flex h-full items-center justify-center"
             onClick={(e) => {

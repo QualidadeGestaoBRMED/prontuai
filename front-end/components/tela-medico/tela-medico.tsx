@@ -3,13 +3,22 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 import { foraDaFaixa } from "@/components/exames-comparativo-table"
-import { CheckIcon, LinkIcon } from "lucide-react"
+import { CheckIcon, LinkIcon, Loader2 } from "lucide-react"
 import { useCopiarLink } from "@/components/botao-copiar-link"
 import { VisualizadorPdf, type ControleNavegacao, type Destaque } from "@/components/visualizador-pdf"
 import type { ParametroLido } from "@/types/normalidade"
 import { rotuloTipoExame } from "./documento-medico"
 import { DetalhesModelo } from "./detalhes-modelo"
-import type { Analise, DecisaoMedico, ExamePrevisto, MotivoSemSugestao, NormalidadeExame, SituacaoAso, TipoExame } from "./tipos"
+import type {
+  Analise,
+  DecisaoMedico,
+  ExamePrevisto,
+  MotivoSemSugestao,
+  NormalidadeExame,
+  ReferenciaCliente,
+  SituacaoAso,
+  TipoExame,
+} from "./tipos"
 import "./tela-medico.css"
 
 /**
@@ -65,6 +74,27 @@ function valorParametro(p: ParametroLido): string {
 
 // Nos exames normais, quantos valores aparecem antes do "+N".
 const VALORES_NORMAIS = 3
+
+const ACAO_REGRA: Record<string, string> = {
+  inapto: "inapto",
+  reter_aso: "reter o ASO",
+  encaminhar: "encaminhar",
+  avaliar_individualmente: "avaliar individualmente",
+  comunicado: "comunicar a empresa",
+}
+
+/**
+ * A regra da empresa para o parâmetro, ao lado da faixa do laudo ("Regra Modec: ACIMA DE 350 mg/dL"): a faixa do
+ * laboratório diz se o valor é normal; a da empresa, o que ela exige. Disparou: a ação vem junto, em destaque.
+ */
+function RegraDoCliente({ empresa, regra }: { empresa: string; regra: ReferenciaCliente }) {
+  return (
+    <div className={regra.disparou ? "cli hit" : "cli"}>
+      Regra {empresa}: {regra.referencia || regra.alteracao}
+      {regra.disparou && regra.acoes.length ? ` → ${regra.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")}` : ""}
+    </div>
+  )
+}
 
 // Exames: o que pede atenção primeiro, normais recolhidos
 type TipoItem = "alterado" | "faltante" | "inconclusivo" | "normal"
@@ -126,11 +156,25 @@ interface TelaMedicoProps {
   onFechar: () => void
   /** Conduta já registrada nesta análise, para reabrir com o selo "Registrado". */
   decisaoRegistrada?: SituacaoAso | null
+  /**
+   * A sugestão ainda está sendo calculada (a fila da aprovação não terminou): a tela abre com os exames e o bloco
+   * da sugestão espera à parte. Registrar fica para depois, porque a decisão aponta para o que o médico viu e a
+   * regra pode exigir uma conduta.
+   */
+  condutaCarregando?: boolean
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
 }
 
-export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada = null, onRegistrar }: TelaMedicoProps) {
+export function TelaMedico({
+  analise,
+  paciente,
+  pdf,
+  onFechar,
+  decisaoRegistrada = null,
+  condutaCarregando = false,
+  onRegistrar,
+}: TelaMedicoProps) {
   const ctx = analise.contexto
   const sug = analise.conduta_sugerida
   const exames = analise.presenca_exames.exames
@@ -159,6 +203,10 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
   const [escolha, setEscolha] = useState<SituacaoAso | null>(null)
   const [obs, setObs] = useState("")
   const [registrado, setRegistrado] = useState<SituacaoAso | null>(decisaoRegistrada)
+  // A decisão já gravada chega junto com a sugestão, depois de a tela abrir.
+  useEffect(() => {
+    if (decisaoRegistrada) setRegistrado((atual) => atual ?? decisaoRegistrada)
+  }, [decisaoRegistrada])
   const [enviando, setEnviando] = useState(false)
   // A hora da decisão só anda quando o médico mexe em algo, como no protótipo.
   const [decididoEm, setDecididoEm] = useState("")
@@ -231,9 +279,21 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
     }
   }
 
+  // As regras da empresa por parâmetro do laudo; cada regra aparece uma vez por exame (a do hemograma inteiro não
+  // se repete em cada parâmetro).
+  const refsCliente = analise.referencias_cliente
+  const regrasDoParametro = (chave: string, mostradas: Set<string>, soDisparadas = false): ReactNode[] =>
+    (refsCliente?.regras ?? [])
+      .filter((r) => r.chaves.includes(chave) && !mostradas.has(r.regra_id) && (!soDisparadas || r.disparou))
+      .map((r) => {
+        mostradas.add(r.regra_id)
+        return <RegraDoCliente key={r.regra_id} empresa={refsCliente!.empresa} regra={r} />
+      })
+
   const renderItem = ({ p, n, tipo }: Item) => {
     let ico: ReactNode
     let detail: ReactNode
+    const mostradas = new Set<string>()
     if (tipo === "faltante") {
       ico = <span className="ico bad"><Icone nome="x" /></span>
       detail = "Previsto no pedido, não encontrado no documento."
@@ -245,6 +305,7 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
           <span className="val">{valorParametro(par)}</span>{" "}
           <span className="dir">{par.situacao === "alterado" ? "alterado" : par.situacao}</span>
           {par.referencia ? ` · ref. ${par.referencia}` : ""}
+          {regrasDoParametro(par.chave, mostradas)}
         </div>
       ))
     } else if (tipo === "alterado" && n) {
@@ -263,11 +324,16 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
     } else {
       ico = <span className="ico ok"><Icone nome="check" /></span>
       const lidos = n?.parametros?.filter((par) => par.valor_texto != null || par.valor != null) ?? []
+      // No normal pela faixa do laudo, só a regra da empresa que disparou (o limite dela pode ser mais rígido).
+      const disparadas = lidos.flatMap((par) => regrasDoParametro(par.chave, mostradas, true))
       detail = lidos.length
-        ? <span className="val">
-            {lidos.slice(0, VALORES_NORMAIS).map(valorParametro).join(" · ")}
-            {lidos.length > VALORES_NORMAIS ? ` · +${lidos.length - VALORES_NORMAIS}` : ""}
-          </span>
+        ? <>
+            <span className="val">
+              {lidos.slice(0, VALORES_NORMAIS).map(valorParametro).join(" · ")}
+              {lidos.length > VALORES_NORMAIS ? ` · +${lidos.length - VALORES_NORMAIS}` : ""}
+            </span>
+            {disparadas}
+          </>
         : n?.parametros
           ? "Sem alteração"
           : !n && analise.contexto_disponivel === false
@@ -409,7 +475,9 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
   const exigencia = analise.acao_obrigatoria ?? null
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
-  const footHint = !escolha
+  const footHint = condutaCarregando
+    ? "Aguarde a sugestão do ProntuAI para registrar."
+    : !escolha
     ? "Escolha uma conduta para registrar."
     : semJustificativa
       ? "Escreva a justificativa para registrar uma conduta diferente da exigida."
@@ -604,7 +672,12 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                 )}
                 <div className="sugg">
                   <h2 className="eyebrow"><Icone nome="spark" />Sugestão do ProntuAI</h2>
-                  {sug ? (
+                  {condutaCarregando ? (
+                    <p className="sugg-expl sugg-carregando" role="status">
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      Calculando a sugestão...
+                    </p>
+                  ) : sug ? (
                     <>
                       <div className={`sugg-val ${sug.situacao_aso}`}>{CONDUTA[sug.situacao_aso]}</div>
                       <div className="conf">
@@ -718,9 +791,9 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando || semJustificativa}
+                  disabled={!escolha || enviando || semJustificativa || condutaCarregando}
                   onClick={async () => {
-                    if (!escolha || enviando || semJustificativa) return
+                    if (!escolha || enviando || semJustificativa || condutaCarregando) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)

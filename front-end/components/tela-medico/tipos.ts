@@ -123,11 +123,31 @@ export interface Analise {
   motivo_sem_sugestao: MotivoSemSugestao | null
   /** Exigência de regra (reter o ASO, inapto); null quando nenhuma regra exige. */
   acao_obrigatoria?: AcaoObrigatoria | null
+  /** As regras da empresa do documento com a referência dela; null no Protocolo BR MED. */
+  referencias_cliente?: ReferenciasCliente | null
   /**
    * false enquanto riscos, atividade crítica e ficha médica não chegam ao
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).
    */
   contexto_disponivel?: boolean
+}
+
+/** Uma regra da empresa que vale para o caso, com a referência dela, para mostrar ao lado da faixa do laudo. */
+export interface ReferenciaCliente {
+  regra_id: string
+  exame: string
+  alteracao: string
+  referencia: string | null
+  acoes: string[]
+  /** Chaves dos analitos a que a regra se refere, as mesmas do `ParametroLido.chave` (`triglic`). */
+  chaves: string[]
+  /** Se a regra disparou com o valor lido; null na regra manual, que o ProntuAI não avalia sozinho. */
+  disparou: boolean | null
+}
+
+export interface ReferenciasCliente {
+  empresa: string
+  regras: ReferenciaCliente[]
 }
 
 /**

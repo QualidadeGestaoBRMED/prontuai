@@ -270,6 +270,25 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
     return linha
 
 
+def referencias_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
+                             exames_brnet: Optional[list[str]] = None,
+                             regras: Optional["_part.Regras"] = None) -> Optional[dict[str, Any]]:
+    """{empresa, regras}: as regras da empresa do documento com a referência dela (particularidades.referencias_cliente);
+    None no documento do Protocolo BR MED. À parte da sugestão porque a abertura com o cálculo guardado não remonta
+    as features. Monta as do ASO e dos laudos sem a ficha: tipo de exame e atividades vêm do ASO, e assim nada vai
+    ao 4o mini (~0,1 s)."""
+    if regras is None or not (markdown or "").strip():
+        return None
+    ident = _part.identificar(markdown, regras.empresas)
+    if ident.empresa is None:
+        return None
+    doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
+           "exams_brnet": list(exames_brnet or [])}
+    caso, _ = _ec.extrair_caso(doc, markdown)
+    caso["ficha"] = {}
+    return {"empresa": ident.empresa.nome, "regras": _part.referencias_cliente(ident.empresa, _mf.montar_features(caso))}
+
+
 _NUNCA_SAI = {"versao_features", "document_id", "data", "base_origem", "paciente_sexo", "paciente_sexo_fonte",
               "alertas_laboratorio", "ficha_fonte", "ficha_llm_falhou", "fonte"}
 
