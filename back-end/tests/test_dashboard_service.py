@@ -43,6 +43,100 @@ def test_segunda_chamada_vem_do_cache(monkeypatch):
     assert primeira is segunda
 
 
+class RedisFalso:
+    """O mínimo do cliente Redis que o dashboard usa: guarda em dicionário."""
+
+    def __init__(self):
+        self.dados = {}
+
+    def get(self, chave):
+        return self.dados.get(chave)
+
+    def set(self, chave, valor, ex=None):
+        self.dados[chave] = valor
+
+
+def test_deploy_nao_recalcula_quando_o_redis_tem_o_resultado_do_dia(monkeypatch):
+    """Depois do restart a memória está vazia: o resultado vem do Redis, sem varrer o banco.
+
+    Em 03/12/2026 o cálculo levou 160 s; sem isto, todo deploy o repetia."""
+    redis = RedisFalso()
+    monkeypatch.setattr(ds, "_redis", lambda: redis)
+    monkeypatch.setattr(ds, "agora", lambda: datetime(2026, 12, 3, 15, 0, tzinfo=ds.FUSO))
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(7))
+
+    ds.obter_indicadores()                 # processo antigo: calcula e grava
+    assert redis.dados, "o cálculo grava no Redis"
+
+    ds.invalidar_cache()                   # deploy: a memória some, o Redis fica
+    monkeypatch.setattr(ds, "_consultar", lambda: pytest.fail("não podia recalcular"))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 7
+
+
+def test_resultado_do_redis_vencido_na_virada_e_recalculado(monkeypatch):
+    redis = RedisFalso()
+    monkeypatch.setattr(ds, "_redis", lambda: redis)
+    relogio = [datetime(2026, 12, 3, 15, 0, tzinfo=ds.FUSO)]
+    monkeypatch.setattr(ds, "agora", lambda: relogio[0])
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(1))
+    ds.obter_indicadores()
+
+    ds.invalidar_cache()
+    relogio[0] = datetime(2026, 12, 4, 7, 0, 1, tzinfo=ds.FUSO)   # depois da virada
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(2))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 2
+
+
+def test_deploy_que_muda_o_painel_nao_serve_o_formato_antigo(monkeypatch):
+    """A chave leva a assinatura do código: mudou o serviço ou o SQL, o Redis antigo não vale."""
+    redis = RedisFalso()
+    monkeypatch.setattr(ds, "_redis", lambda: redis)
+    monkeypatch.setattr(ds, "agora", lambda: datetime(2026, 12, 3, 15, 0, tzinfo=ds.FUSO))
+    monkeypatch.setattr(ds, "_assinatura_do_codigo", lambda: "versaoA")
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(1))
+    ds.obter_indicadores()
+
+    ds.invalidar_cache()
+    monkeypatch.setattr(ds, "_assinatura_do_codigo", lambda: "versaoB")   # deploy com painel diferente
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(2))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 2
+
+
+def test_assinatura_do_codigo_e_estavel_e_curta():
+    assert ds._assinatura_do_codigo() == ds._assinatura_do_codigo()
+    assert len(ds._assinatura_do_codigo()) == 10
+
+
+def test_forcar_ignora_o_redis_e_regrava(monkeypatch):
+    redis = RedisFalso()
+    monkeypatch.setattr(ds, "_redis", lambda: redis)
+    monkeypatch.setattr(ds, "agora", lambda: datetime(2026, 12, 3, 15, 0, tzinfo=ds.FUSO))
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(1))
+    ds.obter_indicadores()
+
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(9))
+    assert ds.obter_indicadores(forcar=True)["totais"]["enviados"] == 9
+    ds.invalidar_cache()
+    monkeypatch.setattr(ds, "_consultar", lambda: pytest.fail("o Redis já tem o forçado"))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 9
+
+
+def test_redis_fora_do_ar_nao_derruba_o_painel(monkeypatch):
+    def quebra():
+        raise ConnectionError("Redis fora")
+
+    monkeypatch.setattr(ds, "_redis", quebra)
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(3))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 3
+
+
+def test_sem_redis_configurado_nada_muda(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr(ds, "_consultar", lambda: resposta(4))
+    assert ds.obter_indicadores()["totais"]["enviados"] == 4
+    assert ds._ler_persistido() is None
+
+
 def test_forcar_ignora_o_cache(monkeypatch):
     chamadas = []
     monkeypatch.setattr(ds, "_consultar", lambda: (chamadas.append(1), resposta(len(chamadas)))[1])

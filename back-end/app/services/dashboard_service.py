@@ -16,11 +16,17 @@ Quando ela roda:
     tarefa de fundo não tiver rodado (deploy no meio do dia, por exemplo);
   * sob demanda, pelo botão "Atualizar" da tela, que chama `?forcar=true`.
 
-O cache é por processo. Com mais de um worker cada um tem o seu, e cada um roda
+O resultado também fica no Redis (`REDIS_URL`), com a mesma validade do cache em
+memória: um deploy não apaga o painel, e o processo novo o lê em vez de recalcular
+(em 03/12/2026 o cálculo levou 160 s e o primeiro, depois do deploy, estourou o
+teto de 120 s do Postgres). Sem Redis, o comportamento é o de sempre.
+
+O cache em memória é por processo. Com mais de um worker cada um tem o seu, e cada um roda
 a própria atualização diária — aceitável porque o dado é agregado e a janela é
 a mesma; se virar problema, o caminho é Redis, como no rate limit.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -55,7 +61,7 @@ FUSO = ZoneInfo(os.getenv("DASHBOARD_REFRESH_TZ", "America/Sao_Paulo"))
 
 # Teto de execução no banco. Estourar vira erro claro para o usuário em vez de
 # uma conexão presa segurando worker.
-TIMEOUT_MS = int(os.getenv("DASHBOARD_STATEMENT_TIMEOUT_MS", "120000"))
+TIMEOUT_MS = int(os.getenv("DASHBOARD_STATEMENT_TIMEOUT_MS", "300000"))
 
 # Expedições de clínicas credenciadas: o único dado do painel que NÃO sai do
 # banco — vem da API de monitoramento de credenciados do BRNET. Substituiu a
@@ -1038,6 +1044,70 @@ def _consultar() -> dict[str, Any]:
     return dados
 
 
+def _assinatura_do_codigo() -> str:
+    """Resumo do serviço e do SQL do painel.
+
+    Entra na chave do Redis: um deploy que mude o formato do resultado muda a chave, e o
+    painel é recalculado em vez de servir até as 7h o formato antigo (a tela esperaria
+    campos que o resultado guardado não tem). Deploy que não mexe no painel mantém a chave."""
+    try:
+        resumo = hashlib.sha1()
+        for caminho in (__file__, _SQL_PATH):
+            with open(caminho, "rb") as arquivo:
+                resumo.update(arquivo.read())
+        return resumo.hexdigest()[:10]
+    except OSError:
+        return "sem-assinatura"
+
+
+def _chave_redis() -> str:
+    return f"prontuai:dashboard:indicadores:{Settings.APP_ENV}:{_assinatura_do_codigo()}"
+
+
+def _redis():
+    """Cliente do Redis, ou None quando `REDIS_URL` não existe (dev e testes)."""
+    url = os.getenv("REDIS_URL", "").strip()
+    if not url:
+        return None
+    import redis  # import tardio: só é exigido com REDIS_URL
+
+    return redis.Redis.from_url(url, socket_connect_timeout=2, socket_timeout=5, decode_responses=True)
+
+
+def _ler_persistido() -> Optional[tuple[datetime, dict[str, Any]]]:
+    """O último resultado gravado no Redis, se ainda estiver valendo. Nunca levanta:
+    sem Redis ou com ele fora, o painel só volta a calcular como antes."""
+    try:
+        cliente = _redis()
+        bruto = cliente.get(_chave_redis()) if cliente else None
+        if not bruto:
+            return None
+        pacote = json.loads(bruto)
+        validade = datetime.fromisoformat(pacote["validade"])
+        if agora() >= validade:
+            return None
+        return validade, pacote["dados"]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[DASHBOARD] leitura do cache no Redis falhou: %s", exc)
+        return None
+
+
+def _gravar_persistido(validade: datetime, dados: dict[str, Any]) -> None:
+    """Grava o resultado no Redis até a virada. Falhar aqui não pode derrubar o cálculo."""
+    try:
+        cliente = _redis()
+        if not cliente:
+            return
+        from fastapi.encoders import jsonable_encoder  # mesmo JSON que a API devolve
+
+        pacote = json.dumps({"validade": validade.isoformat(), "dados": jsonable_encoder(dados)})
+        # Uma hora a mais que a validade: o dado vencido é recusado na leitura, e o TTL
+        # só impede lixo de ficar para sempre.
+        cliente.set(_chave_redis(), pacote, ex=max(int((validade - agora()).total_seconds()) + 3600, 60))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[DASHBOARD] gravação do cache no Redis falhou: %s", exc)
+
+
 def obter_indicadores(forcar: bool = False) -> dict[str, Any]:
     """Indicadores do ambiente atual, do cache enquanto ele valer.
 
@@ -1059,6 +1129,14 @@ def obter_indicadores(forcar: bool = False) -> dict[str, Any]:
             return _cache[1]
         if not forcar and _cache and agora() < _cache[0]:
             return _cache[1]
+        if not forcar:
+            # Depois de um deploy a memória está vazia, mas o Redis ainda tem o resultado do dia.
+            persistido = _ler_persistido()
+            if persistido:
+                _cache = persistido
+                _versao += 1
+                logger.info("[DASHBOARD] indicadores lidos do Redis (valem até %s)", persistido[0].isoformat())
+                return persistido[1]
         try:
             dados = _consultar()
         except Exception as exc:  # noqa: BLE001 - vira 503 no router
@@ -1066,6 +1144,7 @@ def obter_indicadores(forcar: bool = False) -> dict[str, Any]:
             raise DashboardIndisponivel(str(exc)) from exc
         _cache = (proxima_virada(agora()), dados)
         _versao += 1
+        _gravar_persistido(*_cache)
         return dados
 
 
