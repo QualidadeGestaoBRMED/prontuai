@@ -60,6 +60,7 @@ from app.core.db.models import (
     DocumentoLayoutModel,
     CondutaSugestaoModel,
     CondutaCalculoModel,
+    DocumentoAlteracaoModel,
     CondutaExibicaoModel,
     CondutaDecisaoModel,
 )
@@ -1606,6 +1607,17 @@ class PostgresUserDatabase:
                     DocumentModel.validation_status == "validated",
                     DocumentModel.reviewed_by.isnot(None),
                 )
+                # E só o com alteração (04/12/2026): sai o documento calculado com a
+                # lista vazia. Sem linha (ainda não calculado), continua aparecendo.
+                sem_alteracao = (
+                    session.query(DocumentoAlteracaoModel.document_id)
+                    .filter(
+                        DocumentoAlteracaoModel.document_id == DocumentModel.id,
+                        func.jsonb_array_length(DocumentoAlteracaoModel.alteracoes) == 0,
+                    )
+                    .exists()
+                )
+                scoped_query = scoped_query.filter(~sem_alteracao)
 
             if status_filter == "approved":
                 scoped_query = scoped_query.filter(DocumentModel.validation_status == "validated")
@@ -2637,6 +2649,51 @@ class PostgresUserDatabase:
         except Exception:
             session.rollback()
             raise
+        finally:
+            session.close()
+
+    def registrar_alteracoes_documento(self, document_id: str, alteracoes: list[str], versao: str) -> None:
+        """Alterações do documento aprovado (tela do médico); calculado de novo, vale o último."""
+        session = self._get_session()
+        try:
+            session.merge(DocumentoAlteracaoModel(
+                document_id=document_id, alteracoes=list(alteracoes), versao=versao, calculado_em=datetime.utcnow(),
+            ))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def documentos_sem_alteracao(self, document_ids: list[str]) -> set[str]:
+        """Dos documentos dados, os já calculados sem nenhuma alteração (saem da tela do médico)."""
+        if not document_ids:
+            return set()
+        session = self._get_session()
+        try:
+            linhas = (
+                session.query(DocumentoAlteracaoModel.document_id)
+                .filter(DocumentoAlteracaoModel.document_id.in_(document_ids),
+                        func.jsonb_array_length(DocumentoAlteracaoModel.alteracoes) == 0)
+                .all()
+            )
+            return {d for (d,) in linhas}
+        finally:
+            session.close()
+
+    def aprovados_para_alteracao(self, versao: str, todos: bool = False) -> list[str]:
+        """Aprovados por revisor sem alteração calculada nesta versão (ou todos): o que o script precisa calcular."""
+        session = self._get_session()
+        try:
+            q = (
+                session.query(DocumentModel.id)
+                .outerjoin(DocumentoAlteracaoModel, DocumentoAlteracaoModel.document_id == DocumentModel.id)
+                .filter(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None))
+            )
+            if not todos:
+                q = q.filter(or_(DocumentoAlteracaoModel.document_id.is_(None), DocumentoAlteracaoModel.versao != versao))
+            return [d for (d,) in q.order_by(DocumentModel.reviewed_at.desc()).all()]
         finally:
             session.close()
 

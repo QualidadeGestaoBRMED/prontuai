@@ -212,7 +212,8 @@ def documento_do_patch(**campos):
 
 
 def test_aprovacao_da_filial_grava_o_revisor_real_e_agenda_o_drive(monkeypatch):
-    """Sem o revisor na coluna o dashboard não a separa; sem o Drive o documento não chega ao destino."""
+    """Sem o revisor na coluna o dashboard não a separa; sem o Drive o documento não chega ao destino. A alteração
+    da tela do médico também é calculada: o aprovado pela Filial é aprovado por revisor."""
     banco, tarefas = patch_como_filial(
         monkeypatch,
         documento_do_patch(),
@@ -220,7 +221,7 @@ def test_aprovacao_da_filial_grava_o_revisor_real_e_agenda_o_drive(monkeypatch):
     )
     assert banco.gravado["reviewed_by"] == "filial@grupobrmed.com.br"
     assert banco.gravado["reviewed_at"] is not None
-    assert [t.func.__name__ for t in tarefas.tasks] == ["upload_document_to_drive"]
+    assert [t.func.__name__ for t in tarefas.tasks] == ["calcular_e_gravar", "upload_document_to_drive"]
 
 
 def test_rejeicao_da_filial_tambem_grava_o_revisor(monkeypatch):

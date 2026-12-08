@@ -30,6 +30,7 @@ from app.core import metrics
 from app.services import drive_service
 from app.services.review_timing import sanitizar_review_timing
 from app.services.conduta import fila_aprovacao as fila_conduta
+from app.services.conduta import alteracao as alteracao_medico
 import logging
 import time
 import json
@@ -254,6 +255,11 @@ def _in_memory_paged_documents(
         ]
     elif queue == DocumentQueue.MEDICO:
         filtered = [d for d in filtered if d.validation_status == "validated" and d.reviewed_by]
+        # Só o com alteração, como no banco: sai o calculado sem nenhuma alteração.
+        sem_alteracao = getattr(user_db, "documentos_sem_alteracao", None)
+        if callable(sem_alteracao) and filtered:
+            fora = sem_alteracao([d.id for d in filtered])
+            filtered = [d for d in filtered if d.id not in fora]
 
     if status_filter == "approved":
         filtered = [d for d in filtered if d.validation_status == "validated"]
@@ -1076,6 +1082,13 @@ async def update_document(
                 fila_conduta.fila.enfileirar(document_id)
             except Exception as fila_error:  # noqa: BLE001 — a fila nunca impede a aprovação
                 logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
+        # A tela do médico só lista o aprovado com alteração: calcula depois da resposta (leitura local, ~0,1 s).
+        # Até calcular, ou se falhar, o documento aparece para o médico.
+        if e_decisao and payload.validation_status == "validated":
+            if background_tasks is not None:
+                background_tasks.add_task(alteracao_medico.calcular_e_gravar, document_id)
+            else:
+                alteracao_medico.calcular_e_gravar(document_id)
         payload_reviewed_by = None
         if isinstance(payload_result, dict):
             payload_reviewed_by = payload_result.get("reviewed_by") or payload_result.get("reviewedBy")
