@@ -338,6 +338,32 @@ def regras_manuais(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[dict]:
     ]
 
 
+def _chaves_do_analito(features: list[str]) -> list[str]:
+    """Feature → chave do analito na leitura de normalidade (`triglic__valor` → `triglic`): é por ela que a tela acha
+    o parâmetro do laudo a que a regra se refere."""
+    return sorted({c.split("__", 1)[0] for c in features if "__" in c})
+
+
+def _referencia(regra: RegraCondicao, features: list[str], disparou: Optional[bool]) -> dict:
+    return {"regra_id": f"empresa.{regra.empresa_id}.{regra.id}", "exame": regra.exame, "alteracao": regra.alteracao,
+            "referencia": regra.referencia, "acoes": regra.acoes, "chaves": _chaves_do_analito(features),
+            "disparou": disparou}
+
+
+def referencias_cliente(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[dict]:
+    """As regras da empresa que valem para este caso (tipo de exame e atividades), disparando ou não, com a referência
+    dela, para a tela do médico mostrar ao lado da faixa do laudo ("Regra Modec: acima de 350 mg/dL"). A automática
+    diz se disparou; a manual (sem condição) vem com `disparou` None. Só o texto da regra: nada do paciente."""
+    saida = [
+        _referencia(r, features_dos_campos(condicao_regra.campos_da_condicao(r.condicao)),
+                    condicao_regra.avaliar(r.condicao, f) is True)
+        for r in empresa.regras if _regra_vale(r, f, [])
+    ]
+    saida += [_referencia(r, campos_da_regra_manual(r.exame, r.alteracao), None)
+              for r in empresa.regras_manuais if _regra_vale(r, f, [])]
+    return saida
+
+
 def _ordenar(partes: list[dict]) -> list[dict]:
     """Mais grave primeiro (inapto, reter, encaminhar, avaliar, comunicado); no máximo MAXIMO."""
     partes = sorted(partes, key=lambda p: -max(_PESO_ACAO[a] for a in p["acoes"]))

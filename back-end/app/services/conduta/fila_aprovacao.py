@@ -66,6 +66,18 @@ def sugerir_para_documento(document) -> dict[str, Any]:
                       document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais())
 
 
+def referencias_para_documento(document) -> Optional[dict[str, Any]]:
+    """As regras da empresa do documento com a referência dela, para a tela do médico (cs.referencias_do_documento).
+    Falhou: a tela segue só com a faixa do laudo."""
+    try:
+        data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
+        return cs.referencias_do_documento(document.ocr_markdown or "", data, document.exams_ocr or [],
+                                           document.exams_brnet or [], regras_atuais())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Referências do cliente não calculadas: {type(exc).__name__}")
+        return None
+
+
 def regras_atuais() -> Optional[particularidades.Regras]:
     """Protocolo BR MED (limites e fluxos da tela) e regras das empresas, lidos a cada documento: a mudança na tela
     vale na próxima sugestão. Se o banco não responde, segue sem particularidades (o ml-exams decide sozinho, com a

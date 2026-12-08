@@ -17,7 +17,7 @@ from app.core.auth import require_conduta
 from app.core.database import user_db
 from app.models.user import User
 from app.services.conduta import conduta_sugerida as cs
-from app.services.conduta.fila_aprovacao import fila as fila_conduta, sugerir_para_documento
+from app.services.conduta.fila_aprovacao import fila as fila_conduta, referencias_para_documento, sugerir_para_documento
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,8 @@ async def conduta_do_documento(
     # novo. Com a resposta guardada, a chamada abaixo só remonta as features (~0,1 s) e acha a resposta pelo hash.
     await fila_conduta.aguardar(document_id)
     out = await asyncio.to_thread(sugerir_para_documento, document)
+    # A referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de 350 mg/dL"); None = Protocolo BR MED.
+    out["referencias_cliente"] = await asyncio.to_thread(referencias_para_documento, document)
     sugestao = out.get("conduta_sugerida") or {}
     acao = (out.get("acao_obrigatoria") or {}).get("acao")
     out["exibicao_id"] = None

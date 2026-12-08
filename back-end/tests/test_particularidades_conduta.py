@@ -399,3 +399,46 @@ def test_versao_muda_com_a_regra_manual():
     b = EmpresaConduta(**{**MODEC.__dict__, "regras_manuais": (
         _manual(112, "AVALIAÇÃO PSICOLÓGICA", "Pânico", observacao="Nova orientação"),)})
     assert _regras(a).versao != _regras(b).versao
+
+
+# ---------------------------------------------------------------------------
+# Referência do cliente ao lado da faixa do laudo (tela do médico)
+# ---------------------------------------------------------------------------
+
+TRIGLIC = {"campo": "triglic__valor", "op": ">", "valor": 350}
+
+
+def test_referencia_do_cliente_pela_chave_do_analito_disparando_ou_nao():
+    regra = _regra(157, TRIGLIC, exame="TRIGLICERÍDEOS", alteracao="Acima do valor de referência",
+                   referencia="ACIMA DE 350 mg/dL")
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (regra,)})
+    abaixo = part.referencias_cliente(modec, {"tipo_exame": "periodico", "triglic__valor": 210.0})
+    assert abaixo == [{"regra_id": "empresa.modec.157", "exame": "TRIGLICERÍDEOS",
+                       "alteracao": "Acima do valor de referência", "referencia": "ACIMA DE 350 mg/dL",
+                       "acoes": ["reter_aso", "encaminhar", "comunicado"], "chaves": ["triglic"], "disparou": False}]
+    acima = part.referencias_cliente(modec, {"tipo_exame": "periodico", "triglic__valor": 420.0})
+    assert acima[0]["disparou"] is True
+
+
+def test_referencia_do_cliente_respeita_tipo_de_exame_e_traz_a_manual():
+    so_admissional = _regra(1, TRIGLIC, tipos_exame=("Admissional",))
+    manual = _manual(2, "AUDIOMETRIA TONAL", "Perda auditiva")
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (so_admissional,), "regras_manuais": (manual,)})
+    out = part.referencias_cliente(modec, {"tipo_exame": "periodico", "triglic__valor": 420.0})
+    assert [r["regra_id"] for r in out] == ["empresa.modec.2"]
+    assert out[0]["disparou"] is None and out[0]["chaves"] == ["audiometria"]
+
+
+def test_referencias_do_documento_so_para_empresa_e_sem_ficha(monkeypatch):
+    regra = _regra(157, TRIGLIC, exame="TRIGLICERÍDEOS", referencia="ACIMA DE 350 mg/dL")
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (regra,)})
+    from app.services.conduta import conduta_sugerida as cs
+
+    def sem_ficha(*a, **kw):
+        raise AssertionError("a referência do cliente não lê a ficha")
+
+    monkeypatch.setattr(cs, "_ficha_plana", sem_ficha)
+    out = cs.referencias_do_documento(MD_MODEC + "TRIGLICERÍDEOS: 210 mg/dL\n", None, regras=_regras(modec))
+    assert out["empresa"] == MODEC.nome and [r["regra_id"] for r in out["regras"]] == ["empresa.modec.157"]
+    assert cs.referencias_do_documento("ASO sem CNPJ de empresa cadastrada", None, regras=_regras(modec)) is None
+    assert cs.referencias_do_documento(MD_MODEC, None, regras=None) is None

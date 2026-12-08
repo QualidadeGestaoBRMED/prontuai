@@ -167,6 +167,7 @@
 .tm .meter { flex: none; width: 100%; max-width: 260px; height: 6px; border-radius: 999px; background: rgba(0, 120, 145, .15); overflow: hidden; }
 .tm .meter span { display: block; height: 100%; background: var(--secondary); border-radius: inherit; }
 .tm .sugg-expl { margin: 12px 0 0; line-height: 1.5; }
+.tm .sugg-carregando { display: flex; align-items: center; gap: 8px; color: var(--muted-fg); }
 .tm .sugg h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
 .tm .sugg ul { margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; /* preflight */ }
 .tm .sugg li + li { margin-top: 3px; }
@@ -241,3 +242,7 @@
 .tm .tech .tech-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .tm .tech .tech-cab h4, .tm .tech .tech-cab h5 { margin-bottom: 4px; }
 .tm .tech .tech-copiar { margin-left: 10px; border: 0; background: none; padding: 0; font: inherit; font-size: 11.5px; color: var(--secondary); text-decoration: underline; cursor: pointer; }
+
+/* Regra da empresa ao lado da faixa do laudo ("Regra Modec: ACIMA DE 350 mg/dL"); disparou = em vermelho. */
+.tm .cli { color: var(--secondary); font-size: 12.5px; }
+.tm .cli.hit { color: var(--bad-fg); font-weight: 600; }
