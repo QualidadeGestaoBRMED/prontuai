@@ -9,7 +9,7 @@ import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { montarAnalise } from "./documento-medico"
 import { TelaMedico, type PdfDocumento } from "./tela-medico"
-import type { Analise, DecisaoMedico, DocumentoAprovado, SituacaoAso } from "./tipos"
+import type { AcaoObrigatoria, Analise, DecisaoMedico, DocumentoAprovado, SituacaoAso } from "./tipos"
 
 type Sugestao = Pick<
   Analise,
@@ -19,6 +19,32 @@ type Sugestao = Pick<
   exibicao_id: number | null
   /** A última decisão gravada para o documento, para reabrir com o selo "Registrado". */
   decisao_registrada: SituacaoAso | null
+  /** Empresa com regra própria de que o documento foi tomado (pelo CNPJ ou nome do ASO); null = Protocolo BR MED. */
+  empresa: string | null
+  /** O que não libera pelas regras da empresa ou pelo Protocolo BR MED (contrato v2 do ml-exams), em texto. */
+  particularidades: string[]
+  /** Exigência de regra (reter o ASO, inapto): mudar pede justificativa. */
+  acao_obrigatoria: AcaoObrigatoria | null
+}
+
+interface Particularidade {
+  origem: "empresa" | "protocolo_brmed"
+  exame: string
+  motivo: string
+  acoes: string[]
+}
+
+const ACAO: Record<string, string> = {
+  inapto: "inapto",
+  reter_aso: "reter o ASO",
+  encaminhar: "encaminhar",
+  avaliar_individualmente: "avaliar individualmente",
+  comunicado: "comunicar a empresa",
+}
+
+function textoParticularidade(p: Particularidade): string {
+  const origem = p.origem === "protocolo_brmed" ? "Protocolo BR MED · " : ""
+  return `${origem}${p.exame}: ${p.motivo} (${p.acoes.map((a) => ACAO[a] ?? a).join(", ")})`
 }
 
 const SEM_SUGESTAO_CARREGADA: Sugestao = {
@@ -31,6 +57,9 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   sugestao_id: null,
   exibicao_id: null,
   decisao_registrada: null,
+  empresa: null,
+  particularidades: [],
+  acao_obrigatoria: null,
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -55,6 +84,11 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
           sugestao_id: typeof dados.sugestao_id === "number" ? dados.sugestao_id : null,
           exibicao_id: typeof dados.exibicao_id === "number" ? dados.exibicao_id : null,
           decisao_registrada: dados.decisao_registrada?.situacao_aso ?? null,
+          empresa: dados.empresa?.nome ?? dados.empresa?.id ?? null,
+          particularidades: Array.isArray(dados.particularidades)
+            ? (dados.particularidades as Particularidade[]).map(textoParticularidade)
+            : [],
+          acao_obrigatoria: dados.acao_obrigatoria?.situacao_aso ? (dados.acao_obrigatoria as AcaoObrigatoria) : null,
         })
       })
       .catch(() => {
@@ -122,10 +156,17 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
 
   const analise = useMemo(() => {
     if (!documento || normalidade.fase === "carregando" || !sugestao) return null
+    const base = montarAnalise(documento, normalidade.fase === "pronta" ? normalidade.porExame : null, localizacoes.porExame)
     return {
-      ...montarAnalise(documento, normalidade.fase === "pronta" ? normalidade.porExame : null, localizacoes.porExame),
+      ...base,
+      contexto: {
+        ...base.contexto,
+        empresa: base.contexto.empresa ?? sugestao.empresa,
+        particularidades: sugestao.particularidades,
+      },
       conduta_sugerida: sugestao.conduta_sugerida,
       motivo_sem_sugestao: sugestao.motivo_sem_sugestao,
+      acao_obrigatoria: sugestao.acao_obrigatoria,
       versao_modelo: sugestao.versao_modelo,
       confianca_calibrada: sugestao.confianca_calibrada,
       prob_encaminhamento: sugestao.prob_encaminhamento,

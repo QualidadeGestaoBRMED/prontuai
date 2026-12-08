@@ -486,6 +486,16 @@ class CondutaSugestaoModel(Base):
     duracao_ms = Column(Integer, nullable=True)
     request_id = Column(String(64), nullable=True)
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Contrato v2 (migration 023): o que foi mandado em casos[].particularidades, a versão das regras e de qual
+    # empresa (e por qual sinal: cnpj, cnpj_texto, nome) o documento foi tomado. Sem empresa = Protocolo BR MED.
+    particularidades = Column(JSONB, nullable=True)
+    particularidades_versao = Column(String, nullable=True)
+    empresa_id = Column(String, nullable=True)
+    empresa_fonte = Column(String, nullable=True)
+    # Contrato v6: features lidas pelas regras automáticas da empresa que se aplicam ao caso (nulo = protocolo).
+    campos_regulados = Column(JSONB, nullable=True)
+    # Contrato v6: regras da empresa sem condição automática que valem para o caso (nulo = protocolo).
+    regras_manuais = Column(JSONB, nullable=True)
 
 
 class CondutaCalculoModel(Base):
@@ -515,6 +525,8 @@ class CondutaExibicaoModel(Base):
     user_id = Column(String, nullable=True)
     user_email = Column(String, nullable=True)
     exibido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Exigência mostrada (reter_aso | inapto; contrato v3.1, migration 023): mudar a conduta exigida pede justificativa.
+    acao_obrigatoria = Column(String, nullable=True)
 
 
 class CondutaDecisaoModel(Base):
@@ -554,6 +566,9 @@ class CondutaEmpresaModel(Base):
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_por_email = Column(String, nullable=True)
+    # Identificação do documento (migration 023): raízes de 8 dígitos do CNPJ e nomes no ASO (reserva).
+    cnpj_raizes = Column(ARRAY(String), nullable=True)
+    nomes_documento = Column(ARRAY(String), nullable=True)
 
 
 class CondutaRegraEmpresaModel(Base):
@@ -593,6 +608,10 @@ class CondutaRegraEmpresaModel(Base):
     criado_por_email = Column(String, nullable=True)
     atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_por_email = Column(String, nullable=True)
+    # Migration 023: a regra em condição sobre as features (condicao_regra.py); nula = não avaliada sozinha.
+    condicao = Column(JSONB, nullable=True)
+    # Atividades críticas a que a regra se limita (nr_33, nr_35, ...); nula = qualquer.
+    atividades = Column(ARRAY(String), nullable=True)
 
 
 class CondutaObsEmpresaModel(Base):

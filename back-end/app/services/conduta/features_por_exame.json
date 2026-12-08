@@ -1,0 +1,611 @@
+{
+ "versao_features": "2026-12-01.19",
+ "_leia": "grupo (exame, analito, pa, imc) -> features do contrato. Use em regras_manuais.campos e campos_regulados. Filtros (tipo_exame, atividade_*, risco_*) nunca entram.",
+ "grupos": {
+  "acuidade_visual": [
+   "acuidade_pior_olho",
+   "acuidade_visual__conclusao",
+   "acuidade_visual__correcao",
+   "acuidade_visual__od",
+   "acuidade_visual__oe"
+  ],
+  "audiometria": [
+   "audiometria__agravamento",
+   "audiometria__conclusao",
+   "audiometria__grau",
+   "audiometria__lado",
+   "audiometria__tipo"
+  ],
+  "avaliacao_odontologica": [
+   "avaliacao_odontologica__resultado",
+   "avaliacao_odontologica__tratamento",
+   "avaliacao_odontologica__urgencia"
+  ],
+  "avaliacao_psicologica": [
+   "avaliacao_psicologica__resultado"
+  ],
+  "avaliacao_psicossocial": [
+   "avaliacao_psicossocial__resultado"
+  ],
+  "basofilos": [
+   "basofilos__desvio",
+   "basofilos__ref_max",
+   "basofilos__ref_min",
+   "basofilos__status",
+   "basofilos__valor"
+  ],
+  "basofilos_abs": [
+   "basofilos_abs__desvio",
+   "basofilos_abs__ref_max",
+   "basofilos_abs__ref_min",
+   "basofilos_abs__status",
+   "basofilos_abs__valor"
+  ],
+  "bastonetes": [
+   "bastonetes__desvio",
+   "bastonetes__ref_max",
+   "bastonetes__ref_min",
+   "bastonetes__status",
+   "bastonetes__valor"
+  ],
+  "bastonetes_abs": [
+   "bastonetes_abs__desvio",
+   "bastonetes_abs__ref_max",
+   "bastonetes_abs__ref_min",
+   "bastonetes_abs__status",
+   "bastonetes_abs__valor"
+  ],
+  "chcm": [
+   "chcm__desvio",
+   "chcm__ref_max",
+   "chcm__ref_min",
+   "chcm__status",
+   "chcm__valor"
+  ],
+  "colesterol": [
+   "colesterol__desvio",
+   "colesterol__ref_max",
+   "colesterol__ref_min",
+   "colesterol__status",
+   "colesterol__valor"
+  ],
+  "creatinina": [
+   "creatinina__desvio",
+   "creatinina__ref_max",
+   "creatinina__ref_min",
+   "creatinina__status",
+   "creatinina__valor"
+  ],
+  "ecg": [
+   "ecg__achados",
+   "ecg__conclusao",
+   "ecg__fc",
+   "ecg__pr_ms",
+   "ecg__qrs_ms",
+   "ecg__qtc_ms",
+   "ecg__ritmo",
+   "ecg_achado_arritmia_outra",
+   "ecg_achado_arritmia_sinusal",
+   "ecg_achado_bloqueio_av",
+   "ecg_achado_bloqueio_ramo_direito",
+   "ecg_achado_bloqueio_ramo_esquerdo",
+   "ecg_achado_bradicardia",
+   "ecg_achado_desvio_eixo",
+   "ecg_achado_disturbio_conducao",
+   "ecg_achado_extrassistole",
+   "ecg_achado_fibrilacao_flutter",
+   "ecg_achado_hemibloqueio",
+   "ecg_achado_isquemia_area_inativa",
+   "ecg_achado_pre_excitacao",
+   "ecg_achado_repolarizacao",
+   "ecg_achado_sobrecarga",
+   "ecg_achado_taquicardia"
+  ],
+  "eeg": [
+   "eeg__conclusao",
+   "eeg__tipo"
+  ],
+  "eosinofilos": [
+   "eosinofilos__desvio",
+   "eosinofilos__ref_max",
+   "eosinofilos__ref_min",
+   "eosinofilos__status",
+   "eosinofilos__valor"
+  ],
+  "eosinofilos_abs": [
+   "eosinofilos_abs__desvio",
+   "eosinofilos_abs__ref_max",
+   "eosinofilos_abs__ref_min",
+   "eosinofilos_abs__status",
+   "eosinofilos_abs__valor"
+  ],
+  "eritrocitos": [
+   "eritrocitos__desvio",
+   "eritrocitos__ref_max",
+   "eritrocitos__ref_min",
+   "eritrocitos__status",
+   "eritrocitos__valor"
+  ],
+  "espirometria": [
+   "espirometria__conclusao",
+   "espirometria__grau",
+   "espirometria__padrao"
+  ],
+  "exame_fisico": [
+   "exame_fisico__achados",
+   "exame_fisico__resultado",
+   "exame_fisico_achado_abdome",
+   "exame_fisico_achado_estado_geral",
+   "exame_fisico_achado_neurologico",
+   "exame_fisico_achado_osteoarticular",
+   "exame_fisico_achado_pele",
+   "exame_fisico_achado_varizes_edema"
+  ],
+  "ficha_acidente_trabalho": [
+   "ficha_acidente_trabalho"
+  ],
+  "ficha_afastamento_inss": [
+   "ficha_afastamento_inss"
+  ],
+  "ficha_alergia": [
+   "ficha_alergia"
+  ],
+  "ficha_atividade_fisica": [
+   "ficha_atividade_fisica"
+  ],
+  "ficha_circ_abdominal": [
+   "ficha_circ_abdominal"
+  ],
+  "ficha_cirurgia_ha_menos_de_4_meses": [
+   "ficha_cirurgia_ha_menos_de_4_meses"
+  ],
+  "ficha_cirurgia_previa": [
+   "ficha_cirurgia_previa"
+  ],
+  "ficha_doenca_anemia": [
+   "ficha_doenca_anemia"
+  ],
+  "ficha_doenca_cancer": [
+   "ficha_doenca_cancer"
+  ],
+  "ficha_doenca_cardiopatia": [
+   "ficha_doenca_cardiopatia"
+  ],
+  "ficha_doenca_cronica": [
+   "ficha_doenca_cronica"
+  ],
+  "ficha_doenca_diabetes": [
+   "ficha_doenca_diabetes"
+  ],
+  "ficha_doenca_diabetes_insulinodependente": [
+   "ficha_doenca_diabetes_insulinodependente"
+  ],
+  "ficha_doenca_dislipidemia": [
+   "ficha_doenca_dislipidemia"
+  ],
+  "ficha_doenca_epilepsia_convulsao": [
+   "ficha_doenca_epilepsia_convulsao"
+  ],
+  "ficha_doenca_fobia_altura_ou_confinamento": [
+   "ficha_doenca_fobia_altura_ou_confinamento"
+  ],
+  "ficha_doenca_gestacao": [
+   "ficha_doenca_gestacao"
+  ],
+  "ficha_doenca_hernia": [
+   "ficha_doenca_hernia"
+  ],
+  "ficha_doenca_hipertensao": [
+   "ficha_doenca_hipertensao"
+  ],
+  "ficha_doenca_insuficiencia_renal_cronica": [
+   "ficha_doenca_insuficiencia_renal_cronica"
+  ],
+  "ficha_doenca_labirintite_vertigem": [
+   "ficha_doenca_labirintite_vertigem"
+  ],
+  "ficha_doenca_lactante": [
+   "ficha_doenca_lactante"
+  ],
+  "ficha_doenca_neurologica": [
+   "ficha_doenca_neurologica"
+  ],
+  "ficha_doenca_obesidade": [
+   "ficha_doenca_obesidade"
+  ],
+  "ficha_doenca_respiratoria": [
+   "ficha_doenca_respiratoria"
+  ],
+  "ficha_doenca_tireoide": [
+   "ficha_doenca_tireoide"
+  ],
+  "ficha_doenca_transtorno_psiquiatrico": [
+   "ficha_doenca_transtorno_psiquiatrico"
+  ],
+  "ficha_doenca_visao_monocular": [
+   "ficha_doenca_visao_monocular"
+  ],
+  "ficha_etilismo": [
+   "ficha_etilismo"
+  ],
+  "ficha_exame_romberg_positivo": [
+   "ficha_exame_romberg_positivo"
+  ],
+  "ficha_familiar_cancer": [
+   "ficha_familiar_cancer"
+  ],
+  "ficha_familiar_cardiopatia": [
+   "ficha_familiar_cardiopatia"
+  ],
+  "ficha_familiar_diabetes": [
+   "ficha_familiar_diabetes"
+  ],
+  "ficha_familiar_hipertensao": [
+   "ficha_familiar_hipertensao"
+  ],
+  "ficha_freq_cardiaca": [
+   "ficha_freq_cardiaca"
+  ],
+  "ficha_internacao": [
+   "ficha_internacao"
+  ],
+  "ficha_medicamento_anti_hipertensivo": [
+   "ficha_medicamento_anti_hipertensivo"
+  ],
+  "ficha_medicamento_antiagregante": [
+   "ficha_medicamento_antiagregante"
+  ],
+  "ficha_medicamento_anticoagulante": [
+   "ficha_medicamento_anticoagulante"
+  ],
+  "ficha_medicamento_anticonvulsivante": [
+   "ficha_medicamento_anticonvulsivante"
+  ],
+  "ficha_medicamento_antidiabetico_oral": [
+   "ficha_medicamento_antidiabetico_oral"
+  ],
+  "ficha_medicamento_hipolipemiante": [
+   "ficha_medicamento_hipolipemiante"
+  ],
+  "ficha_medicamento_imunossupressor_quimioterapico": [
+   "ficha_medicamento_imunossupressor_quimioterapico"
+  ],
+  "ficha_medicamento_insulina": [
+   "ficha_medicamento_insulina"
+  ],
+  "ficha_medicamento_levotiroxina": [
+   "ficha_medicamento_levotiroxina"
+  ],
+  "ficha_medicamento_opioide": [
+   "ficha_medicamento_opioide"
+  ],
+  "ficha_medicamento_psicotropico": [
+   "ficha_medicamento_psicotropico"
+  ],
+  "ficha_medicamento_sedativo_benzodiazepinico": [
+   "ficha_medicamento_sedativo_benzodiazepinico"
+  ],
+  "ficha_n_outros_achados": [
+   "ficha_n_outros_achados"
+  ],
+  "ficha_queixa_atual": [
+   "ficha_queixa_atual"
+  ],
+  "ficha_tabagismo": [
+   "ficha_tabagismo"
+  ],
+  "ficha_usa_medicamento": [
+   "ficha_usa_medicamento"
+  ],
+  "ficha_uso_drogas": [
+   "ficha_uso_drogas"
+  ],
+  "ggt": [
+   "ggt__desvio",
+   "ggt__ref_max",
+   "ggt__ref_min",
+   "ggt__status",
+   "ggt__valor"
+  ],
+  "glicemia": [
+   "glicemia__desvio",
+   "glicemia__ref_max",
+   "glicemia__ref_min",
+   "glicemia__status",
+   "glicemia__valor"
+  ],
+  "hba1c": [
+   "hba1c__desvio",
+   "hba1c__ref_max",
+   "hba1c__ref_min",
+   "hba1c__status",
+   "hba1c__valor"
+  ],
+  "hcm": [
+   "hcm__desvio",
+   "hcm__ref_max",
+   "hcm__ref_min",
+   "hcm__status",
+   "hcm__valor"
+  ],
+  "hdl": [
+   "hdl__desvio",
+   "hdl__ref_max",
+   "hdl__ref_min",
+   "hdl__status",
+   "hdl__valor"
+  ],
+  "hematocrito": [
+   "hematocrito__desvio",
+   "hematocrito__ref_max",
+   "hematocrito__ref_min",
+   "hematocrito__status",
+   "hematocrito__valor"
+  ],
+  "hemoglobina": [
+   "hemoglobina__desvio",
+   "hemoglobina__ref_max",
+   "hemoglobina__ref_min",
+   "hemoglobina__status",
+   "hemoglobina__valor"
+  ],
+  "imc": [
+   "ficha_altura",
+   "ficha_imc",
+   "ficha_peso"
+  ],
+  "ldl": [
+   "ldl__desvio",
+   "ldl__ref_max",
+   "ldl__ref_min",
+   "ldl__status",
+   "ldl__valor"
+  ],
+  "leucocitos": [
+   "leucocitos__desvio",
+   "leucocitos__ref_max",
+   "leucocitos__ref_min",
+   "leucocitos__status",
+   "leucocitos__valor"
+  ],
+  "linfocitos": [
+   "linfocitos__desvio",
+   "linfocitos__ref_max",
+   "linfocitos__ref_min",
+   "linfocitos__status",
+   "linfocitos__valor"
+  ],
+  "linfocitos_abs": [
+   "linfocitos_abs__desvio",
+   "linfocitos_abs__ref_max",
+   "linfocitos_abs__ref_min",
+   "linfocitos_abs__status",
+   "linfocitos_abs__valor"
+  ],
+  "monocitos": [
+   "monocitos__desvio",
+   "monocitos__ref_max",
+   "monocitos__ref_min",
+   "monocitos__status",
+   "monocitos__valor"
+  ],
+  "monocitos_abs": [
+   "monocitos_abs__desvio",
+   "monocitos_abs__ref_max",
+   "monocitos_abs__ref_min",
+   "monocitos_abs__status",
+   "monocitos_abs__valor"
+  ],
+  "neutrofilos": [
+   "neutrofilos__desvio",
+   "neutrofilos__ref_max",
+   "neutrofilos__ref_min",
+   "neutrofilos__status",
+   "neutrofilos__valor"
+  ],
+  "neutrofilos_abs": [
+   "neutrofilos_abs__desvio",
+   "neutrofilos_abs__ref_max",
+   "neutrofilos_abs__ref_min",
+   "neutrofilos_abs__status",
+   "neutrofilos_abs__valor"
+  ],
+  "pa": [
+   "ficha_pa_diastolica",
+   "ficha_pa_sistolica"
+  ],
+  "plaquetas": [
+   "plaquetas__desvio",
+   "plaquetas__ref_max",
+   "plaquetas__ref_min",
+   "plaquetas__status",
+   "plaquetas__valor"
+  ],
+  "psico_ansioso": [
+   "psico_ansioso"
+  ],
+  "psico_calmante": [
+   "psico_calmante"
+  ],
+  "psico_dificuldade_dormir": [
+   "psico_dificuldade_dormir"
+  ],
+  "psico_fobia": [
+   "psico_fobia"
+  ],
+  "psico_medo_altura": [
+   "psico_medo_altura"
+  ],
+  "psico_medo_locais_fechados": [
+   "psico_medo_locais_fechados"
+  ],
+  "rdw": [
+   "rdw__desvio",
+   "rdw__ref_max",
+   "rdw__ref_min",
+   "rdw__status",
+   "rdw__valor"
+  ],
+  "rx_coluna": [
+   "rx_coluna__achados",
+   "rx_coluna__conclusao",
+   "rx_coluna__laudo",
+   "rx_coluna_achado_alteracao_curvatura",
+   "rx_coluna_achado_anomalia_transicao",
+   "rx_coluna_achado_degenerativa",
+   "rx_coluna_achado_discopatia",
+   "rx_coluna_achado_escoliose",
+   "rx_coluna_achado_espondilolistese",
+   "rx_coluna_achado_fratura",
+   "rx_coluna_achado_osteofitos",
+   "rx_coluna_achado_schmorl_esclerose"
+  ],
+  "rx_torax": [
+   "rx_torax__achados",
+   "rx_torax__conclusao",
+   "rx_torax__laudo",
+   "rx_torax__oit",
+   "rx_torax_achado_alteracao_ossea",
+   "rx_torax_achado_bronquite_bronquiectasia",
+   "rx_torax_achado_opacidade"
+  ],
+  "segmentados": [
+   "segmentados__desvio",
+   "segmentados__ref_max",
+   "segmentados__ref_min",
+   "segmentados__status",
+   "segmentados__valor"
+  ],
+  "segmentados_abs": [
+   "segmentados_abs__desvio",
+   "segmentados_abs__ref_max",
+   "segmentados_abs__ref_min",
+   "segmentados_abs__status",
+   "segmentados_abs__valor"
+  ],
+  "senso_cromatico": [
+   "senso_cromatico__conclusao",
+   "senso_cromatico__erros"
+  ],
+  "teste_ergometrico": [
+   "teste_ergometrico__conclusao",
+   "teste_ergometrico__laudo",
+   "teste_ergometrico__mets",
+   "teste_ergometrico__resposta_pressorica"
+  ],
+  "tgo": [
+   "tgo__desvio",
+   "tgo__ref_max",
+   "tgo__ref_min",
+   "tgo__status",
+   "tgo__valor"
+  ],
+  "tgp": [
+   "tgp__desvio",
+   "tgp__ref_max",
+   "tgp__ref_min",
+   "tgp__status",
+   "tgp__valor"
+  ],
+  "tox_anfetaminas": [
+   "tox_anfetaminas__ref_max",
+   "tox_anfetaminas__ref_min",
+   "tox_anfetaminas__status"
+  ],
+  "tox_barbituricos": [
+   "tox_barbituricos__ref_max",
+   "tox_barbituricos__ref_min",
+   "tox_barbituricos__status"
+  ],
+  "tox_benzodiazepinicos": [
+   "tox_benzodiazepinicos__ref_max",
+   "tox_benzodiazepinicos__ref_min",
+   "tox_benzodiazepinicos__status"
+  ],
+  "tox_cocaina": [
+   "tox_cocaina__ref_max",
+   "tox_cocaina__ref_min",
+   "tox_cocaina__status"
+  ],
+  "tox_fenciclidina": [
+   "tox_fenciclidina__ref_max",
+   "tox_fenciclidina__ref_min",
+   "tox_fenciclidina__status"
+  ],
+  "tox_maconha": [
+   "tox_maconha__ref_max",
+   "tox_maconha__ref_min",
+   "tox_maconha__status"
+  ],
+  "tox_mdma": [
+   "tox_mdma__ref_max",
+   "tox_mdma__ref_min",
+   "tox_mdma__status"
+  ],
+  "tox_metadona": [
+   "tox_metadona__ref_max",
+   "tox_metadona__ref_min",
+   "tox_metadona__status"
+  ],
+  "tox_metanfetamina": [
+   "tox_metanfetamina__ref_max",
+   "tox_metanfetamina__ref_min",
+   "tox_metanfetamina__status"
+  ],
+  "tox_morfina": [
+   "tox_morfina__ref_max",
+   "tox_morfina__ref_min",
+   "tox_morfina__status"
+  ],
+  "tox_opiaceos": [
+   "tox_opiaceos__ref_max",
+   "tox_opiaceos__ref_min",
+   "tox_opiaceos__status"
+  ],
+  "tox_triciclicos": [
+   "tox_triciclicos__ref_max",
+   "tox_triciclicos__ref_min",
+   "tox_triciclicos__status"
+  ],
+  "triglic": [
+   "triglic__desvio",
+   "triglic__ref_max",
+   "triglic__ref_min",
+   "triglic__status",
+   "triglic__valor"
+  ],
+  "ureia": [
+   "ureia__desvio",
+   "ureia__ref_max",
+   "ureia__ref_min",
+   "ureia__status",
+   "ureia__valor"
+  ],
+  "urina": [
+   "urina__glicose",
+   "urina__leucocitos",
+   "urina__nitrito",
+   "urina__proteina",
+   "urina__sangue"
+  ],
+  "vcm": [
+   "vcm__desvio",
+   "vcm__ref_max",
+   "vcm__ref_min",
+   "vcm__status",
+   "vcm__valor"
+  ],
+  "vdrl": [
+   "vdrl__ref_max",
+   "vdrl__ref_min",
+   "vdrl__status"
+  ],
+  "vpm": [
+   "vpm__desvio",
+   "vpm__ref_max",
+   "vpm__ref_min",
+   "vpm__status",
+   "vpm__valor"
+  ]
+ }
+}

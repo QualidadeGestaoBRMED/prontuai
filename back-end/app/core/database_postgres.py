@@ -97,6 +97,13 @@ def _filtro_busca_documento(termo: str):
     return or_(*condicoes)
 
 
+def _particularidades_da_linha(m) -> dict:
+    """Particularidades mandadas ao ml-exams naquela chamada (migration 023); None nas linhas de antes dela."""
+    return {"particularidades": m.particularidades, "particularidades_versao": m.particularidades_versao,
+            "empresa_id": m.empresa_id, "empresa_fonte": m.empresa_fonte, "campos_regulados": m.campos_regulados,
+            "regras_manuais": m.regras_manuais}
+
+
 class PostgresUserDatabase:
     """Implementação do banco de dados de usuários baseado em PostgreSQL."""
 
@@ -2581,14 +2588,20 @@ class PostgresUserDatabase:
     def registrar_conduta_sugestao(
         self, document_id: str, features_hash: str, versao_features: str, versao_modelo: Optional[str],
         features: dict, resposta: Optional[dict], status_http: Optional[int], erro: Optional[str],
-        duracao_ms: Optional[int], request_id: Optional[str],
+        duracao_ms: Optional[int], request_id: Optional[str], particularidades: Optional[list] = None,
+        particularidades_versao: Optional[str] = None, empresa_id: Optional[str] = None,
+        empresa_fonte: Optional[str] = None, campos_regulados: Optional[list] = None,
+        regras_manuais: Optional[list] = None,
     ) -> int:
-        """Uma chamada ao ml-exams: resposta inteira (sucesso) ou só o erro (falha)."""
+        """Uma chamada ao ml-exams: resposta inteira (sucesso) ou só o erro (falha), com as particularidades e os
+        campos regulados e as regras manuais mandados (contrato v6) e a empresa de que o documento foi tomado."""
         return self._inserir(
             CondutaSugestaoModel, document_id=document_id, features_hash=features_hash,
             versao_features=versao_features, versao_modelo=versao_modelo, features=features, resposta=resposta,
             status_http=status_http, erro=erro, duracao_ms=duracao_ms, request_id=request_id,
-            criado_em=datetime.utcnow(),
+            particularidades=particularidades, particularidades_versao=particularidades_versao,
+            empresa_id=empresa_id, empresa_fonte=empresa_fonte, campos_regulados=campos_regulados,
+            regras_manuais=regras_manuais, criado_em=datetime.utcnow(),
         )
 
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]:
@@ -2606,7 +2619,7 @@ class PostgresUserDatabase:
             if not m:
                 return None
             return {"id": m.id, "features_hash": m.features_hash, "versao_modelo": m.versao_modelo,
-                    "resposta": m.resposta, "criado_em": m.criado_em}
+                    "resposta": m.resposta, "criado_em": m.criado_em, **_particularidades_da_linha(m)}
         finally:
             session.close()
 
@@ -2642,7 +2655,8 @@ class PostgresUserDatabase:
             if not par:
                 return None
             calculo, m = par
-            return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte}
+            return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte,
+                    **_particularidades_da_linha(m)}
         finally:
             session.close()
 
@@ -2661,20 +2675,20 @@ class PostgresUserDatabase:
             return {"id": m.id, "features_hash": m.features_hash, "versao_features": m.versao_features,
                     "versao_modelo": m.versao_modelo, "features": m.features, "resposta": m.resposta,
                     "status_http": m.status_http, "erro": m.erro, "duracao_ms": m.duracao_ms,
-                    "request_id": m.request_id, "criado_em": m.criado_em}
+                    "request_id": m.request_id, "criado_em": m.criado_em, **_particularidades_da_linha(m)}
         finally:
             session.close()
 
     def registrar_conduta_exibicao(
         self, document_id: str, sugestao_id: Optional[int], situacao_aso: Optional[str],
         motivo_sem_sugestao: Optional[str], confianca: Optional[float], versao_modelo: Optional[str],
-        user_id: Optional[str], user_email: Optional[str],
+        user_id: Optional[str], user_email: Optional[str], acao_obrigatoria: Optional[str] = None,
     ) -> int:
-        """O que a tela Conduta Médica mostrou, a quem e quando."""
+        """O que a tela Conduta Médica mostrou, a quem e quando (com a exigência, se houve)."""
         return self._inserir(
             CondutaExibicaoModel, document_id=document_id, sugestao_id=sugestao_id, situacao_aso=situacao_aso,
             motivo_sem_sugestao=motivo_sem_sugestao, confianca=confianca, versao_modelo=versao_modelo,
-            user_id=user_id, user_email=user_email, exibido_em=datetime.utcnow(),
+            user_id=user_id, user_email=user_email, exibido_em=datetime.utcnow(), acao_obrigatoria=acao_obrigatoria,
         )
 
     def obter_conduta_exibicao(self, document_id: str, exibicao_id: Optional[int] = None,
@@ -2691,7 +2705,7 @@ class PostgresUserDatabase:
             if not m:
                 return None
             return {"id": m.id, "situacao_aso": m.situacao_aso, "versao_modelo": m.versao_modelo,
-                    "user_id": m.user_id, "exibido_em": m.exibido_em}
+                    "user_id": m.user_id, "exibido_em": m.exibido_em, "acao_obrigatoria": m.acao_obrigatoria}
         finally:
             session.close()
 

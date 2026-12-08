@@ -33,7 +33,7 @@ import re
 import unicodedata
 from typing import Any, Optional
 
-VERSAO = "2026-11-23.18"
+VERSAO = "2026-12-01.19"
 
 # Valores do enum atividade_critica do contrato da API (NR_10, NR_30, ... em minúsculas).
 ATIVIDADES = ("nr_10", "nr_30", "nr_33", "nr_35", "nr_37", "condutor_ab", "condutor_cde", "operador_equipamento_pesado")

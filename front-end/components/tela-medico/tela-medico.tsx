@@ -405,9 +405,19 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
 
   // Decisão
   const libera = escolha === "LIBERADO" || escolha === "LIBERADO_COM_ENCAMINHAMENTO"
+  // Exigência de regra (contrato v3.1): outra conduta, inclusive mais rígida, só com justificativa.
+  const exigencia = analise.acao_obrigatoria ?? null
+  const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
+  const semJustificativa = pedeJustificativa && !obs.trim()
   const footHint = !escolha
     ? "Escolha uma conduta para registrar."
-    : !sug
+    : semJustificativa
+      ? "Escreva a justificativa para registrar uma conduta diferente da exigida."
+      : exigencia
+        ? escolha === exigencia.situacao_aso
+          ? "Você está seguindo a conduta exigida pela regra."
+          : "Você está registrando uma conduta diferente da exigida, com justificativa."
+        : !sug
       ? "Decisão sem sugestão do ProntuAI."
       : escolha === sug.situacao_aso
         ? "Você está mantendo a conduta sugerida."
@@ -584,6 +594,14 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
             {/* Decisão */}
             <aside className="side" aria-label="Conduta">
               <div className="side-scroll">
+                {exigencia && (
+                  <div className="exig" role="note">
+                    <h2 className="eyebrow"><Icone nome="alert" />Exigência da regra</h2>
+                    <div className={`sugg-val ${exigencia.situacao_aso}`}>{CONDUTA[exigencia.situacao_aso]}</div>
+                    {exigencia.motivo && <p className="sugg-expl">{exigencia.motivo}</p>}
+                    <p className="exig-hint">Para registrar outra conduta, a justificativa é obrigatória.</p>
+                  </div>
+                )}
                 <div className="sugg">
                   <h2 className="eyebrow"><Icone nome="spark" />Sugestão do ProntuAI</h2>
                   {sug ? (
@@ -651,8 +669,10 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                         />
                         <span className="radio" aria-hidden="true" />
                         <span>{v}</span>
-                        {sug && sug.situacao_aso === k && (
-                          <span className="tag"><Icone nome="spark" />Sugerida</span>
+                        {exigencia?.situacao_aso === k ? (
+                          <span className="tag exig-tag"><Icone nome="alert" />Exigida</span>
+                        ) : (
+                          sug && sug.situacao_aso === k && <span className="tag"><Icone nome="spark" />Sugerida</span>
                         )}
                       </label>
                     ))}
@@ -670,11 +690,21 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                   </div>
                   <div className="obs">
                     <label htmlFor="tm-obs">
-                      Observação <span>(opcional)</span>
+                      {pedeJustificativa ? (
+                        <>Justificativa <span>(obrigatória: a conduta é diferente da exigida)</span></>
+                      ) : (
+                        <>Observação <span>(opcional)</span></>
+                      )}
                     </label>
                     <textarea
                       id="tm-obs"
-                      placeholder="Encaminhamento, orientação ou motivo da decisão"
+                      required={pedeJustificativa}
+                      aria-invalid={semJustificativa || undefined}
+                      placeholder={
+                        pedeJustificativa
+                          ? "Por que a conduta exigida pela regra não se aplica a este caso"
+                          : "Encaminhamento, orientação ou motivo da decisão"
+                      }
                       value={obs}
                       onChange={(e) => {
                         setObs(e.target.value)
@@ -688,9 +718,9 @@ export function TelaMedico({ analise, paciente, pdf, onFechar, decisaoRegistrada
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando}
+                  disabled={!escolha || enviando || semJustificativa}
                   onClick={async () => {
-                    if (!escolha || enviando) return
+                    if (!escolha || enviando || semJustificativa) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)

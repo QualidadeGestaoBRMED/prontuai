@@ -249,6 +249,21 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 022 necessária: tabelas das regras de conduta (empresas e protocolo BR MED) não existem")
             migrations_needed.append("022_add_regras_conduta_empresa.sql")
 
+        # Verificar migration 023: empresa do documento e particularidades da conduta (STC-1246).
+        cursor.execute("""
+            SELECT count(*)
+            FROM information_schema.columns
+            WHERE (table_name='conduta_empresas' AND column_name IN ('cnpj_raizes', 'nomes_documento'))
+               OR (table_name='conduta_regras_empresa' AND column_name IN ('condicao', 'atividades'))
+               OR (table_name='conduta_sugestoes' AND column_name IN (
+                   'particularidades', 'particularidades_versao', 'empresa_id', 'empresa_fonte',
+                   'campos_regulados', 'regras_manuais'))
+               OR (table_name='conduta_exibicoes' AND column_name = 'acao_obrigatoria')
+        """)
+        if cursor.fetchone()[0] < 11:
+            logger.warning("⚠️  Migration 023 necessária: colunas da empresa do documento e das particularidades não existem")
+            migrations_needed.append("023_add_particularidades_empresa.sql")
+
         cursor.close()
         conn.close()
 
@@ -435,7 +450,7 @@ def semear_regras_de_conduta() -> bool:
     """
     Grava as cargas iniciais da migração 022 quando as tabelas existem e estão
     vazias: regras de conduta por empresa e ajustes do protocolo BR MED, cada uma
-    por conta própria. Roda em todo startup, como a das regras de exame: é só um
+    por conta própria; depois a da 023 (raízes de CNPJ e condições das regras). Roda em todo startup, como a das regras de exame: é só um
     COUNT quando já há dados, e nada do que foi ajustado na tela é regravado.
     """
     database_url = os.getenv("DATABASE_URL")
@@ -455,6 +470,13 @@ def semear_regras_de_conduta() -> bool:
         if inspect(engine).has_table("conduta_protocolo_parametros"):
             with Session(engine) as session:
                 protocolo_brmed.semear_se_vazio(session)
+        # Raízes de CNPJ, nomes e condições das regras (023), por cima da carga da 022.
+        colunas = {c["name"] for c in inspect(engine).get_columns("conduta_regras_empresa")}
+        if "condicao" in colunas:
+            from app.services.conduta import particularidades
+
+            with Session(engine) as session:
+                particularidades.semear_se_vazio(session)
         return True
     except Exception as e:
         logger.exception(f"❌ Erro ao gravar a carga inicial das regras de conduta: {e}")
