@@ -78,6 +78,18 @@ export interface RegraCliente {
   efeito: SituacaoAso
 }
 
+/**
+ * Exigência de uma regra (empresa ou Protocolo BR MED): reter o ASO ou inapto (contrato v3.1 do ml-exams). O médico
+ * pode registrar outra conduta, mas só com justificativa.
+ */
+export interface AcaoObrigatoria {
+  acao: "reter_aso" | "inapto"
+  situacao_aso: SituacaoAso
+  /** `regra_id` das regras que exigem. */
+  origem: string[]
+  motivo: string
+}
+
 export interface CondutaSugerida {
   situacao_aso: SituacaoAso
   confianca: number
@@ -109,6 +121,8 @@ export interface Analise {
   normalidade: NormalidadeExame[]
   conduta_sugerida: CondutaSugerida | null
   motivo_sem_sugestao: MotivoSemSugestao | null
+  /** Exigência de regra (reter o ASO, inapto); null quando nenhuma regra exige. */
+  acao_obrigatoria?: AcaoObrigatoria | null
   /**
    * false enquanto riscos, atividade crítica e ficha médica não chegam ao
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).

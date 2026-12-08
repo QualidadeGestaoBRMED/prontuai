@@ -1050,9 +1050,10 @@ def _campos(achado: str, f: Mapping, c: Contexto) -> list[str]:
         base = [f"{a}__status" for a in analitos if _txt(f, f"{a}__status") in ("acima", "abaixo")]
     else:
         base = _CAMPOS.get(achado, [])
-    lidos = [k for k in base if _txt(f, k) not in ("", "nao_informado", "nao", "ausente")]
-    contexto_ = ["tipo_exame", *(ATIVIDADES[a] for a in sorted(c.ac))]
-    return lidos + contexto_
+    # Só os campos do achado com valor lido; os filtros de contexto (tipo de exame, atividades, riscos) não vão
+    # (contrato v6 do ml-exams: o contexto nunca sai da conta do modelo).
+    return [k for k in base if _txt(f, k) not in ("", "nao_informado", "nao", "ausente")
+            and k != "tipo_exame" and not k.startswith(("atividade_", "risco_"))]
 
 
 def particularidades(f: Mapping, limites: Optional[Mapping[str, float]] = None,

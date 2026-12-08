@@ -71,6 +71,32 @@ _ESPECIALIDADE_DO_CAMPO = (
 )
 
 
+# Contrato v6: `campos` e `campos_regulados` levam só os campos que a condição leu, nunca os filtros de contexto.
+def _e_filtro(campo: str) -> bool:
+    return campo == "tipo_exame" or campo.startswith(("atividade_", "risco_"))
+
+
+# Campo calculado da condição (condicao_regra.py) → features de origem, que é o que o ml-exams conhece.
+_FEATURES_DO_CALCULADO = {
+    "calc.imc": ("ficha_peso", "ficha_altura", "ficha_imc"),
+    "calc.plaquetas": ("plaquetas__valor",),
+    "calc.leucocitos": ("leucocitos__valor",),
+    "calc.av_pior_olho": ("acuidade_visual__od", "acuidade_visual__oe"),
+    "calc.av_melhor_olho": ("acuidade_visual__od", "acuidade_visual__oe"),
+}
+
+
+def features_dos_campos(campos) -> list[str]:
+    """Campos lidos por uma condição → nomes de feature do contrato: `calc.*` vira as features de origem, filtros
+    (tipo de exame, atividades, riscos) saem, repetidos saem, na ordem em que apareceram."""
+    saida: list[str] = []
+    for campo in campos:
+        for feature in _FEATURES_DO_CALCULADO.get(campo, (campo,)):
+            if not _e_filtro(feature) and feature not in saida:
+                saida.append(feature)
+    return saida
+
+
 @dataclass(frozen=True)
 class RegraCondicao:
     id: int
@@ -185,11 +211,11 @@ def _particularidade_da_regra(regra: RegraCondicao, f: Mapping[str, Any]) -> Opt
     lidos: list[str] = []
     if condicao_regra.avaliar(regra.condicao, f, lidos) is not True:
         return None
-    contexto = ["tipo_exame", *(f"atividade_{a}" for a in regra.atividades if f.get(f"atividade_{a}") == "sim")]
     motivo = regra.alteracao + (f" ({regra.referencia})" if regra.referencia else "")
     return {
         "origem": "empresa",
-        "regra_id": f"empresa.{regra.empresa_id}.{regra.ordem}",
+        # Id da regra, estável (contrato v6): a ordem muda quando alguém reordena na tela.
+        "regra_id": f"empresa.{regra.empresa_id}.{regra.id}",
         "exame": regra.exame,
         "desfecho": None,
         "acoes": acoes,
@@ -197,9 +223,22 @@ def _particularidade_da_regra(regra: RegraCondicao, f: Mapping[str, Any]) -> Opt
         if "encaminhar" in acoes else [],
         "motivo": motivo,
         "orientacoes": [regra.observacao] if regra.observacao else [],
-        "campos": list(dict.fromkeys(lidos)) + contexto,
+        # Só os campos da condição com valor lido, já como features (contrato v6); os filtros ficam de fora.
+        "campos": features_dos_campos(lidos),
         "premissas": sorted(set(premissas)),
     }
+
+
+def campos_regulados(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[str]:
+    """Contrato v6: as features lidas **com valor** por alguma regra automática da empresa que se aplica a este caso
+    (tipo de exame e atividades batem), disparando ou não. Para esses campos vale só o cliente: o modelo BR MED não
+    os usa. Campo sem valor lido não entra, e fica com o modelo (como num documento sem aquele exame)."""
+    lidos: list[str] = []
+    for regra in empresa.regras:
+        if not _regra_vale(regra, f, []):
+            continue
+        condicao_regra.avaliar(regra.condicao, f, lidos)
+    return sorted(features_dos_campos(lidos))
 
 
 def _ordenar(partes: list[dict]) -> list[dict]:
@@ -211,7 +250,10 @@ def _ordenar(partes: list[dict]) -> list[dict]:
 
 
 def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> dict[str, Any]:
-    """{empresa_id, empresa_nome, empresa_fonte, particularidades, particularidades_versao} de um documento."""
+    """{empresa_id, empresa_nome, empresa_fonte, fonte_regras, particularidades, campos_regulados,
+    particularidades_versao} de um documento. `fonte_regras` vai sempre, mesmo sem particularidade: com a lista
+    vazia, o ml-exams precisa saber se nada disparou no protocolo ou se o documento é de empresa e nenhuma regra dela
+    disparou. `campos_regulados` só existe em documento de empresa (contrato v6); no do protocolo é None."""
     ident = identificar(markdown, regras.empresas)
     empresa = ident.empresa
     partes: list[dict] = []
@@ -226,7 +268,9 @@ def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> 
         "empresa_id": empresa.id if empresa else None,
         "empresa_nome": empresa.nome if empresa else None,
         "empresa_fonte": ident.fonte,
+        "fonte_regras": "empresa" if empresa else "protocolo_brmed",
         "particularidades": _ordenar(partes),
+        "campos_regulados": campos_regulados(empresa, features) if empresa else None,
         "particularidades_versao": regras.versao,
     }
 

@@ -353,3 +353,105 @@ def test_corpo_do_post_v2(monkeypatch):
     assert "particularidades_versao" not in corpos[0]
     assert corpos[1]["particularidades_versao"] == "brmed-2026-01-08.abc"
     assert all("protocolo" not in c for c in corpos)  # v2: protocolo + particularidades = 422
+
+
+# ---------------------------------------------------------------------------
+# Contrato v3.1: fonte_regras, ação obrigatória e origem da decisão
+# ---------------------------------------------------------------------------
+
+def _cnpj(raiz: str, filial: str = "0001") -> str:
+    base = [int(c) for c in raiz + filial]
+    for pesos in ([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]):
+        resto = sum(d * p for d, p in zip(base, pesos)) % 11
+        base.append(0 if resto < 2 else 11 - resto)
+    d = "".join(map(str, base))
+    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+
+
+MD_PA_MODEC = MD_PA + f"CNPJ: {_cnpj('05217376')}\n"
+
+
+def _regras_modec(**regra) -> part.Regras:
+    # id 7 e ordem 3 de propósito: o regra_id é pelo id, estável quando alguém reordena na tela.
+    base = dict(id=7, empresa_id="modec", ordem=3, exame="CLÍNICO OCUPACIONAL", alteracao="PA alterada",
+                referencia=None, observacao=None, reter_aso=True, encaminhar=True, comunicado=None,
+                avaliar_individualmente=None, tipos_exame=(), atividades=(),
+                condicao={"campo": "ficha_pa_sistolica", "op": ">=", "valor": 160})
+    from app.services.conduta.empresa_documento import EmpresaConduta
+    modec = EmpresaConduta(id="modec", nome="MODEC", cnpj_raizes=("05217376",),
+                           regras=(part.RegraCondicao(**{**base, **regra}),))
+    lim = fluxos.limites_padrao()
+    return part.Regras(limites=lim, desligados=(), empresas=(modec,), versao=part.versao(lim, (), (modec,)))
+
+
+def test_fonte_regras_vai_sempre_no_caso_e_entra_no_hash(enviados):
+    cs.sugerir(MD, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    caso = enviados[0]["casos"][0]
+    assert caso["fonte_regras"] == "protocolo_brmed" and caso["particularidades"] == []
+    f, v = {"pa_sistolica": 120}, _regras().versao
+    assert cs.hash_features(f, [], v, "empresa") != cs.hash_features(f, [], v, "protocolo_brmed")
+
+
+def test_empresa_que_retem_vira_acao_obrigatoria(enviados):
+    """ml-exams sem o contrato: a regra local segura e a exigência sai daqui, com a regra como origem."""
+    r = cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], Memoria(), regras=_regras_modec())
+    caso = enviados[0]["casos"][0]
+    assert caso["fonte_regras"] == "empresa"
+    assert [p["regra_id"] for p in caso["particularidades"]] == ["empresa.modec.7"]
+    assert r["zona"] == "revisao" and r["motivo_sem_sugestao"] == "FORA_DO_PROTOCOLO"
+    assert r["acao_obrigatoria"]["acao"] == "reter_aso" and r["acao_obrigatoria"]["situacao_aso"] == "RETIDO"
+    assert r["acao_obrigatoria"]["origem"] == ["empresa.modec.7"]
+    assert r["decisao_origem"] == ["empresa.modec.7"]
+
+
+def test_empresa_sem_regra_disparada_vai_vazia_e_decide_o_modelo(enviados):
+    r = cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], Memoria(),
+                   regras=_regras_modec(condicao={"campo": "ficha_pa_sistolica", "op": ">=", "valor": 200}))
+    caso = enviados[0]["casos"][0]
+    assert caso["fonte_regras"] == "empresa" and caso["particularidades"] == []
+    assert r["acao_obrigatoria"] is None and r["decisao_origem"] == ["modelo"]
+
+
+def test_ml_exams_v31_zona_acao_e_origem_vem_da_resposta(monkeypatch):
+    """Com particularidades_versao na resposta, nada é recalculado aqui: vale o que o serviço devolveu."""
+    resp = {**RESPOSTA, "particularidades_versao": "v",
+            "resultados": [{**RESPOSTA["resultados"][0], "zona": "revisao", "zona_modelo": "liberar",
+                            "acao_obrigatoria": {"acao": "inapto", "origem": ["empresa.modec.7"], "motivo": "x"},
+                            "decisao_origem": ["empresa.modec.7"]}]}
+    monkeypatch.setattr(cs, "_chamar_modelo", lambda *a, **k: resp)
+    r = cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], Memoria(), regras=_regras_modec())
+    assert r["zona"] == "revisao" and r["acao_obrigatoria"]["situacao_aso"] == "INAPTO"
+    assert r["decisao_origem"] == ["empresa.modec.7"]
+
+
+def test_sem_o_modelo_a_exigencia_continua(monkeypatch):
+    def falha(*a, **k):
+        raise RuntimeError("fora do ar")
+
+    monkeypatch.setattr(cs, "_chamar_modelo", falha)
+    r = cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], Memoria(), regras=_regras_modec())
+    assert r["conduta_sugerida"] is None
+    assert r["acao_obrigatoria"]["situacao_aso"] == "RETIDO"
+
+
+def test_acao_obrigatoria_local_inapto_vence_reter():
+    partes = [{"regra_id": "a", "exame": "PA", "motivo": "m", "acoes": ["reter_aso", "encaminhar"]},
+              {"regra_id": "b", "exame": "ECG", "motivo": "n", "acoes": ["inapto"]},
+              {"regra_id": "c", "exame": "Glicemia", "motivo": "o", "acoes": ["encaminhar"]}]
+    assert cs.acao_obrigatoria_local(partes) == {"acao": "inapto", "origem": ["b"], "motivo": "ECG: n"}
+    assert cs.acao_obrigatoria_local(partes[2:]) is None
+
+
+def test_campos_regulados_vao_so_no_caso_de_empresa_e_entram_no_hash(enviados):
+    m = Memoria()
+    cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], m,
+               regras=_regras_modec(condicao={"campo": "ficha_pa_sistolica", "op": ">=", "valor": 200}))
+    caso = enviados[0]["casos"][0]
+    # A regra não disparou, mas leu a PA com valor: a PA é do cliente.
+    assert caso["particularidades"] == [] and caso["campos_regulados"] == ["ficha_pa_sistolica"]
+    assert m.linhas[-1]["campos_regulados"] == ["ficha_pa_sistolica"]
+    cs.sugerir(MD, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    assert "campos_regulados" not in enviados[1]["casos"][0]
+    f, v = {"pa_sistolica": 120}, _regras().versao
+    assert (cs.hash_features(f, [], v, "empresa", ["ficha_pa_sistolica"])
+            != cs.hash_features(f, [], v, "empresa", []))

@@ -9,7 +9,7 @@ import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { montarAnalise } from "./documento-medico"
 import { TelaMedico, type PdfDocumento } from "./tela-medico"
-import type { Analise, DecisaoMedico, DocumentoAprovado, SituacaoAso } from "./tipos"
+import type { AcaoObrigatoria, Analise, DecisaoMedico, DocumentoAprovado, SituacaoAso } from "./tipos"
 
 type Sugestao = Pick<
   Analise,
@@ -23,6 +23,8 @@ type Sugestao = Pick<
   empresa: string | null
   /** O que não libera pelas regras da empresa ou pelo Protocolo BR MED (contrato v2 do ml-exams), em texto. */
   particularidades: string[]
+  /** Exigência de regra (reter o ASO, inapto): mudar pede justificativa. */
+  acao_obrigatoria: AcaoObrigatoria | null
 }
 
 interface Particularidade {
@@ -57,6 +59,7 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   decisao_registrada: null,
   empresa: null,
   particularidades: [],
+  acao_obrigatoria: null,
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -85,6 +88,7 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
           particularidades: Array.isArray(dados.particularidades)
             ? (dados.particularidades as Particularidade[]).map(textoParticularidade)
             : [],
+          acao_obrigatoria: dados.acao_obrigatoria?.situacao_aso ? (dados.acao_obrigatoria as AcaoObrigatoria) : null,
         })
       })
       .catch(() => {
@@ -162,6 +166,7 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
       },
       conduta_sugerida: sugestao.conduta_sugerida,
       motivo_sem_sugestao: sugestao.motivo_sem_sugestao,
+      acao_obrigatoria: sugestao.acao_obrigatoria,
       versao_modelo: sugestao.versao_modelo,
       confianca_calibrada: sugestao.confianca_calibrada,
       prob_encaminhamento: sugestao.prob_encaminhamento,

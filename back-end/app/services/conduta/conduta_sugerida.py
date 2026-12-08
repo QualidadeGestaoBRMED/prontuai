@@ -355,10 +355,15 @@ class Guardada(Protocol):
 
 
 def hash_features(features: dict, particularidades: Optional[list] = None,
-                  particularidades_versao: Optional[str] = None) -> str:
-    """Mesmas features (e mesma versão delas) e mesmas particularidades = mesmo hash = não chama o ml-exams de
-    novo. Sem particularidades (regras não lidas), o hash é o de antes delas."""
-    extra = ({"particularidades": particularidades, "particularidades_versao": particularidades_versao}
+                  particularidades_versao: Optional[str] = None, fonte_regras: Optional[str] = None,
+                  campos_regulados: Optional[list] = None) -> str:
+    """Mesmas features (e mesma versão delas), mesma fonte de regras, mesmas particularidades e mesmos campos
+    regulados = mesmo hash = não chama o ml-exams de novo. A fonte e os campos regulados entram porque mudam a decisão
+    do serviço mesmo com a lista de particularidades vazia (contrato v6). Sem particularidades (regras não lidas), o
+    hash é o de antes delas."""
+    extra = ({"particularidades": particularidades, "particularidades_versao": particularidades_versao,
+              **({"fonte_regras": fonte_regras} if fonte_regras else {}),
+              **({"campos_regulados": campos_regulados} if campos_regulados is not None else {})}
              if particularidades_versao else {})
     corpo = json.dumps({"versao_features": VERSAO_FEATURES, "features": features, **extra},
                        sort_keys=True, default=str)
@@ -405,7 +410,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
     features = {k: v for k, v in linha.items() if not _nunca_sai(k)}
     info = _particularidades(features, markdown, regras)
-    chave = hash_features(features, *((info["particularidades"], info["particularidades_versao"]) if info else ()))
+    chave = hash_features(features, *((info["particularidades"], info["particularidades_versao"],
+                                       info.get("fonte_regras"), info.get("campos_regulados")) if info else ()))
     anterior = None
     if guardada is not None:
         try:
@@ -418,8 +424,13 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     else:
         # caso_id: o id da chamada no ml-exams (aparece na tela para achar o caso no log do serviço).
         request_id, caso_id, inicio = uuid.uuid4().hex, uuid.uuid4().hex, time.monotonic()
+        # Contrato v6: fonte_regras e particularidades vão sempre juntas, mesmo com a lista vazia; campos_regulados
+        # só no documento de empresa. O serviço antigo (v13) ignora os campos que não conhece.
         caso = {"caso_id": caso_id, "features": features,
-                **({"particularidades": info["particularidades"]} if info else {})}
+                **({"fonte_regras": info["fonte_regras"], "particularidades": info["particularidades"]}
+                   if info else {}),
+                **({"campos_regulados": info["campos_regulados"]}
+                   if info and info.get("campos_regulados") is not None else {})}
         try:
             resp = _chamar_modelo([caso], request_id, info["particularidades_versao"] if info else None)
             status_http, erro = 200, None
@@ -436,8 +447,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         if guardada is not None:
             # Falha também fica na trilha; só a resposta bem-sucedida é reaproveitada na próxima abertura.
             # Sem particularidades, a chamada é a de antes (a Guardada dos testes antigos não conhece os campos).
-            extra = {k: info[k] for k in ("particularidades", "particularidades_versao", "empresa_id", "empresa_fonte")
-                     } if info else {}
+            extra = {k: info.get(k) for k in ("particularidades", "particularidades_versao", "empresa_id",
+                                              "empresa_fonte", "campos_regulados")} if info else {}
             try:
                 sugestao_id = guardada.gravar(chave, features, (resp or {}).get("versao_modelo"), resp, status_http,
                                               erro, duracao_ms, request_id, **extra)
@@ -445,7 +456,10 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                 logger.warning(f"[CONDUTA] Falha ao guardar a chamada ao modelo: {type(exc).__name__}")
         if resp is None:
             return {**base, "motivo_sem_sugestao": "CONFIANCA_BAIXA", "erro_modelo": erro, "sugestao_id": sugestao_id,
-                    "caso_id": caso_id, "request_id": request_id, **_info_para_saida(info)}
+                    "caso_id": caso_id, "request_id": request_id,
+                    # Sem o modelo a regra continua valendo: o que retém ou dá inapto aparece como exigência.
+                    "acao_obrigatoria": _acao_para_saida(acao_obrigatoria_local(info["particularidades"]))
+                    if info else None, **_info_para_saida(info)}
     if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
         try:
             guardada.gravar_calculo(entrada, sugestao_id, linha.get("ficha_fonte"))
@@ -506,6 +520,27 @@ def zona_com_particularidades(zona_modelo: str, particularidades: list[dict]) ->
     return zona, alertas
 
 
+_SITUACAO_DA_ACAO = {"inapto": "INAPTO", "reter_aso": "RETIDO"}
+
+
+def acao_obrigatoria_local(particularidades: list[dict]) -> Optional[dict]:
+    """A `acao_obrigatoria` do contrato v6, para quando o ml-exams ainda não a devolve: inapto > reter o ASO."""
+    for acao in ("inapto", "reter_aso"):
+        disparadas = [p for p in particularidades if acao in (p.get("acoes") or [])]
+        if disparadas:
+            return {"acao": acao, "origem": [p["regra_id"] for p in disparadas],
+                    "motivo": "; ".join(f"{p['exame']}: {p['motivo']}" for p in disparadas)}
+    return None
+
+
+def _acao_para_saida(acao: Optional[dict]) -> Optional[dict]:
+    """A ação obrigatória com a situação do ASO que ela exige (a tela marca a opção e pede justificativa para mudar)."""
+    if not isinstance(acao, dict) or acao.get("acao") not in _SITUACAO_DA_ACAO:
+        return None
+    return {"acao": acao["acao"], "situacao_aso": _SITUACAO_DA_ACAO[acao["acao"]],
+            "origem": list(acao.get("origem") or []), "motivo": acao.get("motivo") or ""}
+
+
 def _regras_cliente(particularidades: list[dict], situacao: str) -> list[dict]:
     """As regras da empresa que valeram, no formato RegraCliente da tela do médico."""
     efeito = "RETIDO" if situacao == "RETIDO" else situacao
@@ -523,22 +558,37 @@ def _conduta_da_resposta(resp: dict, exames_ausentes: list[str], base: dict,
     partes = (info or {}).get("particularidades") or []
     zona, zona_modelo = r["zona"], r.get("zona_modelo") or r["zona"]
     alertas_modelo = list(r.get("alertas") or [])
-    if partes and not resp.get("particularidades_versao"):
-        # ml-exams sem o contrato v2: ignora as particularidades; a regra de zona é aplicada aqui.
-        zona, extras = zona_com_particularidades(r["zona"], partes)
-        alertas_modelo += [a for a in extras if a not in alertas_modelo]
+    if resp.get("particularidades_versao"):
+        # ml-exams com o contrato v6: a zona, a ação obrigatória e a origem da decisão vêm prontas e valem como
+        # vêm; o ProntuAI não reaplica a ordem de prevalência.
+        acao = r.get("acao_obrigatoria")
+        decisao_origem = list(r.get("decisao_origem") or ["modelo"])
+    else:
+        acao = acao_obrigatoria_local(partes)
+        if partes:
+            # ml-exams sem o contrato: ignora as particularidades; a regra de zona é aplicada aqui.
+            zona, extras = zona_com_particularidades(r["zona"], partes)
+            alertas_modelo += [a for a in extras if a not in alertas_modelo]
+        if acao:
+            decisao_origem = list(acao["origem"])
+        elif zona != zona_modelo:
+            decisao_origem = [p["regra_id"] for p in partes
+                              if set(p.get("acoes") or []) & {"encaminhar", "avaliar_individualmente"}]
+        else:
+            decisao_origem = ["modelo"]
     # Contrato da API: confianca_calibrada fica false enquanto o modelo não for validado (ML_CONFIANCA_CALIBRADA=true depois).
     out = {**base, "versao_modelo": resp.get("versao_modelo"), "confianca_calibrada": ML_CONFIANCA_CALIBRADA,
            "prob_encaminhamento": p,
            "zona_modelo": zona_modelo, "zona": zona, "especialidades": r.get("especialidades") or {},
            "motivos": r.get("motivos") or {}, "features_ausentes": r.get("features_ausentes"),
-           "alertas_modelo": alertas_modelo, **_info_para_saida(info)}
+           "alertas_modelo": alertas_modelo, "acao_obrigatoria": _acao_para_saida(acao),
+           "decisao_origem": decisao_origem, **_info_para_saida(info)}
     # Salto de features_ausentes = quebra de paridade entre o ProntuAI e o treino (contrato do ml-exams).
     if (r.get("features_ausentes") or 0) > ML_MAX_FEATURES_AUSENTES:
         logger.warning(f"[CONDUTA] {r['features_ausentes']} features ausentes no modelo {resp.get('versao_modelo')}")
     if zona == "revisao":
         # Revisão por regra (protocolo ou empresa) e não por incerteza do modelo: a tela diz "fora do protocolo".
-        por_regra = zona_modelo != "revisao" and partes
+        por_regra = (zona_modelo != "revisao" and partes) or out["acao_obrigatoria"]
         return {**out, "motivo_sem_sugestao": "FORA_DO_PROTOCOLO" if por_regra else "CONFIANCA_BAIXA"}
     situacao = "LIBERADO_COM_ENCAMINHAMENTO" if zona == "encaminhar" else "LIBERADO"
     alertas = [f"{e} previsto e não encontrado no documento" for e in exames_ausentes]

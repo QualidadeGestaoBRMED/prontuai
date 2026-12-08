@@ -276,3 +276,55 @@ def test_raizes_nao_se_repetem_entre_empresas():
     carga = part.ler_carga()
     raizes = [r for e in carga["empresas"].values() for r in e["cnpj_raizes"]]
     assert len(raizes) == len(set(raizes))
+
+
+# ---------------------------------------------------------------------------
+# Contrato v6: campos sem filtros, calc.* convertido e campos_regulados
+# ---------------------------------------------------------------------------
+
+IMC = {"campo": "calc.imc", "op": ">=", "valor": 40}
+
+
+def test_campos_da_particularidade_sem_filtros():
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (_regra(51, PA, atividades=("nr_35",)),)})
+    p = part.do_documento(F_PA, MD_MODEC, _regras(modec))["particularidades"][0]
+    # A PA diastólica (95) foi lida com valor e também vai; tipo de exame e atividade, nunca.
+    assert p["campos"] == ["ficha_pa_sistolica", "ficha_pa_diastolica"]
+    for q in part.do_documento(F_PA, "ASO sem empresa cadastrada\n", _regras(MODEC))["particularidades"]:
+        assert not [c for c in q["campos"] if c == "tipo_exame" or c.startswith(("atividade_", "risco_"))], q
+
+
+def test_campo_calculado_vai_como_features_de_origem():
+    assert part.features_dos_campos(["calc.imc", "ficha_peso", "tipo_exame", "atividade_nr_35", "risco_quimico"]) == [
+        "ficha_peso", "ficha_altura", "ficha_imc"]
+    assert part.features_dos_campos(["calc.av_pior_olho", "calc.av_melhor_olho"]) == [
+        "acuidade_visual__od", "acuidade_visual__oe"]
+    assert part.features_dos_campos(["calc.plaquetas", "calc.leucocitos"]) == ["plaquetas__valor", "leucocitos__valor"]
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (_regra(60, IMC, alteracao="Obesidade"),)})
+    f = {**F_PA, "ficha_peso": 130.0, "ficha_altura": 170.0}
+    p = part.do_documento(f, MD_MODEC, _regras(modec))["particularidades"][0]
+    assert p["campos"] == ["ficha_peso", "ficha_altura", "ficha_imc"]
+
+
+def test_campos_regulados_disparando_ou_nao():
+    # A regra de PA dispara; a de IMC não (peso e altura normais) e mesmo assim regula o IMC.
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (_regra(51, PA), _regra(60, IMC, alteracao="Obesidade"))})
+    f = {**F_PA, "ficha_peso": 70.0, "ficha_altura": 175.0}
+    out = part.do_documento(f, MD_MODEC, _regras(modec))
+    assert [p["regra_id"] for p in out["particularidades"]] == ["empresa.modec.51"]
+    assert out["campos_regulados"] == sorted(["ficha_pa_sistolica", "ficha_pa_diastolica",
+                                              "ficha_peso", "ficha_altura", "ficha_imc"])
+
+
+def test_campo_sem_valor_ou_regra_que_nao_se_aplica_nao_e_regulado():
+    so_adm = _regra(1, IMC, tipos_exame=("Admissional",))
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (_regra(51, PA), so_adm)})
+    # PA não lida: a regra não leu valor, a PA fica com o modelo. IMC: a regra é só de admissional.
+    f = {"tipo_exame": "periodico", "ficha_peso": 130.0, "ficha_altura": 170.0}
+    out = part.do_documento(f, MD_MODEC, _regras(modec))
+    assert out["particularidades"] == [] and out["campos_regulados"] == []
+
+
+def test_documento_do_protocolo_nao_tem_campos_regulados():
+    out = part.do_documento(F_PA, "ASO sem empresa cadastrada\n", _regras(MODEC))
+    assert out["fonte_regras"] == "protocolo_brmed" and out["campos_regulados"] is None

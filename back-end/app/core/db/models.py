@@ -492,6 +492,8 @@ class CondutaSugestaoModel(Base):
     particularidades_versao = Column(String, nullable=True)
     empresa_id = Column(String, nullable=True)
     empresa_fonte = Column(String, nullable=True)
+    # Contrato v6: features lidas pelas regras automáticas da empresa que se aplicam ao caso (nulo = protocolo).
+    campos_regulados = Column(JSONB, nullable=True)
 
 
 class CondutaCalculoModel(Base):
@@ -521,6 +523,8 @@ class CondutaExibicaoModel(Base):
     user_id = Column(String, nullable=True)
     user_email = Column(String, nullable=True)
     exibido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Exigência mostrada (reter_aso | inapto; contrato v3.1, migration 023): mudar a conduta exigida pede justificativa.
+    acao_obrigatoria = Column(String, nullable=True)
 
 
 class CondutaDecisaoModel(Base):
@@ -563,7 +567,6 @@ class CondutaEmpresaModel(Base):
     # Identificação do documento (migration 023): raízes de 8 dígitos do CNPJ e nomes no ASO (reserva).
     cnpj_raizes = Column(ARRAY(String), nullable=True)
     nomes_documento = Column(ARRAY(String), nullable=True)
-    # O Protocolo BR MED completa os exames que a empresa não define. Padrão: não.
 
 
 class CondutaRegraEmpresaModel(Base):

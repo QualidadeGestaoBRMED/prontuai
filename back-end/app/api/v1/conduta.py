@@ -44,12 +44,13 @@ async def conduta_do_documento(
     await fila_conduta.aguardar(document_id)
     out = await asyncio.to_thread(sugerir_para_documento, document)
     sugestao = out.get("conduta_sugerida") or {}
+    acao = (out.get("acao_obrigatoria") or {}).get("acao")
     out["exibicao_id"] = None
     try:
         out["exibicao_id"] = await asyncio.to_thread(
             user_db.registrar_conduta_exibicao, document_id, out.get("sugestao_id"), sugestao.get("situacao_aso"),
             out.get("motivo_sem_sugestao"), sugestao.get("confianca"), out.get("versao_modelo"),
-            current_user.id, current_user.email,
+            current_user.id, current_user.email, acao,
         )
     except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
         logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
@@ -110,6 +111,9 @@ async def detalhes_da_sugestao(
     }
 
 
+_SITUACAO_EXIGIDA = {"reter_aso": "RETIDO", "inapto": "INAPTO"}
+
+
 class CondutaFinal(BaseModel):
     situacao_aso: SituacaoAso
     observacao: Optional[str] = Field(None, max_length=4000)
@@ -147,6 +151,14 @@ async def registrar_decisao(
     situacao_sugerida = (exibicao or {}).get("situacao_aso")
     sugestao_exibida = bool(situacao_sugerida)
     final = corpo.conduta_final.situacao_aso
+    observacao = (corpo.conduta_final.observacao or "").strip() or None
+    # Contrato v6: a ação obrigatória (reter o ASO, inapto) é exigência da regra; mudar pede justificativa.
+    exigida = _SITUACAO_EXIGIDA.get((exibicao or {}).get("acao_obrigatoria") or "")
+    if exigida and final != exigida and not observacao:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"A regra exige {exigida}: escreva a justificativa na observação para registrar outra conduta",
+        )
     # Sem sugestão exibida não há concordância a registrar (regra do PDF da API).
     concordou = (final == situacao_sugerida) if sugestao_exibida else None
     # Gravado em UTC sem fuso, como o resto do banco.
@@ -154,7 +166,7 @@ async def registrar_decisao(
         else corpo.decidido_em.astimezone(timezone.utc).replace(tzinfo=None)
     registro = user_db.registrar_conduta_decisao(
         document_id, (exibicao or {}).get("id"), sugestao_exibida, situacao_sugerida, concordou, final,
-        (corpo.conduta_final.observacao or "").strip() or None, [n.model_dump() for n in corpo.normalidade_final],
+        observacao, [n.model_dump() for n in corpo.normalidade_final],
         (exibicao or {}).get("versao_modelo"), decidido_em, current_user.id, current_user.email,
     )
     request.state.audit = {
@@ -166,7 +178,8 @@ async def registrar_decisao(
         "user_role": current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         "clinic_id": current_user.clinic_id,
         "metadata": {"decisao_id": registro["id"], "situacao_final": final, "situacao_sugerida": situacao_sugerida,
-                     "concordou_com_sugestao": concordou, "versao_modelo": (exibicao or {}).get("versao_modelo")},
+                     "concordou_com_sugestao": concordou, "versao_modelo": (exibicao or {}).get("versao_modelo"),
+                     "situacao_exigida": exigida, "seguiu_exigencia": (final == exigida) if exigida else None},
     }
     return {"decisao_id": registro["id"], "registrado_em": _iso(registro["registrado_em"]),
             "sugestao_exibida": sugestao_exibida, "situacao_sugerida": situacao_sugerida,

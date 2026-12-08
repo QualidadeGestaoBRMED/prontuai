@@ -87,6 +87,7 @@ class UserDatabaseProtocol(Protocol):
         particularidades_versao: Optional[str] = None,
         empresa_id: Optional[str] = None,
         empresa_fonte: Optional[str] = None,
+        campos_regulados: Optional[list] = None,
     ) -> int: ...
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]: ...
     def registrar_conduta_calculo(
@@ -104,6 +105,7 @@ class UserDatabaseProtocol(Protocol):
         versao_modelo: Optional[str],
         user_id: Optional[str],
         user_email: Optional[str],
+        acao_obrigatoria: Optional[str] = None,
     ) -> int: ...
     def obter_conduta_exibicao(
         self, document_id: str, exibicao_id: Optional[int] = None, user_id: Optional[str] = None

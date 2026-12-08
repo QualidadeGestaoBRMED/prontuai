@@ -145,6 +145,14 @@
 
 /* Coluna de decisão */
 .tm .side-scroll { overflow-y: auto; min-height: 0; }
+/* Exigência de regra (contrato v3.1): acima da sugestão, na cor de alerta. */
+.tm .exig { padding: 18px 24px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); }
+.tm .exig .eyebrow { color: var(--warn-fg); }
+.tm .exig .eyebrow svg.i { width: 14px; height: 14px; color: var(--warn-icon); }
+.tm .exig-hint { margin: 8px 0 0; font-size: 12px; color: var(--warn-fg); }
+.tm .opt .tag.exig-tag { color: var(--warn-fg); }
+.tm .opt .tag.exig-tag svg.i { fill: none; stroke: currentColor; color: var(--warn-icon); }
+.tm textarea[aria-invalid="true"] { border-color: var(--warn-icon); }
 .tm .sugg { padding: 20px 24px 18px; background: var(--secondary-soft); border-bottom: 1px solid var(--secondary-line); }
 .tm .sugg .eyebrow { color: var(--secondary); }
 .tm .sugg .eyebrow svg.i { width: 14px; height: 14px; fill: currentColor; stroke: none; }
