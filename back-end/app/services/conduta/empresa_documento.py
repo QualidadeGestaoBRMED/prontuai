@@ -40,6 +40,8 @@ class EmpresaConduta:
     cnpj_raizes: tuple[str, ...] = ()
     nomes_documento: tuple[str, ...] = ()
     regras: tuple = field(default=(), compare=False)
+    # Regras sem condição automática, com ação (contrato v6, casos[].regras_manuais).
+    regras_manuais: tuple = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

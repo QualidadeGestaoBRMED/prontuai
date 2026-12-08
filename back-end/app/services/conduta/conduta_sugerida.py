@@ -356,14 +356,15 @@ class Guardada(Protocol):
 
 def hash_features(features: dict, particularidades: Optional[list] = None,
                   particularidades_versao: Optional[str] = None, fonte_regras: Optional[str] = None,
-                  campos_regulados: Optional[list] = None) -> str:
-    """Mesmas features (e mesma versão delas), mesma fonte de regras, mesmas particularidades e mesmos campos
-    regulados = mesmo hash = não chama o ml-exams de novo. A fonte e os campos regulados entram porque mudam a decisão
-    do serviço mesmo com a lista de particularidades vazia (contrato v6). Sem particularidades (regras não lidas), o
-    hash é o de antes delas."""
+                  campos_regulados: Optional[list] = None, regras_manuais: Optional[list] = None) -> str:
+    """Mesmas features (e mesma versão delas), mesma fonte de regras, mesmas particularidades, mesmos campos
+    regulados e mesmas regras manuais = mesmo hash = não chama o ml-exams de novo. A fonte, os campos regulados e as
+    regras manuais entram porque mudam a decisão do serviço mesmo com a lista de particularidades vazia (contrato
+    v6). Sem particularidades (regras não lidas), o hash é o de antes delas."""
     extra = ({"particularidades": particularidades, "particularidades_versao": particularidades_versao,
               **({"fonte_regras": fonte_regras} if fonte_regras else {}),
-              **({"campos_regulados": campos_regulados} if campos_regulados is not None else {})}
+              **({"campos_regulados": campos_regulados} if campos_regulados is not None else {}),
+              **({"regras_manuais": regras_manuais} if regras_manuais is not None else {})}
              if particularidades_versao else {})
     corpo = json.dumps({"versao_features": VERSAO_FEATURES, "features": features, **extra},
                        sort_keys=True, default=str)
@@ -411,7 +412,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     features = {k: v for k, v in linha.items() if not _nunca_sai(k)}
     info = _particularidades(features, markdown, regras)
     chave = hash_features(features, *((info["particularidades"], info["particularidades_versao"],
-                                       info.get("fonte_regras"), info.get("campos_regulados")) if info else ()))
+                                       info.get("fonte_regras"), info.get("campos_regulados"),
+                                       info.get("regras_manuais")) if info else ()))
     anterior = None
     if guardada is not None:
         try:
@@ -425,12 +427,12 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         # caso_id: o id da chamada no ml-exams (aparece na tela para achar o caso no log do serviço).
         request_id, caso_id, inicio = uuid.uuid4().hex, uuid.uuid4().hex, time.monotonic()
         # Contrato v6: fonte_regras e particularidades vão sempre juntas, mesmo com a lista vazia; campos_regulados
-        # só no documento de empresa. O serviço antigo (v13) ignora os campos que não conhece.
+        # e regras_manuais só no documento de empresa. O serviço antigo (v13) ignora os campos que não conhece.
         caso = {"caso_id": caso_id, "features": features,
                 **({"fonte_regras": info["fonte_regras"], "particularidades": info["particularidades"]}
                    if info else {}),
-                **({"campos_regulados": info["campos_regulados"]}
-                   if info and info.get("campos_regulados") is not None else {})}
+                **({k: info[k] for k in ("campos_regulados", "regras_manuais") if info.get(k) is not None}
+                   if info else {})}
         try:
             resp = _chamar_modelo([caso], request_id, info["particularidades_versao"] if info else None)
             status_http, erro = 200, None
@@ -448,7 +450,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             # Falha também fica na trilha; só a resposta bem-sucedida é reaproveitada na próxima abertura.
             # Sem particularidades, a chamada é a de antes (a Guardada dos testes antigos não conhece os campos).
             extra = {k: info.get(k) for k in ("particularidades", "particularidades_versao", "empresa_id",
-                                              "empresa_fonte", "campos_regulados")} if info else {}
+                                              "empresa_fonte", "campos_regulados", "regras_manuais")} if info else {}
             try:
                 sugestao_id = guardada.gravar(chave, features, (resp or {}).get("versao_modelo"), resp, status_http,
                                               erro, duracao_ms, request_id, **extra)

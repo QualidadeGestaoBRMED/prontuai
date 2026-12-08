@@ -328,3 +328,74 @@ def test_campo_sem_valor_ou_regra_que_nao_se_aplica_nao_e_regulado():
 def test_documento_do_protocolo_nao_tem_campos_regulados():
     out = part.do_documento(F_PA, "ASO sem empresa cadastrada\n", _regras(MODEC))
     assert out["fonte_regras"] == "protocolo_brmed" and out["campos_regulados"] is None
+
+
+# ---------------------------------------------------------------------------
+# Contrato v6: regras manuais
+# ---------------------------------------------------------------------------
+
+def _manual(rid, exame, alteracao, **kw) -> part.RegraCondicao:
+    base = dict(exame=exame, alteracao=alteracao, referencia=None, reter_aso=None, encaminhar=None, comunicado=None,
+                avaliar_individualmente=True)
+    return _regra(rid, None, **{**base, **kw})
+
+
+def test_campos_da_regra_manual_pelo_exame():
+    audio = part.campos_da_regra_manual("AUDIOMETRIA TONAL", "Perda auditiva condutiva bilateral")
+    assert audio and all(c.startswith("audiometria__") for c in audio)
+    te = part.campos_da_regra_manual("TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA", "Arritmia ventricular")
+    assert {c.split("__")[0].split("_achado_")[0] for c in te} == {"teste_ergometrico", "ecg"}
+    av = part.campos_da_regra_manual("ACUIDADE VISUAL COM SENSO CROMÁTICO", "Discromatopsia")
+    assert "senso_cromatico__conclusao" in av and "acuidade_visual__od" in av
+
+
+def test_painel_usa_o_analito_da_alteracao():
+    assert part.campos_da_regra_manual("HEMOGRAMA COMPLETO E PLAQUETAS", "Plaquetopenia com sangramento") == [
+        f for g in ("plaquetas", "vpm") for f in part._features_por_grupo()[g]]
+    assert set(part.campos_da_regra_manual("HEMOGLOBINA GLICADA E GLICEMIA", "Hipoglicemia grave")) == set(
+        part._features_por_grupo()["glicemia"])
+    leuco = part.campos_da_regra_manual("ALTERAÇÕES HEMATOLÓGICAS", "Leucocitose entre 10.000 e 20.000")
+    assert "leucocitos__valor" in leuco and "plaquetas__valor" not in leuco
+    # Alteração que não aponta analito: o painel inteiro.
+    todo = part.campos_da_regra_manual("HEMOGRAMA COMPLETO E PLAQUETAS", "Resultado incompatível com a clínica")
+    assert "plaquetas__valor" in todo and "hemoglobina__valor" in todo
+
+
+@pytest.mark.parametrize("exame", ["CARDIOLÓGICOS", "PULMONARES", "ALERTAS PARA ENCAMINHAMENTO IMEDIATO",
+                                   "EXAME CLÍNICO / PRESSÃO ARTERIAL", "OBESIDADE", "HÉRNIAS", "USO DE MEDICAMENTOS",
+                                   "ÁCIDO HIPÚRICO", "ANTI-HCV", "SUBSTÂNCIAS PSICOATIVAS"])
+def test_categoria_ficha_e_indicador_biologico_vao_sem_campos(exame):
+    assert part.campos_da_regra_manual(exame, "Qualquer alteração") == []
+
+
+def test_campos_mapeados_sao_features_do_ml_exams():
+    por_grupo = part._features_por_grupo()
+    conhecidas = {f for fs in por_grupo.values() for f in fs}
+    semente = json.loads((RAIZ / "migrations" / "022_regras_conduta_empresa.json").read_text(encoding="utf-8"))
+    for r in semente["regras"]:
+        assert set(part.campos_da_regra_manual(r["exame"], r["alteracao"])) <= conhecidas, r["exame"]
+
+
+def test_regras_manuais_do_caso():
+    psico = _manual(112, "AVALIAÇÃO PSICOLÓGICA", "Síndrome do pânico", observacao="Avaliar com o psiquiatra")
+    so_adm = _manual(113, "AUDIOMETRIA TONAL", "Perda auditiva", tipos_exame=("Admissional",))
+    sem_acao = _manual(114, "CARDIOLÓGICOS", "Flutter atrial", avaliar_individualmente=None)
+    cardio = _manual(115, "CARDIOLÓGICOS", "Flutter atrial", encaminhar=True, avaliar_individualmente=None)
+    modec = EmpresaConduta(**{**MODEC.__dict__, "regras": (_regra(51, PA),),
+                              "regras_manuais": (psico, so_adm, sem_acao, cardio)})
+    out = part.do_documento(F_PA, MD_MODEC, _regras(modec))
+    assert [m["regra_id"] for m in out["regras_manuais"]] == ["empresa.modec.112", "empresa.modec.115"]
+    m = out["regras_manuais"][0]
+    assert m == {"regra_id": "empresa.modec.112", "exame": "AVALIAÇÃO PSICOLÓGICA",
+                 "campos": ["avaliacao_psicologica__resultado"], "acoes": ["avaliar_individualmente"],
+                 "texto": "Síndrome do pânico. Avaliar com o psiquiatra"}
+    assert out["regras_manuais"][1]["campos"] == [] and out["regras_manuais"][1]["acoes"] == ["encaminhar"]
+    # Documento do protocolo não leva regra manual.
+    assert part.do_documento(F_PA, "ASO sem empresa cadastrada\n", _regras(modec))["regras_manuais"] is None
+
+
+def test_versao_muda_com_a_regra_manual():
+    a = EmpresaConduta(**{**MODEC.__dict__, "regras_manuais": (_manual(112, "AVALIAÇÃO PSICOLÓGICA", "Pânico"),)})
+    b = EmpresaConduta(**{**MODEC.__dict__, "regras_manuais": (
+        _manual(112, "AVALIAÇÃO PSICOLÓGICA", "Pânico", observacao="Nova orientação"),)})
+    assert _regras(a).versao != _regras(b).versao

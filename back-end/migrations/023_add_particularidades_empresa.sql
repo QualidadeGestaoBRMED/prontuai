@@ -13,6 +13,8 @@
 --   particularidades, particularidades_versao, empresa_id, empresa_fonte: o que foi mandado ao ml-exams e por quê.
 --   campos_regulados    features lidas pelas regras automáticas da empresa que se aplicam ao caso (contrato v6);
 --                       nula no documento do protocolo.
+--   regras_manuais      regras da empresa sem condição automática que valem para o caso (contrato v6); nula no
+--                       documento do protocolo.
 -- conduta_exibicoes
 --   acao_obrigatoria    a exigência mostrada ao médico (reter_aso | inapto; contrato v6). Mudar a conduta exigida
 --                       pede justificativa na decisão.
@@ -34,6 +36,7 @@ ALTER TABLE conduta_sugestoes ADD COLUMN IF NOT EXISTS particularidades_versao V
 ALTER TABLE conduta_sugestoes ADD COLUMN IF NOT EXISTS empresa_id VARCHAR;
 ALTER TABLE conduta_sugestoes ADD COLUMN IF NOT EXISTS empresa_fonte VARCHAR;
 ALTER TABLE conduta_sugestoes ADD COLUMN IF NOT EXISTS campos_regulados JSONB;
+ALTER TABLE conduta_sugestoes ADD COLUMN IF NOT EXISTS regras_manuais JSONB;
 
 ALTER TABLE conduta_exibicoes ADD COLUMN IF NOT EXISTS acao_obrigatoria VARCHAR;
 
@@ -41,6 +44,7 @@ COMMENT ON COLUMN conduta_empresas.cnpj_raizes IS 'Raízes (8 dígitos) do CNPJ 
 COMMENT ON COLUMN conduta_regras_empresa.condicao IS 'Regra traduzida em condição sobre as features do documento; nula = não avaliada';
 COMMENT ON COLUMN conduta_sugestoes.particularidades IS 'Particularidades mandadas ao ml-exams (contrato v6)';
 COMMENT ON COLUMN conduta_sugestoes.campos_regulados IS 'Features reguladas pelas regras da empresa no caso (contrato v6)';
+COMMENT ON COLUMN conduta_sugestoes.regras_manuais IS 'Regras manuais da empresa mandadas no caso (contrato v6)';
 COMMENT ON COLUMN conduta_exibicoes.acao_obrigatoria IS 'Exigência mostrada ao médico: reter_aso ou inapto (contrato v6)';
 
 COMMIT;

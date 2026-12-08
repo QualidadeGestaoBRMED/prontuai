@@ -455,3 +455,27 @@ def test_campos_regulados_vao_so_no_caso_de_empresa_e_entram_no_hash(enviados):
     f, v = {"pa_sistolica": 120}, _regras().versao
     assert (cs.hash_features(f, [], v, "empresa", ["ficha_pa_sistolica"])
             != cs.hash_features(f, [], v, "empresa", []))
+
+
+def test_regras_manuais_vao_so_no_caso_de_empresa_e_entram_no_hash(enviados):
+    regras = _regras_modec()
+    modec = regras.empresas[0]
+    manual = part.RegraCondicao(id=112, empresa_id="modec", ordem=9, exame="AVALIAÇÃO PSICOLÓGICA",
+                                alteracao="Síndrome do pânico", referencia=None, observacao=None, reter_aso=None,
+                                encaminhar=None, comunicado=None, avaliar_individualmente=True, tipos_exame=(),
+                                atividades=(), condicao=None)
+    from app.services.conduta.empresa_documento import EmpresaConduta
+    modec = EmpresaConduta(id=modec.id, nome=modec.nome, cnpj_raizes=modec.cnpj_raizes, regras=modec.regras,
+                           regras_manuais=(manual,))
+    lim = fluxos.limites_padrao()
+    m = Memoria()
+    cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], m,
+               regras=part.Regras(limites=lim, desligados=(), empresas=(modec,), versao=part.versao(lim, (), (modec,))))
+    caso = enviados[0]["casos"][0]
+    assert [r["regra_id"] for r in caso["regras_manuais"]] == ["empresa.modec.112"]
+    assert m.linhas[-1]["regras_manuais"] == caso["regras_manuais"]
+    cs.sugerir(MD, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    assert "regras_manuais" not in enviados[1]["casos"][0]
+    f, v = {"pa_sistolica": 120}, _regras().versao
+    assert (cs.hash_features(f, [], v, "empresa", [], caso["regras_manuais"])
+            != cs.hash_features(f, [], v, "empresa", [], []))

@@ -100,7 +100,8 @@ def _filtro_busca_documento(termo: str):
 def _particularidades_da_linha(m) -> dict:
     """Particularidades mandadas ao ml-exams naquela chamada (migration 023); None nas linhas de antes dela."""
     return {"particularidades": m.particularidades, "particularidades_versao": m.particularidades_versao,
-            "empresa_id": m.empresa_id, "empresa_fonte": m.empresa_fonte, "campos_regulados": m.campos_regulados}
+            "empresa_id": m.empresa_id, "empresa_fonte": m.empresa_fonte, "campos_regulados": m.campos_regulados,
+            "regras_manuais": m.regras_manuais}
 
 
 class PostgresUserDatabase:
@@ -2590,16 +2591,17 @@ class PostgresUserDatabase:
         duracao_ms: Optional[int], request_id: Optional[str], particularidades: Optional[list] = None,
         particularidades_versao: Optional[str] = None, empresa_id: Optional[str] = None,
         empresa_fonte: Optional[str] = None, campos_regulados: Optional[list] = None,
+        regras_manuais: Optional[list] = None,
     ) -> int:
         """Uma chamada ao ml-exams: resposta inteira (sucesso) ou só o erro (falha), com as particularidades e os
-        campos regulados mandados (contrato v6) e a empresa de que o documento foi tomado."""
+        campos regulados e as regras manuais mandados (contrato v6) e a empresa de que o documento foi tomado."""
         return self._inserir(
             CondutaSugestaoModel, document_id=document_id, features_hash=features_hash,
             versao_features=versao_features, versao_modelo=versao_modelo, features=features, resposta=resposta,
             status_http=status_http, erro=erro, duracao_ms=duracao_ms, request_id=request_id,
             particularidades=particularidades, particularidades_versao=particularidades_versao,
             empresa_id=empresa_id, empresa_fonte=empresa_fonte, campos_regulados=campos_regulados,
-            criado_em=datetime.utcnow(),
+            regras_manuais=regras_manuais, criado_em=datetime.utcnow(),
         )
 
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]:

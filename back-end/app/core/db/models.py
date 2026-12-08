@@ -494,6 +494,8 @@ class CondutaSugestaoModel(Base):
     empresa_fonte = Column(String, nullable=True)
     # Contrato v6: features lidas pelas regras automáticas da empresa que se aplicam ao caso (nulo = protocolo).
     campos_regulados = Column(JSONB, nullable=True)
+    # Contrato v6: regras da empresa sem condição automática que valem para o caso (nulo = protocolo).
+    regras_manuais = Column(JSONB, nullable=True)
 
 
 class CondutaCalculoModel(Base):

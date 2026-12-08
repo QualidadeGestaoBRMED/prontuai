@@ -20,8 +20,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -40,6 +43,8 @@ from app.services.conduta.empresa_documento import EmpresaConduta, identificar
 logger = logging.getLogger(__name__)
 
 CARGA_023 = Path(__file__).resolve().parents[3] / "migrations" / "023_particularidades_empresa.json"
+# Grupo (exame, analito) → features do contrato, entregue pelo ml-exams (gerado do feature_spec dele).
+FEATURES_POR_EXAME = Path(__file__).resolve().parent / "features_por_exame.json"
 
 # O contrato recusa (422) caso com mais de 30 particularidades.
 MAXIMO = 30
@@ -97,6 +102,75 @@ def features_dos_campos(campos) -> list[str]:
     return saida
 
 
+# ---------------------------------------------------------------------------
+# Regra manual → features do exame (contrato v6, regras_manuais[].campos)
+# ---------------------------------------------------------------------------
+
+_HEMOGRAMA = ("hemoglobina", "hematocrito", "eritrocitos", "vcm", "hcm", "chcm", "rdw", "leucocitos", "basofilos",
+              "basofilos_abs", "bastonetes", "bastonetes_abs", "eosinofilos", "eosinofilos_abs", "linfocitos",
+              "linfocitos_abs", "monocitos", "monocitos_abs", "neutrofilos", "neutrofilos_abs", "segmentados",
+              "segmentados_abs", "plaquetas", "vpm")
+_LEUCOGRAMA = ("leucocitos", "basofilos", "basofilos_abs", "bastonetes", "bastonetes_abs", "eosinofilos",
+               "eosinofilos_abs", "linfocitos", "linfocitos_abs", "monocitos", "monocitos_abs", "neutrofilos",
+               "neutrofilos_abs", "segmentados", "segmentados_abs")
+
+# Nome do exame no cadastro (sem acento, maiúsculo) → grupos do features_por_exame. Só exame de laudo ou de
+# laboratório, que o ml-exams sabe dizer se está alterado. Categoria ("CARDIOLÓGICOS", "PULMONARES"), campo de ficha
+# (PA, IMC, hérnia, medicamento), sorologia e indicador biológico, que a extração não lê, ficam sem campos: a regra
+# vai só para o alerta.
+_GRUPOS_DO_EXAME = (
+    (r"TESTE ERGOMETRICO", ("teste_ergometrico", "ecg")),
+    (r"ELETROCARDIOGRAMA", ("ecg",)),
+    (r"AUDIOMETRIA|^AUDICAO", ("audiometria",)),
+    (r"ACUIDADE VISUAL.*(CROMATIC|CORES)", ("acuidade_visual", "senso_cromatico")),
+    (r"ACUIDADE VISUAL", ("acuidade_visual",)),
+    (r"SENSO CROMATICO", ("senso_cromatico",)),
+    (r"AVALIACAO ODONTOLOGICA", ("avaliacao_odontologica",)),
+    (r"AVALIACAO PSICOLOGICA", ("avaliacao_psicologica",)),
+    (r"AVALIACAO PSICOSSOCIAL", ("avaliacao_psicossocial",)),
+    (r"RADIOGRAFIA DE COLUNA|RX DE COLUNA", ("rx_coluna",)),
+    (r"RADIOGRAFIA DE TORAX|RX DE TORAX", ("rx_torax",)),
+    (r"ESPIROMETRIA", ("espirometria",)),
+    (r"ELETROENCEFALOGRAMA", ("eeg",)),
+    (r"HEMOGLOBINA GLICADA E GLICEMIA", ("hba1c", "glicemia")),
+    (r"HEMOGLOBINA GLICADA|HBA1C", ("hba1c",)),
+    (r"GLICEMIA", ("glicemia",)),
+    (r"HEMOGRAMA|HEMATOLOGIC", _HEMOGRAMA),
+)
+
+# Dentro de um painel (hemograma, HbA1c e glicemia), a alteração escrita diz qual analito a regra olha.
+_ANALITOS_DA_ALTERACAO = (
+    (r"PLAQUET", ("plaquetas", "vpm")),
+    (r"LEUCOC|LEUCOP|LEUCOG", _LEUCOGRAMA),
+    (r"ANEMIA|HEMOGLOBINA\b", ("hemoglobina", "hematocrito", "eritrocitos")),
+    (r"HBA1C|GLICADA", ("hba1c",)),
+    (r"GLICEMIA|HIPOGLIC|HIPERGLIC", ("glicemia",)),
+)
+
+
+def _maiusculo(texto: Optional[str]) -> str:
+    return unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().upper().strip()
+
+
+@lru_cache(maxsize=1)
+def _features_por_grupo() -> dict[str, tuple[str, ...]]:
+    with open(FEATURES_POR_EXAME, encoding="utf-8") as arquivo:
+        return {g: tuple(fs) for g, fs in json.load(arquivo)["grupos"].items()}
+
+
+def campos_da_regra_manual(exame: str, alteracao: Optional[str]) -> list[str]:
+    """Features do exame a que a regra manual se refere, ou [] quando não há exame que o ml-exams leia."""
+    nome = _maiusculo(exame)
+    grupos = next((g for padrao, g in _GRUPOS_DO_EXAME if re.search(padrao, nome)), ())
+    if len(grupos) > 1:
+        texto = _maiusculo(alteracao)
+        refinado = next((g for padrao, g in _ANALITOS_DA_ALTERACAO if re.search(padrao, texto)), ())
+        if set(refinado) & set(grupos):
+            grupos = tuple(g for g in grupos if g in refinado)
+    por_grupo = _features_por_grupo()
+    return [f for g in grupos for f in por_grupo.get(g, ())]
+
+
 @dataclass(frozen=True)
 class RegraCondicao:
     id: int
@@ -113,6 +187,12 @@ class RegraCondicao:
     tipos_exame: tuple[str, ...]
     atividades: tuple[str, ...]
     condicao: Any
+
+    @property
+    def texto(self) -> str:
+        """Alteração (referência). Observação — o que o médico lê no alerta da regra manual; nada do paciente."""
+        texto = self.alteracao + (f" ({self.referencia})" if self.referencia else "")
+        return texto + (f". {self.observacao}" if self.observacao else "")
 
     @property
     def acoes(self) -> list[str]:
@@ -141,10 +221,12 @@ def carregar(session: Session) -> Regras:
         f.id for f in session.query(CondutaProtocoloFluxoModel).filter(CondutaProtocoloFluxoModel.ligado.is_(False))
     ))
     regras_por_empresa: dict[str, list[RegraCondicao]] = {}
+    manuais_por_empresa: dict[str, list[RegraCondicao]] = {}
     for r in (session.query(CondutaRegraEmpresaModel)
-              .filter(CondutaRegraEmpresaModel.ativo.is_(True), CondutaRegraEmpresaModel.condicao.isnot(None))
+              .filter(CondutaRegraEmpresaModel.ativo.is_(True))
               .order_by(CondutaRegraEmpresaModel.empresa_id, CondutaRegraEmpresaModel.ordem)):
-        regras_por_empresa.setdefault(r.empresa_id, []).append(RegraCondicao(
+        destino = regras_por_empresa if r.condicao is not None else manuais_por_empresa
+        destino.setdefault(r.empresa_id, []).append(RegraCondicao(
             id=r.id, empresa_id=r.empresa_id, ordem=r.ordem, exame=r.exame, alteracao=r.alteracao,
             referencia=r.referencia, observacao=r.observacao, reter_aso=r.reter_aso, encaminhar=r.encaminhar,
             comunicado=r.comunicado, avaliar_individualmente=r.avaliar_individualmente,
@@ -154,6 +236,7 @@ def carregar(session: Session) -> Regras:
         EmpresaConduta(
             id=e.id, nome=e.nome, cnpj_raizes=tuple(e.cnpj_raizes or ()), nomes_documento=tuple(e.nomes_documento or ()),
             regras=tuple(regras_por_empresa.get(e.id, ())),
+            regras_manuais=tuple(r for r in manuais_por_empresa.get(e.id, ()) if r.acoes),
         )
         for e in session.query(CondutaEmpresaModel).filter(CondutaEmpresaModel.ativo.is_(True))
         .order_by(CondutaEmpresaModel.id)
@@ -167,7 +250,10 @@ def versao(limites: Mapping[str, float], desligados, empresas) -> str:
         "limites": dict(sorted(limites.items())), "desligados": sorted(desligados),
         "empresas": [
             {"id": e.id, "raizes": sorted(e.cnpj_raizes), "nomes": sorted(e.nomes_documento),
-             "regras": [[r.ordem, r.acoes, list(r.tipos_exame), list(r.atividades), r.condicao] for r in e.regras]}
+             "regras": [[r.ordem, r.acoes, list(r.tipos_exame), list(r.atividades), r.condicao] for r in e.regras],
+             # Regra manual: o que vai no caso (texto e campos, que dependem do mapa de exames) também versiona.
+             "manuais": [[r.id, r.exame, r.acoes, list(r.tipos_exame), list(r.atividades), r.texto,
+                          campos_da_regra_manual(r.exame, r.alteracao)] for r in e.regras_manuais]}
             for e in empresas
         ],
     }, sort_keys=True, ensure_ascii=False, default=str)
@@ -241,6 +327,17 @@ def campos_regulados(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[str]
     return sorted(features_dos_campos(lidos))
 
 
+def regras_manuais(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[dict]:
+    """Contrato v6: as regras da empresa que valem para este caso (tipo de exame e atividades), com ação, que o
+    ProntuAI não avalia sozinho. O ml-exams manda para revisão a que tem `campos` com o exame alterado; sem `campos`,
+    ela só aparece no alerta para o médico."""
+    return [
+        {"regra_id": f"empresa.{r.empresa_id}.{r.id}", "exame": r.exame,
+         "campos": campos_da_regra_manual(r.exame, r.alteracao), "acoes": r.acoes, "texto": r.texto}
+        for r in empresa.regras_manuais if r.acoes and _regra_vale(r, f, [])
+    ]
+
+
 def _ordenar(partes: list[dict]) -> list[dict]:
     """Mais grave primeiro (inapto, reter, encaminhar, avaliar, comunicado); no máximo MAXIMO."""
     partes = sorted(partes, key=lambda p: -max(_PESO_ACAO[a] for a in p["acoes"]))
@@ -253,7 +350,8 @@ def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> 
     """{empresa_id, empresa_nome, empresa_fonte, fonte_regras, particularidades, campos_regulados,
     particularidades_versao} de um documento. `fonte_regras` vai sempre, mesmo sem particularidade: com a lista
     vazia, o ml-exams precisa saber se nada disparou no protocolo ou se o documento é de empresa e nenhuma regra dela
-    disparou. `campos_regulados` só existe em documento de empresa (contrato v6); no do protocolo é None."""
+    disparou. `campos_regulados` e `regras_manuais` só existem em documento de empresa (contrato v6); no do protocolo
+    são None."""
     ident = identificar(markdown, regras.empresas)
     empresa = ident.empresa
     partes: list[dict] = []
@@ -271,6 +369,7 @@ def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> 
         "fonte_regras": "empresa" if empresa else "protocolo_brmed",
         "particularidades": _ordenar(partes),
         "campos_regulados": campos_regulados(empresa, features) if empresa else None,
+        "regras_manuais": regras_manuais(empresa, features) if empresa else None,
         "particularidades_versao": regras.versao,
     }
 

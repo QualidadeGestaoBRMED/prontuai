@@ -88,6 +88,7 @@ class UserDatabaseProtocol(Protocol):
         empresa_id: Optional[str] = None,
         empresa_fonte: Optional[str] = None,
         campos_regulados: Optional[list] = None,
+        regras_manuais: Optional[list] = None,
     ) -> int: ...
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]: ...
     def registrar_conduta_calculo(

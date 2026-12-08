@@ -257,10 +257,10 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
                OR (table_name='conduta_regras_empresa' AND column_name IN ('condicao', 'atividades'))
                OR (table_name='conduta_sugestoes' AND column_name IN (
                    'particularidades', 'particularidades_versao', 'empresa_id', 'empresa_fonte',
-                   'campos_regulados'))
+                   'campos_regulados', 'regras_manuais'))
                OR (table_name='conduta_exibicoes' AND column_name = 'acao_obrigatoria')
         """)
-        if cursor.fetchone()[0] < 10:
+        if cursor.fetchone()[0] < 11:
             logger.warning("⚠️  Migration 023 necessária: colunas da empresa do documento e das particularidades não existem")
             migrations_needed.append("023_add_particularidades_empresa.sql")
 
