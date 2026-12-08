@@ -24,7 +24,9 @@ interface Detalhes {
 }
 
 // Valores que só dizem "não há": ficam fora da lista resumida, mas aparecem no JSON completo.
-const VAZIOS = new Set(["", "nao", "nao_informado", "ausente", "sem_resultado", "sem_referencia"])
+const VAZIOS = new Set([
+  "", "nao", "nao_informado", "ausente", "sem_resultado", "nao_lido", "nao_anexado", "indeterminado", "sem_referencia",
+])
 
 // A primeira regra que casa decide o grupo; a ordem importa.
 const GRUPOS: [string, (k: string) => boolean][] = [

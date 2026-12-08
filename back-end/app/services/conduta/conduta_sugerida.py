@@ -36,6 +36,7 @@ if _LEITORES not in sys.path:
 
 import extrair_caso as _ec  # noqa: E402
 import montar_features as _mf  # noqa: E402
+import motivo_sem_resultado as _motivo  # noqa: E402
 import paciente as _paciente  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
@@ -253,6 +254,8 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
     caso["ficha"] = _ficha_plana(entrada, valores_conhecidos)
     llm_falhou = caso["ficha"].pop("llm_falhou", False)
     linha = _mf.montar_features(caso)
+    # Features 2026-12-01.19: laboratório feito sem valor lido diz por quê (nao_lido / nao_anexado).
+    _motivo.aplicar(linha, entrada)
     # De onde veio a ficha (regras, regras+llm, llm, sem_ficha): fica na resposta, não vai ao modelo (_NUNCA_SAI).
     linha["ficha_fonte"] = caso["ficha"].get("fonte")
     linha["ficha_llm_falhou"] = llm_falhou
