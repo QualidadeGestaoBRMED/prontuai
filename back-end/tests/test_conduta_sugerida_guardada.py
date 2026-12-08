@@ -47,7 +47,7 @@ def sem_openai(monkeypatch):
 def chamadas(monkeypatch):
     feitas = []
 
-    def falso(casos, request_id=None):
+    def falso(casos, request_id=None, protocolo=None):
         feitas.append(casos)
         return RESPOSTA
 
@@ -87,7 +87,7 @@ def test_exame_ausente_vale_mesmo_com_resposta_guardada(chamadas):
 def test_falha_fica_na_trilha_e_a_proxima_abertura_tenta_de_novo(monkeypatch, chamadas):
     resposta_ok = cs._chamar_modelo
 
-    def caiu(casos, request_id=None):
+    def caiu(casos, request_id=None, protocolo=None):
         raise httpx.ConnectError("fora do ar")
 
     monkeypatch.setattr(cs, "_chamar_modelo", caiu)
@@ -210,3 +210,79 @@ def test_sem_a_tabela_de_calculos_a_sugestao_continua_saindo(chamadas):
         gravar_calculo = ler_calculo
 
     assert cs.sugerir(MD, "2026-11-25", [], [], [], SemTabela())["conduta_sugerida"]
+
+
+# ---------------------------------------------------------------------------
+# Ajustes do protocolo BR MED (STC-1240): vão no POST /prever e entram no hash, mas só quando existem.
+# ---------------------------------------------------------------------------
+
+AJUSTE = {"parametros": {"pa.normal_sistolica": 150.0}, "fluxos_desligados": []}
+
+
+@pytest.fixture
+def protocolos(monkeypatch):
+    feitos = []
+
+    def falso(casos, request_id=None, protocolo=None):
+        feitos.append(protocolo)
+        return RESPOSTA
+
+    monkeypatch.setattr(cs, "_chamar_modelo", falso)
+    return feitos
+
+
+def test_sem_ajuste_o_hash_e_o_de_antes():
+    """Sem ajuste nenhum, as respostas já guardadas continuam valendo: nada é recalculado no deploy."""
+    f = {"pa_sistolica": 120}
+    assert cs.hash_features(f) == cs.hash_features(f, None) == cs.hash_features(f, {})
+    assert cs.hash_entrada(MD, "2026-11-25") == cs.hash_entrada(MD, "2026-11-25", protocolo=None)
+
+
+def test_ajuste_do_protocolo_muda_o_hash():
+    f = {"pa_sistolica": 120}
+    assert cs.hash_features(f, AJUSTE) != cs.hash_features(f)
+    assert cs.hash_entrada(MD, "2026-11-25", protocolo=AJUSTE) != cs.hash_entrada(MD, "2026-11-25")
+
+
+def test_ajuste_vai_no_post_e_recalcula_o_documento(protocolos):
+    memoria = Memoria()
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert protocolos == [None]  # mesmo protocolo: reaproveita
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria, protocolo=AJUSTE)
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria, protocolo=AJUSTE)
+    assert protocolos == [None, AJUSTE]  # ajuste novo: chama o modelo uma vez com ele
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert protocolos == [None, AJUSTE]  # voltou ao padrão: a resposta de antes ainda vale
+
+
+def test_corpo_do_post_so_leva_protocolo_quando_ha_ajuste(monkeypatch):
+    enviados = []
+
+    class Resposta:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return RESPOSTA
+
+    class Cliente:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, json, headers):
+            enviados.append(json)
+            return Resposta()
+
+    monkeypatch.setattr(cs, "ML_SERVICE_URL", "http://ml")
+    monkeypatch.setattr(cs.httpx, "Client", Cliente)
+    cs._chamar_modelo([{"caso_id": "x", "features": {}}])
+    cs._chamar_modelo([{"caso_id": "x", "features": {}}], None, AJUSTE)
+    assert "protocolo" not in enviados[0]
+    assert enviados[1]["protocolo"] == AJUSTE

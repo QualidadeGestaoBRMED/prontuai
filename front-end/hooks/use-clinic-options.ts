@@ -10,7 +10,7 @@ export type ClinicOption = {
   name: string
 }
 
-const LEEM_TODAS_AS_CLINICAS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR"]
+const LEEM_TODAS_AS_CLINICAS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO"]
 
 export function useClinicOptions() {
   const { roles } = usePermissions()

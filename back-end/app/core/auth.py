@@ -564,10 +564,11 @@ async def get_current_upload_user(
 # a todo prontuário sem ninguém decidir isso.
 #
 # CURATOR lê, mas não escreve: aprovar/rejeitar exige `require_checker` e
-# enviar exige `require_sender`, e nenhum dos dois o inclui.
+# enviar exige `require_sender`, e nenhum dos dois o inclui. O MEDICO também lê
+# (a tela Conduta Médica abre o documento) e só escreve a decisão de conduta.
 DOCUMENT_ROLES = (
     UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.SENDER,
-    UserRole.CURATOR,
+    UserRole.CURATOR, UserRole.MEDICO,
 )
 
 
@@ -610,6 +611,23 @@ async def require_dashboard(
     return _exigir_papel(
         request, current_user, DASHBOARD_ROLES,
         "Seu perfil não tem acesso ao dashboard de indicadores",
+    )
+
+
+# Quem usa a tela Conduta Médica (sugestão e decisão de conduta) e ajusta as
+# regras de conduta por empresa. Espelho em front-end/hooks/usePermissions.ts
+# (`CONDUTA_ROLES`): mude os dois juntos.
+CONDUTA_ROLES = (UserRole.ADMIN, UserRole.MANAGER, UserRole.MEDICO)
+
+
+async def require_conduta(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Requer ADMIN, MANAGER ou MEDICO (ver `CONDUTA_ROLES`)."""
+    return _exigir_papel(
+        request, current_user, CONDUTA_ROLES,
+        "Apenas médicos ou gestores podem acessar a conduta",
     )
 
 

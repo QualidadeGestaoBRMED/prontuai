@@ -1,0 +1,355 @@
+{
+  "origem": "Protocolo BR MED \"Empresas com coordenação BR MED\" — Critérios de avaliação médica, versão 08/01/2026 (ml-exams exam/protocolo_brmed.py)",
+  "fluxos": [
+    {
+      "id": "audio",
+      "nome": "Audiometria",
+      "descricao": "Perda auditiva atípica (condutiva, mista) no admissional encaminha; perda severa ou profunda no admissional de atividade crítica é pendência.",
+      "ordem": 1
+    },
+    {
+      "id": "ecg",
+      "nome": "ECG",
+      "descricao": "ECG alterado encaminha; bloqueio de ramo esquerdo, BAV, fibrilação/flutter, pré-excitação, isquemia/área inativa ou bradicardia grave é pendência.",
+      "ordem": 2
+    },
+    {
+      "id": "te",
+      "nome": "Teste ergométrico",
+      "descricao": "Isquemia é pendência; arritmia, outra alteração ou resposta pressórica anormal encaminha.",
+      "ordem": 3
+    },
+    {
+      "id": "eeg",
+      "nome": "EEG",
+      "descricao": "EEG alterado é pendência.",
+      "ordem": 4
+    },
+    {
+      "id": "lab",
+      "nome": "Exame laboratorial (bioquímica)",
+      "descricao": "Colesterol, triglicerídeos, creatinina, ureia, TGO/TGP/GGT, bilirrubina, fosfatase alcalina, TSH, VDRL e sangue oculto fora da faixa encaminham; no admissional, desvio grande é pendência.",
+      "ordem": 5
+    },
+    {
+      "id": "lab_hemograma",
+      "nome": "Hemograma (exceto Hb e plaquetas)",
+      "descricao": "Leucócitos, hemácias, hematócrito, índices e diferencial fora da faixa encaminham; no admissional, desvio grande é pendência.",
+      "ordem": 6
+    },
+    {
+      "id": "hb",
+      "nome": "Hemoglobina",
+      "descricao": "Anemia encaminha a partir do mínimo; abaixo dele, pendência no admissional e em atividade crítica. Demissional: avaliar individualmente.",
+      "ordem": 7
+    },
+    {
+      "id": "plq",
+      "nome": "Plaquetas",
+      "descricao": "Plaquetas baixas encaminham acima do mínimo (maior em atividade crítica) e são pendência abaixo dele. Demissional: avaliar individualmente.",
+      "ordem": 8
+    },
+    {
+      "id": "gli",
+      "nome": "Glicemia",
+      "descricao": "Por faixa, diabetes e atividade crítica; insulina em NR-33/NR-35 é inapto. Demissional: apto.",
+      "ordem": 9
+    },
+    {
+      "id": "hba1c",
+      "nome": "Hemoglobina glicada (HbA1c)",
+      "descricao": "Por faixa, diabetes e atividade crítica.",
+      "ordem": 10
+    },
+    {
+      "id": "pa",
+      "nome": "Pressão arterial",
+      "descricao": "Por faixa, tratamento e atividade crítica. Demissional: apto.",
+      "ordem": 11
+    },
+    {
+      "id": "espiro",
+      "nome": "Espirometria",
+      "descricao": "Distúrbio grave encaminha.",
+      "ordem": 12
+    },
+    {
+      "id": "rxcol",
+      "nome": "RX de coluna",
+      "descricao": "Discopatia no admissional é pendência.",
+      "ordem": 13
+    },
+    {
+      "id": "rxtx",
+      "nome": "RX de tórax",
+      "descricao": "Opacidade, derrame, atelectasia ou nódulo é pendência.",
+      "ordem": 14
+    },
+    {
+      "id": "av",
+      "nome": "Acuidade visual",
+      "descricao": "Pelo pior olho (Snellen 20/x); NR-33/NR-35 e condutores têm limites próprios.",
+      "ordem": 15
+    },
+    {
+      "id": "imc",
+      "nome": "Peso e IMC",
+      "descricao": "Só trabalho em altura ou espaço confinado (NR-30/33/35/37): acima do limite é avaliar individualmente; muito acima, inapto.",
+      "ordem": 16
+    },
+    {
+      "id": "eas",
+      "nome": "Urina (EAS)",
+      "descricao": "Proteína, glicose, sangue, leucócitos ou nitrito alterados encaminham, exceto no demissional.",
+      "ordem": 17
+    },
+    {
+      "id": "hernia",
+      "nome": "Hérnia",
+      "descricao": "Hérnia na ficha: avaliar individualmente no admissional; encaminha nos demais.",
+      "ordem": 18
+    }
+  ],
+  "parametros": [
+    {
+      "chave": "ecg.fc_bradicardia_grave",
+      "fluxo_id": "ecg",
+      "ordem": 1,
+      "rotulo": "Bradicardia grave (pendência) abaixo de",
+      "unidade": "bpm",
+      "padrao": 45,
+      "minimo": 30,
+      "maximo": 60
+    },
+    {
+      "chave": "lab.desvio_pendencia",
+      "fluxo_id": "lab",
+      "ordem": 1,
+      "rotulo": "Admissional: desvio da faixa acima do qual é pendência (1 = o dobro do limite)",
+      "unidade": "× faixa",
+      "padrao": 1.0,
+      "minimo": 0.1,
+      "maximo": 5
+    },
+    {
+      "chave": "hb.minimo_encaminhar",
+      "fluxo_id": "hb",
+      "ordem": 1,
+      "rotulo": "Anemia: encaminha a partir de; abaixo, pendência",
+      "unidade": "g/dL",
+      "padrao": 10,
+      "minimo": 6,
+      "maximo": 13
+    },
+    {
+      "chave": "plq.minimo_atividade_critica",
+      "fluxo_id": "plq",
+      "ordem": 1,
+      "rotulo": "Atividade crítica: pendência abaixo de",
+      "unidade": "/mm³",
+      "padrao": 80000,
+      "minimo": 20000,
+      "maximo": 150000
+    },
+    {
+      "chave": "plq.minimo_geral",
+      "fluxo_id": "plq",
+      "ordem": 2,
+      "rotulo": "Sem atividade crítica: pendência abaixo de",
+      "unidade": "/mm³",
+      "padrao": 50000,
+      "minimo": 10000,
+      "maximo": 150000
+    },
+    {
+      "chave": "gli.normal_abaixo",
+      "fluxo_id": "gli",
+      "ordem": 1,
+      "rotulo": "Sem diabetes: apto abaixo de",
+      "unidade": "mg/dL",
+      "padrao": 100,
+      "minimo": 70,
+      "maximo": 126
+    },
+    {
+      "chave": "gli.sem_ac_encaminhar_abaixo",
+      "fluxo_id": "gli",
+      "ordem": 2,
+      "rotulo": "Sem atividade crítica: encaminha abaixo de (acima, situação não prevista)",
+      "unidade": "mg/dL",
+      "padrao": 250,
+      "minimo": 126,
+      "maximo": 400
+    },
+    {
+      "chave": "gli.ac_encaminhar_ate",
+      "fluxo_id": "gli",
+      "ordem": 3,
+      "rotulo": "Atividade crítica: encaminha até",
+      "unidade": "mg/dL",
+      "padrao": 150,
+      "minimo": 100,
+      "maximo": 250
+    },
+    {
+      "chave": "gli.ac_pendencia_acima",
+      "fluxo_id": "gli",
+      "ordem": 4,
+      "rotulo": "Atividade crítica: pendência acima de (diabético até este valor encaminha)",
+      "unidade": "mg/dL",
+      "padrao": 180,
+      "minimo": 120,
+      "maximo": 300
+    },
+    {
+      "chave": "hba1c.normal_abaixo",
+      "fluxo_id": "hba1c",
+      "ordem": 1,
+      "rotulo": "Sem diabetes: apto abaixo de",
+      "unidade": "%",
+      "padrao": 5.7,
+      "minimo": 5,
+      "maximo": 6.5
+    },
+    {
+      "chave": "hba1c.sem_ac_encaminhar_abaixo",
+      "fluxo_id": "hba1c",
+      "ordem": 2,
+      "rotulo": "Sem atividade crítica: encaminha abaixo de (acima, situação não prevista)",
+      "unidade": "%",
+      "padrao": 9,
+      "minimo": 6,
+      "maximo": 14
+    },
+    {
+      "chave": "hba1c.controlado_abaixo",
+      "fluxo_id": "hba1c",
+      "ordem": 3,
+      "rotulo": "Atividade crítica: diabético controlado (apto) abaixo de",
+      "unidade": "%",
+      "padrao": 7,
+      "minimo": 6,
+      "maximo": 10
+    },
+    {
+      "chave": "pa.normal_sistolica",
+      "fluxo_id": "pa",
+      "ordem": 1,
+      "rotulo": "Sem tratamento: apto abaixo de (sistólica)",
+      "unidade": "mmHg",
+      "padrao": 140,
+      "minimo": 120,
+      "maximo": 160
+    },
+    {
+      "chave": "pa.normal_diastolica",
+      "fluxo_id": "pa",
+      "ordem": 2,
+      "rotulo": "Sem tratamento: apto abaixo de (diastólica)",
+      "unidade": "mmHg",
+      "padrao": 90,
+      "minimo": 70,
+      "maximo": 100
+    },
+    {
+      "chave": "pa.ac_sistolica",
+      "fluxo_id": "pa",
+      "ordem": 3,
+      "rotulo": "Atividade crítica: encaminha até (sistólica)",
+      "unidade": "mmHg",
+      "padrao": 160,
+      "minimo": 130,
+      "maximo": 180
+    },
+    {
+      "chave": "pa.ac_diastolica",
+      "fluxo_id": "pa",
+      "ordem": 4,
+      "rotulo": "Atividade crítica: encaminha até (diastólica)",
+      "unidade": "mmHg",
+      "padrao": 100,
+      "minimo": 80,
+      "maximo": 110
+    },
+    {
+      "chave": "pa.grave_sistolica",
+      "fluxo_id": "pa",
+      "ordem": 5,
+      "rotulo": "Pendência a partir de (sistólica)",
+      "unidade": "mmHg",
+      "padrao": 180,
+      "minimo": 160,
+      "maximo": 220
+    },
+    {
+      "chave": "pa.grave_diastolica",
+      "fluxo_id": "pa",
+      "ordem": 6,
+      "rotulo": "Pendência a partir de (diastólica)",
+      "unidade": "mmHg",
+      "padrao": 110,
+      "minimo": 90,
+      "maximo": 130
+    },
+    {
+      "chave": "av.limite_pior_olho",
+      "fluxo_id": "av",
+      "ordem": 1,
+      "rotulo": "Apto com o pior olho até 20/",
+      "unidade": "Snellen 20/x",
+      "padrao": 40,
+      "minimo": 20,
+      "maximo": 200
+    },
+    {
+      "chave": "av.limite_melhor_olho_conducao",
+      "fluxo_id": "av",
+      "ordem": 2,
+      "rotulo": "Condutor C/D/E e empilhadeira: melhor olho até 20/",
+      "unidade": "Snellen 20/x",
+      "padrao": 30,
+      "minimo": 20,
+      "maximo": 100
+    },
+    {
+      "chave": "imc.peso_inapto",
+      "fluxo_id": "imc",
+      "ordem": 1,
+      "rotulo": "Inapto a partir de (peso)",
+      "unidade": "kg",
+      "padrao": 140,
+      "minimo": 90,
+      "maximo": 250
+    },
+    {
+      "chave": "imc.imc_inapto",
+      "fluxo_id": "imc",
+      "ordem": 2,
+      "rotulo": "Inapto a partir de (IMC)",
+      "unidade": "kg/m²",
+      "padrao": 40,
+      "minimo": 30,
+      "maximo": 60
+    },
+    {
+      "chave": "imc.peso_avaliar",
+      "fluxo_id": "imc",
+      "ordem": 3,
+      "rotulo": "Avaliar individualmente acima de (peso)",
+      "unidade": "kg",
+      "padrao": 130,
+      "minimo": 80,
+      "maximo": 250
+    },
+    {
+      "chave": "imc.imc_avaliar",
+      "fluxo_id": "imc",
+      "ordem": 4,
+      "rotulo": "Avaliar individualmente acima de (IMC)",
+      "unidade": "kg/m²",
+      "padrao": 35,
+      "minimo": 25,
+      "maximo": 60
+    }
+  ]
+}

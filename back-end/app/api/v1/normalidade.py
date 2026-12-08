@@ -26,9 +26,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Normalidade de Exames"])
 
-# Quem checa ou acompanha a checagem. Espelha o modal: CHECKER decide, CURATOR
+# Quem checa ou acompanha a checagem, e o MEDICO na tela Conduta Médica. Espelha o modal: CHECKER decide, CURATOR
 # acompanha em modo leitura, gestão vê tudo.
-_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR]
+_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO]
 # A FILIAL usa o mesmo modal, mas só lê a normalidade do que enviou. As faixas de
 # referência (Administração › Normalidade) seguem fora do alcance dela.
 _LEITORES_DO_DOCUMENTO = [*_LEITORES, UserRole.FILIAL]

@@ -536,3 +536,138 @@ class CondutaDecisaoModel(Base):
     user_id = Column(String, nullable=True)
     user_email = Column(String, nullable=True)
     registrado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+# Tipos de exame aceitos em `conduta_regras_empresa.tipos_exame` (o CHECK da migration 022).
+TIPOS_EXAME_CONDUTA = ("Admissional", "Periódico", "Mudança de risco", "Retorno ao trabalho", "Demissional")
+
+
+class CondutaEmpresaModel(Base):
+    """Empresa com regras de conduta próprias (migration 022). Carga inicial: artifact "Conduta ASO por Empresa"."""
+    __tablename__ = "conduta_empresas"
+
+    id = Column(String, primary_key=True)
+    nome = Column(String, nullable=False)
+    # Como a empresa chama o ASO retido ("Inapto", "Pendente"); nulo quando o documento dela não diz.
+    termo_reter = Column(String, nullable=True)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaRegraEmpresaModel(Base):
+    """
+    Regra de conduta de uma empresa para um exame e uma alteração (migration 022).
+
+    Booleano nulo = a empresa não define, e o médico decide; não é o mesmo que "não". `tipos_exame` nulo vale para
+    todos os tipos. Nada se apaga: desativar é `ativo = false`, e o antes/depois fica em
+    `conduta_regras_historico`.
+    """
+    __tablename__ = "conduta_regras_empresa"
+    __table_args__ = (
+        Index("ix_conduta_regras_empresa_ordem", "empresa_id", "ordem"),
+        CheckConstraint(
+            "tipos_exame IS NULL OR tipos_exame <@ ARRAY['Admissional', 'Periódico', 'Mudança de risco', "
+            "'Retorno ao trabalho', 'Demissional']::VARCHAR[]",
+            name="ck_conduta_regras_tipos_exame",
+        ),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    empresa_id = Column(String, ForeignKey("conduta_empresas.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    exame = Column(String, nullable=False)
+    alteracao = Column(Text, nullable=False)
+    reter_aso = Column(Boolean, nullable=True)
+    encaminhar = Column(Boolean, nullable=True)
+    comunicado = Column(Boolean, nullable=True)
+    avaliar_individualmente = Column(Boolean, nullable=True)
+    referencia = Column(Text, nullable=True)
+    observacao = Column(Text, nullable=True)
+    tipos_exame = Column(ARRAY(String), nullable=True)
+    escopo = Column(String, nullable=True)
+    termo = Column(String, nullable=True)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    criado_por_email = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaObsEmpresaModel(Base):
+    """Observação geral de conduta de uma empresa (migration 022)."""
+    __tablename__ = "conduta_obs_empresa"
+    __table_args__ = (Index("ix_conduta_obs_empresa_ordem", "empresa_id", "ordem"),)
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    empresa_id = Column(String, ForeignKey("conduta_empresas.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    texto = Column(Text, nullable=False)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    criado_por_email = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaProtocoloFluxoModel(Base):
+    """Fluxo do protocolo BR MED (migration 022). Desligado = deixa de travar o liberar do modelo no ml-exams."""
+    __tablename__ = "conduta_protocolo_fluxos"
+
+    id = Column(String, primary_key=True)
+    nome = Column(String, nullable=False)
+    descricao = Column(Text, nullable=True)
+    ordem = Column(Integer, nullable=False)
+    ligado = Column(Boolean, nullable=False, default=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaProtocoloParametroModel(Base):
+    """Limite numérico do protocolo BR MED (migration 022), mandado ao ml-exams no POST /prever. `padrao` é o valor
+    da versão 08/01/2026; `minimo`/`maximo` só barram digitação absurda."""
+    __tablename__ = "conduta_protocolo_parametros"
+    __table_args__ = (
+        CheckConstraint("valor BETWEEN minimo AND maximo", name="ck_conduta_protocolo_parametros_faixa"),
+    )
+
+    chave = Column(String, primary_key=True)
+    fluxo_id = Column(String, ForeignKey("conduta_protocolo_fluxos.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    rotulo = Column(Text, nullable=False)
+    unidade = Column(String, nullable=True)
+    valor = Column(Float, nullable=False)
+    padrao = Column(Float, nullable=False)
+    minimo = Column(Float, nullable=False)
+    maximo = Column(Float, nullable=False)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaRegrasHistoricoModel(Base):
+    """Cada mudança nas regras de conduta, com o registro inteiro antes e depois (migration 022). Só linhas novas."""
+    __tablename__ = "conduta_regras_historico"
+    __table_args__ = (
+        Index("ix_conduta_regras_historico_registro", "entidade", "registro_id", "alterado_em"),
+        Index("ix_conduta_regras_historico_empresa", "empresa_id", "alterado_em"),
+        CheckConstraint(
+            "entidade IN ('empresa', 'regra', 'observacao', 'protocolo', 'protocolo_fluxo', 'protocolo_parametro')",
+            name="ck_conduta_regras_historico_entidade",
+        ),
+        CheckConstraint(
+            "acao IN ('carga', 'criar', 'editar', 'desativar', 'reativar')", name="ck_conduta_regras_historico_acao",
+        ),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    entidade = Column(String, nullable=False)
+    registro_id = Column(String, nullable=False)
+    empresa_id = Column(String, nullable=False)
+    acao = Column(String, nullable=False)
+    antes = Column(JSONB, nullable=True)
+    depois = Column(JSONB, nullable=True)
+    user_id = Column(String, nullable=True)
+    user_email = Column(String, nullable=True)
+    user_nome = Column(String, nullable=True)
+    alterado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
