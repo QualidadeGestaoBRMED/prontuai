@@ -39,8 +39,9 @@ async def conduta_do_documento(
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    # Aprovado há pouco, o documento pode estar na fila da aprovação: espera a vez dele em vez de chamar o modelo de
-    # novo. Com a resposta guardada, a chamada abaixo só remonta as features (~0,1 s) e acha a resposta pelo hash.
+    # Aprovado há pouco, o documento pode estar na fila da aprovação: fura a fila (ou espera a fila terminar o que já
+    # está calculando) em vez de chamar o modelo de novo. Com a resposta guardada, a chamada abaixo só remonta as
+    # features (~0,1 s) e acha a resposta pelo hash.
     await fila_conduta.aguardar(document_id)
     out = await asyncio.to_thread(sugerir_para_documento, document)
     # A referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de 350 mg/dL"); None = Protocolo BR MED.

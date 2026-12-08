@@ -108,3 +108,47 @@ def test_abertura_nao_espera_alem_do_limite(ambiente):
         await fila.parar()
 
     asyncio.run(caso())
+
+
+def test_abertura_fura_a_fila(ambiente):
+    """O último de um lote não espera os outros: abriu, calcula na hora; a fila pula o documento quando chega nele."""
+    ambiente["lento"] = 0.3
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        for i in ("a", "b", "c", "ultimo"):
+            fila.enfileirar(i)
+        await asyncio.sleep(0.05)  # o trabalhador pega o "a"
+        inicio = time.monotonic()
+        await fila.aguardar("ultimo", timeout=5)
+        espera = time.monotonic() - inicio
+        assert espera < 0.5  # não esperou "a", "b" e "c" (0,9 s)
+        assert "ultimo" in ambiente["feitos"]
+        await asyncio.wait_for(fila._fila.join(), 5)
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert sorted(ambiente["feitos"]) == ["a", "b", "c", "ultimo"]  # calculado uma vez só
+
+
+def test_abertura_espera_o_que_a_fila_ja_esta_calculando(ambiente):
+    ambiente["lento"] = 0.3
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        fila.enfileirar("a")
+        await asyncio.sleep(0.05)  # o trabalhador já está no "a"
+        await asyncio.gather(fila.aguardar("a", timeout=5), fila.aguardar("a", timeout=5))
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert ambiente["feitos"] == ["a"]
+
+
+def test_paralelismo_padrao_e_seis(monkeypatch):
+    import importlib
+
+    monkeypatch.delenv("CONDUTA_FILA_PARALELO", raising=False)
+    assert importlib.reload(fa).CONDUTA_FILA_PARALELO == 6

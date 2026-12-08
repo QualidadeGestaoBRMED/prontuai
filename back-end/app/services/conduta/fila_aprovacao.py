@@ -4,13 +4,14 @@ Montar as features leva ~0,1 s; o que demora na primeira abertura da Conduta Mé
 (até ML_TIMEOUT). Aprovado o documento, ele entra nesta fila: as features e a resposta do modelo ficam guardadas em
 `conduta_sugestoes`, e a abertura só remonta as features, acha a resposta pelo hash e responde sem chamar o modelo.
 
-- `CONDUTA_FILA_PARALELO` (padrão 3): quantos documentos chamam o ml-exams ao mesmo tempo. A revisão aprova vários
-  seguidos e o serviço de ML é uma máquina só; mais que isso só empilha requisição lá.
+- `CONDUTA_FILA_PARALELO` (padrão 6): quantos documentos são calculados ao mesmo tempo. Cada um leva ~20 s, quase
+  tudo na ficha pelo 4o mini (o ml-exams responde em ~2 s); com 3, um lote de 50 aprovados levava ~7 min (08/12/2026).
 - `CONDUTA_NA_APROVACAO=false` desliga a fila e volta ao cálculo só na abertura.
 - A fila é em memória, como o JobManager: um restart perde o que estava esperando. Sem prejuízo: esses documentos
   calculam na primeira abertura, como antes.
-- Abrir um documento que ainda está na fila espera a vez dele (até CONDUTA_ESPERA_ABERTURA s) em vez de chamar o
-  modelo uma segunda vez.
+- Abrir um documento que ainda está na fila fura a fila: o cálculo dele começa na hora, e a fila pula o documento
+  quando chegar nele. Se a fila já está calculando, a abertura espera terminar (até CONDUTA_ESPERA_ABERTURA s) em vez
+  de chamar o modelo uma segunda vez. Antes, o último de um lote de 50 esperava 60 s e ainda calculava sozinho.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from app.services.conduta import particularidades
 logger = logging.getLogger(__name__)
 
 CONDUTA_NA_APROVACAO = os.getenv("CONDUTA_NA_APROVACAO", "true").lower() == "true"
-CONDUTA_FILA_PARALELO = max(1, int(os.getenv("CONDUTA_FILA_PARALELO", "3")))
+CONDUTA_FILA_PARALELO = max(1, int(os.getenv("CONDUTA_FILA_PARALELO", "6")))
 CONDUTA_ESPERA_ABERTURA = float(os.getenv("CONDUTA_ESPERA_ABERTURA", "60"))
 
 
@@ -98,7 +99,10 @@ class FilaConduta:
         self.paralelo = paralelo
         self._fila: Optional[asyncio.Queue] = None
         self._pendentes: dict[str, asyncio.Event] = {}
+        # Já sendo calculados, por um trabalhador da fila ou pela abertura que furou a fila.
+        self._em_andamento: set[str] = set()
         self._tarefas: list[asyncio.Task] = []
+        self._avulsas: set[asyncio.Task] = set()
 
     def iniciar(self) -> None:
         """Chamado no startup: a fila e os eventos nascem no loop da aplicação (primitivas do asyncio ficam presas
@@ -110,11 +114,13 @@ class FilaConduta:
         logger.info(f"[CONDUTA] Fila da aprovação iniciada: {self.paralelo} documento(s) em paralelo")
 
     async def parar(self) -> None:
-        for t in self._tarefas:
+        for t in (*self._tarefas, *self._avulsas):
             t.cancel()
-        await asyncio.gather(*self._tarefas, return_exceptions=True)
+        await asyncio.gather(*self._tarefas, *self._avulsas, return_exceptions=True)
         self._tarefas, self._fila = [], None
+        self._avulsas.clear()
         self._pendentes.clear()
+        self._em_andamento.clear()
 
     def enfileirar(self, document_id: str) -> bool:
         """True se entrou; False se a fila está desligada ou o documento já está nela."""
@@ -126,10 +132,18 @@ class FilaConduta:
         return True
 
     async def aguardar(self, document_id: str, timeout: float = CONDUTA_ESPERA_ABERTURA) -> None:
-        """Se o documento está na fila, espera ele sair dela. Passado o tempo, segue: a abertura calcula sozinha."""
+        """Se o documento está na fila, espera ele sair dela. Ainda esperando a vez, ele fura a fila: o médico abriu e
+        não deve esperar os outros aprovados. Passado o tempo, segue: a abertura calcula sozinha."""
         evento = self._pendentes.get(document_id)
         if evento is None:
             return
+        if document_id not in self._em_andamento:
+            self._em_andamento.add(document_id)
+            tarefa = asyncio.create_task(self._calcular(document_id, "Abertura"))
+            self._avulsas.add(tarefa)
+            tarefa.add_done_callback(self._avulsas.discard)
+            logger.info(f"[CONDUTA] Abertura de {document_id}: furou a fila ({self._fila.qsize() if self._fila else 0} "
+                        f"esperando)")
         try:
             await asyncio.wait_for(evento.wait(), timeout)
         except asyncio.TimeoutError:
@@ -140,22 +154,32 @@ class FilaConduta:
         while True:
             document_id = await self._fila.get()
             try:
-                document = await asyncio.to_thread(user_db.get_document_by_id, document_id)
-                if document is None:
+                # Já calculado ou sendo calculado pela abertura que furou a fila: pula.
+                if document_id not in self._pendentes or document_id in self._em_andamento:
                     continue
-                out = await asyncio.to_thread(sugerir_para_documento, document)
-                situacao = (out.get("conduta_sugerida") or {}).get("situacao_aso")
-                logger.info(f"[CONDUTA] Fila {n}: documento {document_id} → "
-                            f"{situacao or out.get('motivo_sem_sugestao')} (sugestao_id={out.get('sugestao_id')})")
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 — um documento ruim não para a fila
-                logger.warning(f"[CONDUTA] Fila {n}: falha no documento {document_id}: {type(exc).__name__}")
+                self._em_andamento.add(document_id)
+                await self._calcular(document_id, f"Fila {n}")
             finally:
-                evento = self._pendentes.pop(document_id, None)
-                if evento is not None:
-                    evento.set()
                 self._fila.task_done()
+
+    async def _calcular(self, document_id: str, quem: str) -> None:
+        try:
+            document = await asyncio.to_thread(user_db.get_document_by_id, document_id)
+            if document is None:
+                return
+            out = await asyncio.to_thread(sugerir_para_documento, document)
+            situacao = (out.get("conduta_sugerida") or {}).get("situacao_aso")
+            logger.info(f"[CONDUTA] {quem}: documento {document_id} → "
+                        f"{situacao or out.get('motivo_sem_sugestao')} (sugestao_id={out.get('sugestao_id')})")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — um documento ruim não para a fila
+            logger.warning(f"[CONDUTA] {quem}: falha no documento {document_id}: {type(exc).__name__}")
+        finally:
+            self._em_andamento.discard(document_id)
+            evento = self._pendentes.pop(document_id, None)
+            if evento is not None:
+                evento.set()
 
 
 fila = FilaConduta()
