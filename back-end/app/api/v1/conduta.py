@@ -96,6 +96,11 @@ async def detalhes_da_sugestao(
         "status_http": (chamada or {}).get("status_http"),
         "erro": (chamada or {}).get("erro"),
         "features": (chamada or {}).get("features"),
+        # Contrato v2: o que foi mandado como particularidade e de qual empresa (None = Protocolo BR MED).
+        "particularidades": (chamada or {}).get("particularidades"),
+        "particularidades_versao": (chamada or {}).get("particularidades_versao"),
+        "empresa_id": (chamada or {}).get("empresa_id"),
+        "empresa_fonte": (chamada or {}).get("empresa_fonte"),
         "resposta": (chamada or {}).get("resposta"),
         "exames_ocr": document.exams_ocr or [],
         "exames_brnet": document.exams_brnet or [],

@@ -1,16 +1,18 @@
 """
 Ajustes do protocolo BR MED na conduta sugerida (STC-1240, migration 022).
 
-O protocolo "Empresas com coordenação BR MED" (Critérios de avaliação médica, versão 08/01/2026) é lógica e mora no
-ml-exams (`exam/protocolo_brmed.py`): é a trava do liberar. Se o modelo liberaria e algum fluxo do protocolo não
-libera, o caso vai para revisão médica. O protocolo nunca encaminha nem libera sozinho.
+O protocolo "Empresas com coordenação BR MED" (Critérios de avaliação médica, versão 08/01/2026) é a trava do
+liberar: se o modelo liberaria e algum fluxo do protocolo não libera, o caso vai para revisão médica. O protocolo
+nunca encaminha nem libera sozinho. Desde o contrato v2 (STC-1246) quem o avalia é o ProntuAI
+(`protocolo_brmed_fluxos.py`, com os limites e fluxos daqui, lidos por `particularidades.carregar`), e o ml-exams
+recebe só os achados que não liberam.
 
 O que a coordenação médica ajusta pela tela Administração › Regras de conduta fica aqui:
 - quais fluxos travam (`conduta_protocolo_fluxos.ligado`);
 - os limites numéricos (`conduta_protocolo_parametros.valor`), com o padrão do protocolo ao lado.
 
-A cada POST /prever vai só o que difere do padrão (`ajustes_para_o_modelo`); sem ajuste nenhum, a requisição é a de
-antes e as respostas já guardadas continuam valendo. O ml-exams recusa (422) chave ou fluxo que ele não conhece.
+`ajustes_para_o_modelo` monta o campo `protocolo` do contrato v1 (só o que difere do padrão). A conduta não o
+manda mais (v2: `particularidades` e `protocolo` juntos dão 422); fica para quem precisar do resumo dos ajustes.
 
 O padrão daqui (carga `migrations/022_protocolo_brmed.json`) é o `PARAMETROS_PADRAO` do ml-exams: mude os dois juntos.
 """

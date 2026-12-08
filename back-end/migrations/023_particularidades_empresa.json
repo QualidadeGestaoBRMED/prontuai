@@ -1,0 +1,2603 @@
+{
+ "origem": "Regras de 022_regras_conduta_empresa.json traduzidas em condição sobre as features do documento, 08/12/2026 (STC-1246). Raízes de CNPJ: grupos do BRNET × CNPJ dos documentos, cópia de produção de 01/12/2026.",
+ "empresas": {
+  "modec": {
+   "cnpj_raizes": [
+    "05217376"
+   ],
+   "nomes_documento": [
+    "MODEC"
+   ]
+  },
+  "cmat": {
+   "cnpj_raizes": [
+    "30744416",
+    "33146648",
+    "37249350"
+   ],
+   "nomes_documento": [
+    "CONCREMAT",
+    "CMAT"
+   ]
+  },
+  "light": {
+   "cnpj_raizes": [
+    "60444437",
+    "01917818"
+   ],
+   "nomes_documento": [
+    "LIGHT SERVICOS DE ELETRICIDADE",
+    "LIGHT SESA",
+    "LIGHT ENERGIA"
+   ]
+  },
+  "ikm": {
+   "cnpj_raizes": [
+    "11491125"
+   ],
+   "nomes_documento": [
+    "IKM TESTING",
+    "IKM"
+   ]
+  },
+  "prio": {
+   "cnpj_raizes": [
+    "06871406",
+    "08926302"
+   ],
+   "nomes_documento": [
+    "PRIO",
+    "PETRO RIO",
+    "PETRORIO"
+   ]
+  },
+  "ogmo": {
+   "cnpj_raizes": [],
+   "nomes_documento": [
+    "OGMO",
+    "ORGAO GESTOR DE MAO DE OBRA"
+   ]
+  }
+ },
+ "regras": [
+  {
+   "empresa_id": "modec",
+   "ordem": 51,
+   "exame": "CLÍNICO OCUPACIONAL",
+   "alteracao": "Pressão arterial alterada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">=",
+      "valor": 150
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">=",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 52,
+   "exame": "CLÍNICO OCUPACIONAL",
+   "alteracao": "IMC elevado",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">",
+    "valor": 39
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 59,
+   "exame": "CLÍNICO OCUPACIONAL",
+   "alteracao": "Uso de medicação controlada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_psicotropico",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_sedativo_benzodiazepinico",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_anticonvulsivante",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_opioide",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_imunossupressor_quimioterapico",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 60,
+   "exame": "CLÍNICO OCUPACIONAL",
+   "alteracao": "Uso de Insulina",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_insulina",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_diabetes_insulinodependente",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 62,
+   "exame": "COLESTEROL TOTAL",
+   "alteracao": "Hipercolesterolemia",
+   "condicao": {
+    "campo": "colesterol__valor",
+    "op": ">",
+    "valor": 250
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 63,
+   "exame": "CREATININA",
+   "alteracao": "Acima do valor de referência",
+   "condicao": {
+    "campo": "creatinina__status",
+    "op": "==",
+    "valor": "acima"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 65,
+   "exame": "ELETROENCEFALOGRAMA",
+   "alteracao": "Alterado",
+   "condicao": {
+    "campo": "eeg__conclusao",
+    "op": "==",
+    "valor": "alterado"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 68,
+   "exame": "ESPIROMETRIA",
+   "alteracao": "Distúrbio ventilatório obstrutivo grave",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "obstrutivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "==",
+      "valor": "grave"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 70,
+   "exame": "ESPIROMETRIA",
+   "alteracao": "Distúrbio restritivo moderado",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "restritivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "==",
+      "valor": "moderado"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 71,
+   "exame": "ESPIROMETRIA",
+   "alteracao": "Distúrbio restritivo grave",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "restritivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "==",
+      "valor": "grave"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 73,
+   "exame": "GGT (GAMA-GT)",
+   "alteracao": "Acima do valor de referência",
+   "condicao": {
+    "campo": "ggt__status",
+    "op": "==",
+    "valor": "acima"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 74,
+   "exame": "GLICEMIA DE JEJUM",
+   "alteracao": "Hiperglicemia",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 110
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 75,
+   "exame": "GLICEMIA DE JEJUM",
+   "alteracao": "Hipoglicemia",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": "<",
+    "valor": 60
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 78,
+   "exame": "HEMOGRAMA COMPLETO COM PLAQUETAS",
+   "alteracao": "Anemia (Hematócrito)",
+   "condicao": {
+    "campo": "hematocrito__valor",
+    "op": "<",
+    "valor": 30
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 81,
+   "exame": "HEMOGRAMA COMPLETO COM PLAQUETAS",
+   "alteracao": "Leucopenia",
+   "condicao": {
+    "campo": "calc.leucocitos",
+    "op": "<",
+    "valor": 3500
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 83,
+   "exame": "HEMOGRAMA COMPLETO COM PLAQUETAS",
+   "alteracao": "Plaquetopenia",
+   "condicao": {
+    "campo": "calc.plaquetas",
+    "op": "<",
+    "valor": 110000
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 94,
+   "exame": "RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL",
+   "alteracao": "Anterolistese",
+   "condicao": {
+    "campo": "rx_coluna_achado_espondilolistese",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 116,
+   "exame": "RADIOGRAFIA DE TÓRAX - PADRÃO OIT",
+   "alteracao": "Derrame pleural",
+   "condicao": {
+    "campo": "rx_torax_achado_derrame",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 121,
+   "exame": "TESTE DE ROMBERG",
+   "alteracao": "Positivo",
+   "condicao": {
+    "campo": "ficha_exame_romberg_positivo",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 123,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Alteração inespecífica da repolarização ventricular",
+   "condicao": {
+    "campo": "ecg_achado_repolarizacao",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 124,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Arritmia sinusal",
+   "condicao": {
+    "campo": "ecg_achado_arritmia_sinusal",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 125,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Bloqueio divisional antero superior",
+   "condicao": {
+    "campo": "ecg_achado_hemibloqueio",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 127,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Bloqueio átrio ventricular de primeiro grau",
+   "condicao": {
+    "campo": "ecg_achado_bloqueio_av",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 130,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Bloqueio de ramo direito de primeiro grau",
+   "condicao": {
+    "campo": "ecg_achado_bloqueio_ramo_direito",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 133,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Bloqueio de ramo esquerdo de primeiro grau",
+   "condicao": {
+    "campo": "ecg_achado_bloqueio_ramo_esquerdo",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 136,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Bradicardia sinusal",
+   "condicao": {
+    "campo": "ecg_achado_bradicardia",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 138,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Desvio do eixo para esquerda",
+   "condicao": {
+    "campo": "ecg_achado_desvio_eixo",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 142,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Taquicardia sinusal",
+   "condicao": {
+    "campo": "ecg_achado_taquicardia",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 144,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Sobrecarga ventricular",
+   "condicao": {
+    "campo": "ecg_achado_sobrecarga",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 145,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Extrassístole ventricular",
+   "condicao": {
+    "campo": "ecg_achado_extrassistole",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 146,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Fibrilação atrial",
+   "condicao": {
+    "campo": "ecg_achado_fibrilacao_flutter",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 147,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Sugestivo de Wolff-Parkinson-White",
+   "condicao": {
+    "campo": "ecg_achado_pre_excitacao",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 149,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Critério para isquemia cardíaca",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "teste_ergometrico__conclusao",
+      "op": "==",
+      "valor": "isquemia"
+     },
+     {
+      "campo": "ecg_achado_isquemia_area_inativa",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 152,
+   "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+   "alteracao": "Resposta pressórica hipertensiva",
+   "condicao": {
+    "campo": "teste_ergometrico__resposta_pressorica",
+    "op": "==",
+    "valor": "hipertensiva"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 153,
+   "exame": "TGO (AST)",
+   "alteracao": "Acima do valor de referência",
+   "condicao": {
+    "campo": "tgo__status",
+    "op": "==",
+    "valor": "acima"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 154,
+   "exame": "TGP (ALT)",
+   "alteracao": "Acima do valor de referência",
+   "condicao": {
+    "campo": "tgp__status",
+    "op": "==",
+    "valor": "acima"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "modec",
+   "ordem": 157,
+   "exame": "TRIGLICERÍDEOS",
+   "alteracao": "Acima do valor de referência",
+   "condicao": {
+    "campo": "triglic__valor",
+    "op": ">",
+    "valor": 350
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 8,
+   "exame": "NEUROLÓGICOS, PSIQUIÁTRICOS E PSICOLÓGICOS",
+   "alteracao": "Síndromes fóbicas (lugares fechados, mal ventilados ou altura)",
+   "condicao": {
+    "campo": "ficha_doenca_fobia_altura_ou_confinamento",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 9,
+   "exame": "NEUROLÓGICOS, PSIQUIÁTRICOS E PSICOLÓGICOS",
+   "alteracao": "Síndromes fóbicas (lugares fechados, mal ventilados ou acima de 2 metros)",
+   "condicao": {
+    "campo": "ficha_doenca_fobia_altura_ou_confinamento",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 10,
+   "exame": "NEUROLÓGICOS, PSIQUIÁTRICOS E PSICOLÓGICOS",
+   "alteracao": "Síndromes vestibulares (labirintite)",
+   "condicao": {
+    "campo": "ficha_doenca_labirintite_vertigem",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 11,
+   "exame": "NEUROLÓGICOS, PSIQUIÁTRICOS E PSICOLÓGICOS",
+   "alteracao": "Teste de Romberg positivo",
+   "condicao": {
+    "campo": "ficha_exame_romberg_positivo",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 12,
+   "exame": "NEUROLÓGICOS, PSIQUIÁTRICOS E PSICOLÓGICOS",
+   "alteracao": "Teste de Romberg positivo",
+   "condicao": {
+    "campo": "ficha_exame_romberg_positivo",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 13,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Crise hipertensiva",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 140
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 90
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 14,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Hipertensão grave",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 180
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 21,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Fibrilação atrial",
+   "condicao": {
+    "campo": "ecg_achado_fibrilacao_flutter",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 23,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Wolff-Parkinson-White",
+   "condicao": {
+    "campo": "ecg_achado_pre_excitacao",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 24,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Zonas inativas no ECG",
+   "condicao": {
+    "campo": "ecg_achado_isquemia_area_inativa",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 25,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Sobrecarga de VE no ECG com PA diastólica até 110 mmHg",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "ecg_achado_sobrecarga",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": "<=",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 26,
+   "exame": "CARDIOLÓGICOS",
+   "alteracao": "Sobrecarga de VE no ECG com PA diastólica acima de 110 mmHg",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "ecg_achado_sobrecarga",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 27,
+   "exame": "ENDOCRINOLÓGICOS",
+   "alteracao": "Hiperglicemia",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 150
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 28,
+   "exame": "ENDOCRINOLÓGICOS",
+   "alteracao": "Hiperglicemia severa",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 240
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 29,
+   "exame": "ENDOCRINOLÓGICOS",
+   "alteracao": "Diabetes mellitus insulinodependente",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_insulina",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_diabetes_insulinodependente",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 30,
+   "exame": "ENDOCRINOLÓGICOS",
+   "alteracao": "Diabetes mellitus insulinodependente",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_insulina",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_diabetes_insulinodependente",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 33,
+   "exame": "VISÃO",
+   "alteracao": "Baixa visão no melhor olho, com correção",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">=",
+    "valor": 200
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 34,
+   "exame": "VISÃO",
+   "alteracao": "Baixa visão no melhor olho, com correção",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">=",
+    "valor": 400
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 35,
+   "exame": "VISÃO",
+   "alteracao": "Acuidade visual no melhor olho, com correção",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">",
+    "valor": 200
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 36,
+   "exame": "VISÃO",
+   "alteracao": "Relato de cegueira, visão subnormal ou visão monocular",
+   "condicao": {
+    "campo": "ficha_doenca_visao_monocular",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 39,
+   "exame": "PULMONARES",
+   "alteracao": "Espirometria com obstrução severa",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "obstrutivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "==",
+      "valor": "grave"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 40,
+   "exame": "PULMONARES",
+   "alteracao": "Espirometria com distúrbio obstrutivo severo",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "obstrutivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "==",
+      "valor": "grave"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 45,
+   "exame": "CIRURGIAS",
+   "alteracao": "Cirurgia recente",
+   "condicao": {
+    "campo": "ficha_cirurgia_ha_menos_de_4_meses",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 46,
+   "exame": "RENAIS",
+   "alteracao": "Insuficiência renal crônica",
+   "condicao": {
+    "campo": "ficha_doenca_insuficiencia_renal_cronica",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 47,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Sinais de uso de substâncias psicoativas, inclusive embriaguez",
+   "condicao": {
+    "campo": "ficha_exame_sinais_uso_substancia",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 48,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Relato de uso diário de álcool ou de drogas, ainda que esporádico",
+   "condicao": {
+    "campo": "ficha_uso_drogas",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 49,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Toxicológico capilar positivo para substâncias ilícitas (90 dias)",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "tox_anfetaminas__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_metanfetamina__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_mdma__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_barbituricos__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_benzodiazepinicos__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_cocaina__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_maconha__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_fenciclidina__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_opiaceos__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_morfina__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_metadona__status",
+      "op": "==",
+      "valor": "alterado"
+     },
+     {
+      "campo": "tox_triciclicos__status",
+      "op": "==",
+      "valor": "alterado"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 50,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Uso de benzodiazepínicos",
+   "condicao": {
+    "campo": "ficha_medicamento_sedativo_benzodiazepinico",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 51,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Uso de benzodiazepínicos ou psicotrópicos (Gardenal, indutores de sono, antipsicóticos, antidepressivos)",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_sedativo_benzodiazepinico",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_psicotropico",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_anticonvulsivante",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 53,
+   "exame": "SUBSTÂNCIAS PSICOATIVAS",
+   "alteracao": "Uso de drogas psicoativas",
+   "condicao": {
+    "campo": "ficha_uso_drogas",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 54,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "IMC baixo (desnutrição)",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": "<",
+    "valor": 16
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 55,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "IMC elevado",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">",
+    "valor": 35
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 56,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "IMC elevado",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">",
+    "valor": 40
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 57,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "Peso elevado",
+   "condicao": {
+    "campo": "ficha_peso",
+    "op": ">",
+    "valor": 120
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 58,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "Peso elevado",
+   "condicao": {
+    "campo": "ficha_peso",
+    "op": ">",
+    "valor": 130
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 59,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "Circunferência abdominal elevada",
+   "condicao": {
+    "campo": "ficha_circ_abdominal",
+    "op": ">",
+    "valor": 120
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 60,
+   "exame": "NUTRIÇÃO",
+   "alteracao": "Circunferência abdominal elevada",
+   "condicao": {
+    "campo": "ficha_circ_abdominal",
+    "op": ">",
+    "valor": 130
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 61,
+   "exame": "ELETROENCEFALOGRAMA",
+   "alteracao": "EEG com indicativo de epilepsia",
+   "condicao": {
+    "campo": "eeg__tipo",
+    "op": "==",
+    "valor": "epileptiforme"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ogmo",
+   "ordem": 62,
+   "exame": "PSICOLOGIA",
+   "alteracao": "Avaliação psicológica não recomendada para NR-33 e NR-35",
+   "condicao": {
+    "campo": "avaliacao_psicologica__resultado",
+    "op": "==",
+    "valor": "desfavoravel"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 3,
+   "exame": "ACUIDADE VISUAL E VISÃO DE CORES",
+   "alteracao": "Alteração da visão de cores",
+   "condicao": {
+    "campo": "senso_cromatico__conclusao",
+    "op": "==",
+    "valor": "alterado"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 5,
+   "exame": "ACUIDADE VISUAL E VISÃO DE CORES",
+   "alteracao": "Visão monocular ou baixa visão significativa",
+   "condicao": {
+    "campo": "ficha_doenca_visao_monocular",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 10,
+   "exame": "AUDIOMETRIA TONAL",
+   "alteracao": "Perda condutiva, otalgia ou secreção",
+   "condicao": {
+    "campo": "audiometria__tipo",
+    "op": "==",
+    "valor": "condutiva"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 24,
+   "exame": "AVALIAÇÃO PSICOSSOCIAL",
+   "alteracao": "Uso de medicamento sedativo",
+   "condicao": {
+    "campo": "ficha_medicamento_sedativo_benzodiazepinico",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 28,
+   "exame": "ELETROCARDIOGRAMA",
+   "alteracao": "Fibrilação atrial, arritmia ventricular ou bloqueio relevante",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ecg_achado_fibrilacao_flutter",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_bloqueio_ramo_esquerdo",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_bloqueio_av",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 34,
+   "exame": "EXAME CLÍNICO / PRESSÃO ARTERIAL",
+   "alteracao": "PA muito elevada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">=",
+      "valor": 180
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">=",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": [
+    "nr_10",
+    "nr_30",
+    "nr_33",
+    "nr_35",
+    "nr_37",
+    "condutor_ab",
+    "condutor_cde",
+    "operador_equipamento_pesado"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 38,
+   "exame": "HEMOGLOBINA GLICADA E GLICEMIA",
+   "alteracao": "HbA1c elevada",
+   "condicao": {
+    "campo": "hba1c__valor",
+    "op": ">",
+    "valor": 8
+   },
+   "atividades": [
+    "nr_10",
+    "nr_30",
+    "nr_33",
+    "nr_35",
+    "nr_37",
+    "condutor_ab",
+    "condutor_cde",
+    "operador_equipamento_pesado"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 40,
+   "exame": "HEMOGLOBINA GLICADA E GLICEMIA",
+   "alteracao": "Glicemia ≥ 180 mg/dL com HbA1c ≥ 7%",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "glicemia__valor",
+      "op": ">=",
+      "valor": 180
+     },
+     {
+      "campo": "hba1c__valor",
+      "op": ">=",
+      "valor": 7
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 41,
+   "exame": "HEMOGLOBINA GLICADA E GLICEMIA",
+   "alteracao": "Glicemia ≥ 126 mg/dL ou HbA1c ≥ 6,5%, sem diagnóstico",
+   "condicao": {
+    "todas": [
+     {
+      "qualquer": [
+       {
+        "campo": "glicemia__valor",
+        "op": ">=",
+        "valor": 126
+       },
+       {
+        "campo": "hba1c__valor",
+        "op": ">=",
+        "valor": 6.5
+       }
+      ]
+     },
+     {
+      "campo": "ficha_doenca_diabetes",
+      "op": "!=",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 43,
+   "exame": "HEMOGRAMA COMPLETO E PLAQUETAS",
+   "alteracao": "Hemoglobina baixa",
+   "condicao": {
+    "campo": "hemoglobina__valor",
+    "op": "<=",
+    "valor": 10
+   },
+   "atividades": [
+    "nr_10",
+    "nr_30",
+    "nr_33",
+    "nr_35",
+    "nr_37",
+    "condutor_ab",
+    "condutor_cde",
+    "operador_equipamento_pesado"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 44,
+   "exame": "HEMOGRAMA COMPLETO E PLAQUETAS",
+   "alteracao": "Hematócrito baixo",
+   "condicao": {
+    "campo": "hematocrito__valor",
+    "op": "<=",
+    "valor": 35
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 45,
+   "exame": "HEMOGRAMA COMPLETO E PLAQUETAS",
+   "alteracao": "Eritrócitos baixos",
+   "condicao": {
+    "campo": "eritrocitos__valor",
+    "op": "<=",
+    "valor": 3
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 46,
+   "exame": "HEMOGRAMA COMPLETO E PLAQUETAS",
+   "alteracao": "Plaquetas baixas",
+   "condicao": {
+    "campo": "calc.plaquetas",
+    "op": "<=",
+    "valor": 100000
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 54,
+   "exame": "DISTÚRBIOS NEUROLÓGICOS",
+   "alteracao": "Vertigem ou alteração de equilíbrio",
+   "condicao": {
+    "campo": "ficha_doenca_labirintite_vertigem",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35",
+    "operador_equipamento_pesado",
+    "condutor_ab",
+    "condutor_cde"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 57,
+   "exame": "OBESIDADE",
+   "alteracao": "IMC muito elevado",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">=",
+    "valor": 40
+   },
+   "atividades": [
+    "nr_10",
+    "nr_30",
+    "nr_33",
+    "nr_35",
+    "nr_37",
+    "condutor_ab",
+    "condutor_cde",
+    "operador_equipamento_pesado"
+   ]
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 59,
+   "exame": "OBESIDADE",
+   "alteracao": "IMC ≥ 35 com comorbidades tratadas e compensadas",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "calc.imc",
+      "op": ">=",
+      "valor": 35
+     },
+     {
+      "qualquer": [
+       {
+        "campo": "ficha_doenca_hipertensao",
+        "op": "==",
+        "valor": "sim"
+       },
+       {
+        "campo": "ficha_doenca_diabetes",
+        "op": "==",
+        "valor": "sim"
+       },
+       {
+        "campo": "ficha_doenca_dislipidemia",
+        "op": "==",
+        "valor": "sim"
+       }
+      ]
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "prio",
+   "ordem": 61,
+   "exame": "DISTÚRBIOS RESPIRATÓRIOS",
+   "alteracao": "Doença restritiva ou obstrutiva moderada ou grave",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "espirometria__padrao",
+      "op": "em",
+      "valor": [
+       "restritivo",
+       "obstrutivo",
+       "misto"
+      ]
+     },
+     {
+      "campo": "espirometria__grau",
+      "op": "em",
+      "valor": [
+       "moderado",
+       "grave"
+      ]
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 1,
+   "exame": "VISÃO",
+   "alteracao": "Perda acentuada unilateral, com correção",
+   "condicao": {
+    "campo": "calc.av_pior_olho",
+    "op": ">",
+    "valor": 100
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 2,
+   "exame": "VISÃO",
+   "alteracao": "Perda acentuada bilateral, com correção",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">",
+    "valor": 70
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 3,
+   "exame": "VISÃO",
+   "alteracao": "Visão monocular",
+   "condicao": {
+    "campo": "ficha_doenca_visao_monocular",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 4,
+   "exame": "VISÃO",
+   "alteracao": "Daltonismo",
+   "condicao": {
+    "campo": "senso_cromatico__conclusao",
+    "op": "==",
+    "valor": "alterado"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 5,
+   "exame": "PESO",
+   "alteracao": "Peso acima do limite",
+   "condicao": {
+    "campo": "ficha_peso",
+    "op": ">",
+    "valor": 120
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 6,
+   "exame": "PRESSÃO ARTERIAL",
+   "alteracao": "PA de 170x100 ou mais",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">=",
+      "valor": 170
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">=",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 7,
+   "exame": "PRESSÃO ARTERIAL",
+   "alteracao": "PA entre 140x90 e 160x100",
+   "condicao": {
+    "todas": [
+     {
+      "qualquer": [
+       {
+        "campo": "ficha_pa_sistolica",
+        "op": ">=",
+        "valor": 140
+       },
+       {
+        "campo": "ficha_pa_diastolica",
+        "op": ">=",
+        "valor": 90
+       }
+      ]
+     },
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": "<",
+      "valor": 170
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": "<",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 8,
+   "exame": "PRESSÃO ARTERIAL",
+   "alteracao": "PA entre 140x90 e 160x100",
+   "condicao": {
+    "todas": [
+     {
+      "qualquer": [
+       {
+        "campo": "ficha_pa_sistolica",
+        "op": ">",
+        "valor": 140
+       },
+       {
+        "campo": "ficha_pa_diastolica",
+        "op": ">",
+        "valor": 90
+       }
+      ]
+     },
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": "<=",
+      "valor": 160
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": "<=",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 9,
+   "exame": "PRESSÃO ARTERIAL",
+   "alteracao": "PA acima de 160x100",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 160
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 10,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Glicemia acima de 150",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 150
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 11,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Glicemia entre 100 e 150",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "glicemia__valor",
+      "op": ">=",
+      "valor": 100
+     },
+     {
+      "campo": "glicemia__valor",
+      "op": "<=",
+      "valor": 150
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 12,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Glicemia acima de 126",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 126
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 13,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Insulinodependente",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_insulina",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_diabetes_insulinodependente",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 14,
+   "exame": "CONDIÇÕES CLÍNICAS",
+   "alteracao": "Fobia de altura",
+   "condicao": {
+    "campo": "ficha_doenca_fobia_altura_ou_confinamento",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 15,
+   "exame": "CONDIÇÕES CLÍNICAS",
+   "alteracao": "Cardiopatia",
+   "condicao": {
+    "campo": "ficha_doenca_cardiopatia",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 16,
+   "exame": "CONDIÇÕES CLÍNICAS",
+   "alteracao": "Doença neurológica / epilepsia",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_doenca_neurologica",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_epilepsia_convulsao",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 17,
+   "exame": "CONDIÇÕES CLÍNICAS",
+   "alteracao": "Doença mental",
+   "condicao": {
+    "campo": "ficha_doenca_transtorno_psiquiatrico",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 20,
+   "exame": "HÉRNIAS",
+   "alteracao": "Hérnia",
+   "condicao": {
+    "campo": "ficha_doenca_hernia",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 21,
+   "exame": "ALTERAÇÕES HEMATOLÓGICAS",
+   "alteracao": "Anemia",
+   "condicao": {
+    "campo": "hemoglobina__valor",
+    "op": "<",
+    "valor": 10
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 22,
+   "exame": "ALTERAÇÕES HEMATOLÓGICAS",
+   "alteracao": "Plaquetopenia",
+   "condicao": {
+    "campo": "calc.plaquetas",
+    "op": "<",
+    "valor": 80000
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 23,
+   "exame": "ALTERAÇÕES HEMATOLÓGICAS",
+   "alteracao": "Leucocitose acima de 20.000",
+   "condicao": {
+    "campo": "calc.leucocitos",
+    "op": ">",
+    "valor": 20000
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 25,
+   "exame": "ALTERAÇÕES HEMATOLÓGICAS",
+   "alteracao": "Leucocitose entre 10.000 e 20.000 sem correlação clínica",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "calc.leucocitos",
+      "op": ">=",
+      "valor": 10000
+     },
+     {
+      "campo": "calc.leucocitos",
+      "op": "<=",
+      "valor": 20000
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "light",
+   "ordem": 26,
+   "exame": "ALTERAÇÕES HEMATOLÓGICAS",
+   "alteracao": "Anemia, plaquetopenia ou leucocitose",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "hemoglobina__status",
+      "op": "==",
+      "valor": "abaixo"
+     },
+     {
+      "campo": "plaquetas__status",
+      "op": "==",
+      "valor": "abaixo"
+     },
+     {
+      "campo": "leucocitos__status",
+      "op": "==",
+      "valor": "acima"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 1,
+   "exame": "HIPERTENSÃO ARTERIAL",
+   "alteracao": "HAS descompensada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 150
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 2,
+   "exame": "HIPERTENSÃO ARTERIAL",
+   "alteracao": "HAS descompensada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 150
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 3,
+   "exame": "HIPERTENSÃO ARTERIAL",
+   "alteracao": "HAS descompensada",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 150
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 4,
+   "exame": "HIPERTENSÃO ARTERIAL",
+   "alteracao": "HAS alterada (entre 130x90 e 150x110)",
+   "condicao": {
+    "todas": [
+     {
+      "qualquer": [
+       {
+        "campo": "ficha_pa_sistolica",
+        "op": ">=",
+        "valor": 130
+       },
+       {
+        "campo": "ficha_pa_diastolica",
+        "op": ">=",
+        "valor": 90
+       }
+      ]
+     },
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": "<=",
+      "valor": 150
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": "<=",
+      "valor": 110
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 5,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Diabetes tipo 1 ou tipo 2 insulinodependente",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_medicamento_insulina",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_diabetes_insulinodependente",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 8,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Diabetes tipo 2: glicemia entre 127 e 150",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "glicemia__valor",
+      "op": ">=",
+      "valor": 127
+     },
+     {
+      "campo": "glicemia__valor",
+      "op": "<=",
+      "valor": 150
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 9,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Diabetes tipo 2: HbA1c entre 6,1 e 6,5%",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "hba1c__valor",
+      "op": ">=",
+      "valor": 6.1
+     },
+     {
+      "campo": "hba1c__valor",
+      "op": "<=",
+      "valor": 6.5
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 10,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Diabetes tipo 2: glicemia acima de 150",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 150
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 11,
+   "exame": "DIABETES / GLICEMIA",
+   "alteracao": "Diabetes tipo 2: HbA1c acima de 6,5%",
+   "condicao": {
+    "campo": "hba1c__valor",
+    "op": ">",
+    "valor": 6.5
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 12,
+   "exame": "NEUROLÓGICO / MEDICAMENTOS",
+   "alteracao": "Narcolepsia, epilepsia, labirintite crônica ou medicação que cause sonolência",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_doenca_epilepsia_convulsao",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_labirintite_vertigem",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_medicamento_sedativo_benzodiazepinico",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 13,
+   "exame": "ELETROCARDIOGRAMA",
+   "alteracao": "Alteração não patológica (bradicardia sinusal, desvio de eixo à esquerda, BRD leve etc.)",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ecg_achado_bradicardia",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_desvio_eixo",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_bloqueio_ramo_direito",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 14,
+   "exame": "ELETROCARDIOGRAMA",
+   "alteracao": "Outra alteração que indique patologia",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ecg_achado_bloqueio_ramo_esquerdo",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_bloqueio_av",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_fibrilacao_flutter",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_pre_excitacao",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_isquemia_area_inativa",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 15,
+   "exame": "ELETROCARDIOGRAMA",
+   "alteracao": "Outra alteração que indique patologia",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ecg_achado_bloqueio_ramo_esquerdo",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_bloqueio_av",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_fibrilacao_flutter",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_pre_excitacao",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ecg_achado_isquemia_area_inativa",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 16,
+   "exame": "ACUIDADE VISUAL",
+   "alteracao": "Visão monocular (20/400 ou cegueira legal no olho acometido)",
+   "condicao": {
+    "campo": "ficha_doenca_visao_monocular",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 17,
+   "exame": "ACUIDADE VISUAL",
+   "alteracao": "Visão monocular (20/400 ou cegueira legal no olho acometido)",
+   "condicao": {
+    "campo": "ficha_doenca_visao_monocular",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 18,
+   "exame": "ACUIDADE VISUAL",
+   "alteracao": "Pior que 20/40 em ambos os olhos ou visão periférica menor que 60º",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">",
+    "valor": 40
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 19,
+   "exame": "ACUIDADE VISUAL",
+   "alteracao": "Pior que 20/40 em ambos os olhos ou visão periférica menor que 60º",
+   "condicao": {
+    "campo": "calc.av_melhor_olho",
+    "op": ">",
+    "valor": 40
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 21,
+   "exame": "OBESIDADE",
+   "alteracao": "Peso acima de 100 kg e/ou IMC acima de 35",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_peso",
+      "op": ">",
+      "valor": 100
+     },
+     {
+      "campo": "calc.imc",
+      "op": ">",
+      "valor": 35
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 22,
+   "exame": "OBESIDADE",
+   "alteracao": "Peso acima de 100 kg e/ou IMC acima de 35",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_peso",
+      "op": ">",
+      "valor": 100
+     },
+     {
+      "campo": "calc.imc",
+      "op": ">",
+      "valor": 35
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 24,
+   "exame": "OBESIDADE",
+   "alteracao": "IMC acima de 40",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">",
+    "valor": 40
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 25,
+   "exame": "OBESIDADE",
+   "alteracao": "IMC acima de 40",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">",
+    "valor": 40
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35",
+    "nr_37"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 27,
+   "exame": "GESTAÇÃO",
+   "alteracao": "Gestante ou lactante",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_doenca_gestacao",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_lactante",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 28,
+   "exame": "GESTAÇÃO",
+   "alteracao": "Gestante ou lactante",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_doenca_gestacao",
+      "op": "==",
+      "valor": "sim"
+     },
+     {
+      "campo": "ficha_doenca_lactante",
+      "op": "==",
+      "valor": "sim"
+     }
+    ]
+   },
+   "atividades": [
+    "nr_33",
+    "nr_35"
+   ]
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 31,
+   "exame": "AVALIAÇÃO ODONTOLÓGICA",
+   "alteracao": "Alteração na avaliação odontológica",
+   "condicao": {
+    "campo": "avaliacao_odontologica__resultado",
+    "op": "==",
+    "valor": "inapto"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 32,
+   "exame": "AVALIAÇÃO ODONTOLÓGICA",
+   "alteracao": "Alteração na avaliação odontológica",
+   "condicao": {
+    "campo": "avaliacao_odontologica__resultado",
+    "op": "==",
+    "valor": "inapto"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "ikm",
+   "ordem": 33,
+   "exame": "AVALIAÇÃO ODONTOLÓGICA",
+   "alteracao": "Alteração na avaliação odontológica",
+   "condicao": {
+    "campo": "avaliacao_odontologica__resultado",
+    "op": "==",
+    "valor": "inapto"
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 2,
+   "exame": "PRESSÃO ARTERIAL",
+   "alteracao": "PA acima de 160x100",
+   "condicao": {
+    "qualquer": [
+     {
+      "campo": "ficha_pa_sistolica",
+      "op": ">",
+      "valor": 160
+     },
+     {
+      "campo": "ficha_pa_diastolica",
+      "op": ">",
+      "valor": 100
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 3,
+   "exame": "GLICEMIA",
+   "alteracao": "Glicemia acima de 126",
+   "condicao": {
+    "campo": "glicemia__valor",
+    "op": ">",
+    "valor": 126
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 4,
+   "exame": "PESO E IMC",
+   "alteracao": "Peso acima de 100 kg",
+   "condicao": {
+    "campo": "ficha_peso",
+    "op": ">",
+    "valor": 100
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 5,
+   "exame": "PESO E IMC",
+   "alteracao": "IMC entre 35 e 40",
+   "condicao": {
+    "todas": [
+     {
+      "campo": "calc.imc",
+      "op": ">",
+      "valor": 35
+     },
+     {
+      "campo": "calc.imc",
+      "op": "<",
+      "valor": 40
+     }
+    ]
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 6,
+   "exame": "PESO E IMC",
+   "alteracao": "IMC de 40 ou mais",
+   "condicao": {
+    "campo": "calc.imc",
+    "op": ">=",
+    "valor": 40
+   },
+   "atividades": null
+  },
+  {
+   "empresa_id": "cmat",
+   "ordem": 7,
+   "exame": "DOENÇA CRÔNICA / GRUPO DE RISCO",
+   "alteracao": "Doença crônica identificada no admissional",
+   "condicao": {
+    "campo": "ficha_doenca_cronica",
+    "op": "==",
+    "valor": "sim"
+   },
+   "atividades": null
+  }
+ ]
+}

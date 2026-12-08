@@ -83,6 +83,10 @@ class UserDatabaseProtocol(Protocol):
         erro: Optional[str],
         duracao_ms: Optional[int],
         request_id: Optional[str],
+        particularidades: Optional[list] = None,
+        particularidades_versao: Optional[str] = None,
+        empresa_id: Optional[str] = None,
+        empresa_fonte: Optional[str] = None,
     ) -> int: ...
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]: ...
     def registrar_conduta_calculo(

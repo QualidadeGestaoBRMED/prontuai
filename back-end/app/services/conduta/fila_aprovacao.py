@@ -21,7 +21,7 @@ from typing import Any, Optional
 
 from app.core.database import user_db
 from app.services.conduta import conduta_sugerida as cs
-from app.services.conduta import protocolo_brmed
+from app.services.conduta import particularidades
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +45,11 @@ class Guardada:
     def gravar_calculo(self, entrada_hash, sugestao_id, ficha_fonte):
         user_db.registrar_conduta_calculo(self.document_id, entrada_hash, sugestao_id, ficha_fonte)
 
-    def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id):
+    def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id,
+               **particularidades):
         return user_db.registrar_conduta_sugestao(self.document_id, features_hash, cs.VERSAO_FEATURES, versao_modelo,
-                                                  features, resposta, status_http, erro, duracao_ms, request_id)
+                                                  features, resposta, status_http, erro, duracao_ms, request_id,
+                                                  **particularidades)
 
 
 def sugerir_para_documento(document) -> dict[str, Any]:
@@ -61,20 +63,21 @@ def sugerir_para_documento(document) -> dict[str, Any]:
     conhecidos = tuple(v for v in (getattr(document, "cpf", None), payload.get("patient_name"),
                                    getattr(document, "patient_name", None)) if v)
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
-                      document.exams_brnet or [], Guardada(document.id), conhecidos, ajustes_do_protocolo())
+                      document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais())
 
 
-def ajustes_do_protocolo() -> Optional[dict]:
-    """Ajustes do protocolo BR MED feitos na tela (só o que difere do padrão). Se o banco não responde, segue com o
-    protocolo de 08/01/2026 como está: a trava continua valendo, só sem os ajustes."""
+def regras_atuais() -> Optional[particularidades.Regras]:
+    """Protocolo BR MED (limites e fluxos da tela) e regras das empresas, lidos a cada documento: a mudança na tela
+    vale na próxima sugestão. Se o banco não responde, segue sem particularidades (o ml-exams decide sozinho, com a
+    trava interna dele quando a tiver)."""
     try:
         session = user_db._get_session()
         try:
-            return protocolo_brmed.ajustes_para_o_modelo(session)
+            return particularidades.carregar(session)
         finally:
             session.close()
     except Exception as exc:  # noqa: BLE001
-        logger.error(f"[CONDUTA] Ajustes do protocolo BR MED não lidos, segue com o padrão: {type(exc).__name__}")
+        logger.error(f"[CONDUTA] Regras de conduta não lidas, segue sem particularidades: {type(exc).__name__}")
         return None
 
 

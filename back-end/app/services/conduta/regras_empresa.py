@@ -75,6 +75,8 @@ def empresa_dict(m: CondutaEmpresaModel) -> dict:
     return {
         "id": m.id, "nome": m.nome, "termo_reter": m.termo_reter, "ativo": m.ativo,
         "atualizado_em": _iso(m.atualizado_em), "atualizado_por_email": m.atualizado_por_email,
+        # Identificação do documento (migration 023); só leitura por enquanto.
+        "cnpj_raizes": list(m.cnpj_raizes or []), "nomes_documento": list(m.nomes_documento or []),
     }
 
 
@@ -83,6 +85,8 @@ def regra_dict(m: CondutaRegraEmpresaModel) -> dict:
         "id": m.id, "empresa_id": m.empresa_id, "ordem": m.ordem,
         **{campo: getattr(m, campo) for campo in CAMPOS_REGRA},
         "tipos_exame": list(m.tipos_exame) if m.tipos_exame else None,
+        # Regra em condição sobre as features (migration 023); nula = não avaliada sozinha. Só leitura por enquanto.
+        "condicao": m.condicao, "atividades": list(m.atividades) if m.atividades else None,
         "ativo": m.ativo,
         "criado_em": _iso(m.criado_em), "criado_por_email": m.criado_por_email,
         "atualizado_em": _iso(m.atualizado_em), "atualizado_por_email": m.atualizado_por_email,

@@ -27,10 +27,11 @@ class Memoria:
         ok = [l for l in self.linhas if l["features_hash"] == features_hash and l["resposta"] is not None]
         return ok[-1] if ok else None
 
-    def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id):
+    def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id,
+               **particularidades):
         self.linhas.append({"id": len(self.linhas) + 1, "features_hash": features_hash, "versao_modelo": versao_modelo,
                             "resposta": resposta, "status_http": status_http, "erro": erro, "duracao_ms": duracao_ms,
-                            "request_id": request_id, "criado_em": "2026-11-25T00:00:00"})
+                            "request_id": request_id, "criado_em": "2026-11-25T00:00:00", **particularidades})
         return len(self.linhas)
 
 
@@ -47,7 +48,7 @@ def sem_openai(monkeypatch):
 def chamadas(monkeypatch):
     feitas = []
 
-    def falso(casos, request_id=None, protocolo=None):
+    def falso(casos, request_id=None, particularidades_versao=None):
         feitas.append(casos)
         return RESPOSTA
 
@@ -87,7 +88,7 @@ def test_exame_ausente_vale_mesmo_com_resposta_guardada(chamadas):
 def test_falha_fica_na_trilha_e_a_proxima_abertura_tenta_de_novo(monkeypatch, chamadas):
     resposta_ok = cs._chamar_modelo
 
-    def caiu(casos, request_id=None, protocolo=None):
+    def caiu(casos, request_id=None, particularidades_versao=None):
         raise httpx.ConnectError("fora do ar")
 
     monkeypatch.setattr(cs, "_chamar_modelo", caiu)
@@ -213,51 +214,116 @@ def test_sem_a_tabela_de_calculos_a_sugestao_continua_saindo(chamadas):
 
 
 # ---------------------------------------------------------------------------
-# Ajustes do protocolo BR MED (STC-1240): vão no POST /prever e entram no hash, mas só quando existem.
+# Contrato v2 (STC-1246): particularidades no POST /prever, versão das regras no hash e regra de zona.
 # ---------------------------------------------------------------------------
 
-AJUSTE = {"parametros": {"pa.normal_sistolica": 150.0}, "fluxos_desligados": []}
+from app.services.conduta import particularidades as part  # noqa: E402
+from app.services.conduta import protocolo_brmed_fluxos as fluxos  # noqa: E402
+
+# PA 165x105 sem tratamento num periódico: o Protocolo BR MED encaminha (enc). A ficha vem pronta (o leitor da ficha
+# tem testes próprios); MD_PA só precisa ser outro texto, para não reaproveitar o cálculo de MD.
+MD_PA = "ATESTADO DE SAUDE OCUPACIONAL\nTipo de exame: PERIODICO\nFicha com PA alterada\n"
+
+
+@pytest.fixture(autouse=True)
+def ficha_pa(monkeypatch):
+    original = cs._ficha_plana
+
+    def ficha(entrada, valores_conhecidos=()):
+        if "PA alterada" in entrada:
+            return {"pa_sistolica": 165.0, "pa_diastolica": 105.0, "fonte": "regras"}
+        return original(entrada, valores_conhecidos)
+
+    monkeypatch.setattr(cs, "_ficha_plana", ficha)
+
+
+def _regras(limites=None) -> part.Regras:
+    lim = {**fluxos.limites_padrao(), **(limites or {})}
+    return part.Regras(limites=lim, desligados=(), empresas=(), versao=part.versao(lim, (), ()))
 
 
 @pytest.fixture
-def protocolos(monkeypatch):
+def enviados(monkeypatch):
     feitos = []
 
-    def falso(casos, request_id=None, protocolo=None):
-        feitos.append(protocolo)
+    def falso(casos, request_id=None, particularidades_versao=None):
+        feitos.append({"casos": casos, "particularidades_versao": particularidades_versao})
         return RESPOSTA
 
     monkeypatch.setattr(cs, "_chamar_modelo", falso)
     return feitos
 
 
-def test_sem_ajuste_o_hash_e_o_de_antes():
-    """Sem ajuste nenhum, as respostas já guardadas continuam valendo: nada é recalculado no deploy."""
+def test_sem_regras_o_hash_e_o_de_antes():
+    """Banco fora (sem regras): a chamada e o hash são os de antes do contrato v2."""
     f = {"pa_sistolica": 120}
-    assert cs.hash_features(f) == cs.hash_features(f, None) == cs.hash_features(f, {})
-    assert cs.hash_entrada(MD, "2026-11-25") == cs.hash_entrada(MD, "2026-11-25", protocolo=None)
+    assert cs.hash_features(f) == cs.hash_features(f, None, None)
+    assert cs.hash_entrada(MD, "2026-11-25") == cs.hash_entrada(MD, "2026-11-25", regras_versao=None)
 
 
-def test_ajuste_do_protocolo_muda_o_hash():
+def test_versao_das_regras_muda_o_hash():
     f = {"pa_sistolica": 120}
-    assert cs.hash_features(f, AJUSTE) != cs.hash_features(f)
-    assert cs.hash_entrada(MD, "2026-11-25", protocolo=AJUSTE) != cs.hash_entrada(MD, "2026-11-25")
+    a, b = _regras(), _regras({"pa.normal_sistolica": 150.0})
+    assert a.versao != b.versao
+    assert cs.hash_entrada(MD, "2026-11-25", regras_versao=a.versao) != cs.hash_entrada(MD, "2026-11-25",
+                                                                                          regras_versao=b.versao)
+    assert cs.hash_features(f, [], a.versao) != cs.hash_features(f, [], b.versao) != cs.hash_features(f)
 
 
-def test_ajuste_vai_no_post_e_recalcula_o_documento(protocolos):
+def test_particularidades_vao_no_post_e_mudar_a_regra_recalcula(enviados):
     memoria = Memoria()
-    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
-    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
-    assert protocolos == [None]  # mesmo protocolo: reaproveita
-    cs.sugerir(MD, "2026-11-25", [], [], [], memoria, protocolo=AJUSTE)
-    cs.sugerir(MD, "2026-11-25", [], [], [], memoria, protocolo=AJUSTE)
-    assert protocolos == [None, AJUSTE]  # ajuste novo: chama o modelo uma vez com ele
-    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
-    assert protocolos == [None, AJUSTE]  # voltou ao padrão: a resposta de antes ainda vale
+    cs.sugerir(MD_PA, "2026-11-25", [], [], [], memoria, regras=_regras())
+    cs.sugerir(MD_PA, "2026-11-25", [], [], [], memoria, regras=_regras())
+    assert len(enviados) == 1  # mesma regra: reaproveita
+    caso = enviados[0]["casos"][0]
+    assert enviados[0]["particularidades_versao"] == _regras().versao
+    assert [p["regra_id"] for p in caso["particularidades"]] == ["protocolo_brmed.pa"]
+    assert caso["particularidades"][0]["acoes"] == ["encaminhar"]
+    assert memoria.linhas[0]["particularidades_versao"] == _regras().versao
+    # Limite da PA subiu na tela: a PA 165x105 continua fora; mudou a versão, o documento é recalculado.
+    cs.sugerir(MD_PA, "2026-11-25", [], [], [], memoria, regras=_regras({"pa.ac_diastolica": 106.0}))
+    assert len(enviados) == 2
 
 
-def test_corpo_do_post_so_leva_protocolo_quando_ha_ajuste(monkeypatch):
-    enviados = []
+def test_documento_que_o_protocolo_libera_manda_lista_vazia(enviados):
+    cs.sugerir(MD, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    assert enviados[0]["casos"][0]["particularidades"] == []
+    assert enviados[0]["particularidades_versao"]
+
+
+def test_ml_exams_antigo_liberar_com_encaminhar_vira_revisao(enviados):
+    """Resposta sem particularidades_versao (ml-exams sem o contrato v2): a regra de zona é aplicada aqui."""
+    r = cs.sugerir(MD_PA, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    assert r["conduta_sugerida"] is None
+    assert r["motivo_sem_sugestao"] == "FORA_DO_PROTOCOLO"
+    assert r["zona_modelo"] == "liberar" and r["zona"] == "revisao"
+    assert "regra_particularidade" in r["alertas_modelo"]
+
+
+def test_ml_exams_v2_decide_a_zona(monkeypatch):
+    """Resposta com particularidades_versao: a zona é a do ml-exams, o ProntuAI não refaz a conta."""
+    resp = {**RESPOSTA, "particularidades_versao": _regras().versao,
+            "resultados": [{**RESPOSTA["resultados"][0], "zona": "encaminhar", "zona_modelo": "liberar",
+                            "especialidades": {"cardiologia": 0.4}}]}
+    monkeypatch.setattr(cs, "_chamar_modelo", lambda *a, **k: resp)
+    r = cs.sugerir(MD_PA, "2026-11-25", [], [], [], Memoria(), regras=_regras())
+    assert r["zona"] == "encaminhar" and r["zona_modelo"] == "liberar"
+    assert r["conduta_sugerida"]["situacao_aso"] == "LIBERADO_COM_ENCAMINHAMENTO"
+
+
+def test_zona_com_particularidades():
+    enc = [{"acoes": ["encaminhar"]}]
+    reter = [{"acoes": ["reter_aso", "encaminhar"]}]
+    comunicado = [{"acoes": ["comunicado"]}]
+    assert cs.zona_com_particularidades("liberar", []) == ("liberar", [])
+    assert cs.zona_com_particularidades("liberar", enc) == ("revisao", ["regra_particularidade"])
+    assert cs.zona_com_particularidades("encaminhar", enc) == ("encaminhar", [])
+    assert cs.zona_com_particularidades("encaminhar", reter) == ("revisao", ["particularidade_reter"])
+    assert cs.zona_com_particularidades("liberar", comunicado) == ("liberar", ["particularidade_comunicado"])
+
+
+def test_corpo_do_post_v2(monkeypatch):
+    corpos = []
 
     class Resposta:
         def raise_for_status(self):
@@ -277,12 +343,13 @@ def test_corpo_do_post_so_leva_protocolo_quando_ha_ajuste(monkeypatch):
             return False
 
         def post(self, url, json, headers):
-            enviados.append(json)
+            corpos.append(json)
             return Resposta()
 
     monkeypatch.setattr(cs, "ML_SERVICE_URL", "http://ml")
     monkeypatch.setattr(cs.httpx, "Client", Cliente)
     cs._chamar_modelo([{"caso_id": "x", "features": {}}])
-    cs._chamar_modelo([{"caso_id": "x", "features": {}}], None, AJUSTE)
-    assert "protocolo" not in enviados[0]
-    assert enviados[1]["protocolo"] == AJUSTE
+    cs._chamar_modelo([{"caso_id": "x", "features": {}, "particularidades": []}], None, "brmed-2026-01-08.abc")
+    assert "particularidades_versao" not in corpos[0]
+    assert corpos[1]["particularidades_versao"] == "brmed-2026-01-08.abc"
+    assert all("protocolo" not in c for c in corpos)  # v2: protocolo + particularidades = 422

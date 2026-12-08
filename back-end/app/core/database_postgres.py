@@ -97,6 +97,12 @@ def _filtro_busca_documento(termo: str):
     return or_(*condicoes)
 
 
+def _particularidades_da_linha(m) -> dict:
+    """Particularidades mandadas ao ml-exams naquela chamada (migration 023); None nas linhas de antes dela."""
+    return {"particularidades": m.particularidades, "particularidades_versao": m.particularidades_versao,
+            "empresa_id": m.empresa_id, "empresa_fonte": m.empresa_fonte}
+
+
 class PostgresUserDatabase:
     """Implementação do banco de dados de usuários baseado em PostgreSQL."""
 
@@ -2581,14 +2587,18 @@ class PostgresUserDatabase:
     def registrar_conduta_sugestao(
         self, document_id: str, features_hash: str, versao_features: str, versao_modelo: Optional[str],
         features: dict, resposta: Optional[dict], status_http: Optional[int], erro: Optional[str],
-        duracao_ms: Optional[int], request_id: Optional[str],
+        duracao_ms: Optional[int], request_id: Optional[str], particularidades: Optional[list] = None,
+        particularidades_versao: Optional[str] = None, empresa_id: Optional[str] = None,
+        empresa_fonte: Optional[str] = None,
     ) -> int:
-        """Uma chamada ao ml-exams: resposta inteira (sucesso) ou só o erro (falha)."""
+        """Uma chamada ao ml-exams: resposta inteira (sucesso) ou só o erro (falha), com as particularidades
+        mandadas (contrato v2) e a empresa de que o documento foi tomado."""
         return self._inserir(
             CondutaSugestaoModel, document_id=document_id, features_hash=features_hash,
             versao_features=versao_features, versao_modelo=versao_modelo, features=features, resposta=resposta,
             status_http=status_http, erro=erro, duracao_ms=duracao_ms, request_id=request_id,
-            criado_em=datetime.utcnow(),
+            particularidades=particularidades, particularidades_versao=particularidades_versao,
+            empresa_id=empresa_id, empresa_fonte=empresa_fonte, criado_em=datetime.utcnow(),
         )
 
     def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]:
@@ -2606,7 +2616,7 @@ class PostgresUserDatabase:
             if not m:
                 return None
             return {"id": m.id, "features_hash": m.features_hash, "versao_modelo": m.versao_modelo,
-                    "resposta": m.resposta, "criado_em": m.criado_em}
+                    "resposta": m.resposta, "criado_em": m.criado_em, **_particularidades_da_linha(m)}
         finally:
             session.close()
 
@@ -2642,7 +2652,8 @@ class PostgresUserDatabase:
             if not par:
                 return None
             calculo, m = par
-            return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte}
+            return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte,
+                    **_particularidades_da_linha(m)}
         finally:
             session.close()
 
@@ -2661,7 +2672,7 @@ class PostgresUserDatabase:
             return {"id": m.id, "features_hash": m.features_hash, "versao_features": m.versao_features,
                     "versao_modelo": m.versao_modelo, "features": m.features, "resposta": m.resposta,
                     "status_http": m.status_http, "erro": m.erro, "duracao_ms": m.duracao_ms,
-                    "request_id": m.request_id, "criado_em": m.criado_em}
+                    "request_id": m.request_id, "criado_em": m.criado_em, **_particularidades_da_linha(m)}
         finally:
             session.close()
 

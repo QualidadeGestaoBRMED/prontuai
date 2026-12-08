@@ -486,6 +486,12 @@ class CondutaSugestaoModel(Base):
     duracao_ms = Column(Integer, nullable=True)
     request_id = Column(String(64), nullable=True)
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Contrato v2 (migration 023): o que foi mandado em casos[].particularidades, a versão das regras e de qual
+    # empresa (e por qual sinal: cnpj, cnpj_texto, nome) o documento foi tomado. Sem empresa = Protocolo BR MED.
+    particularidades = Column(JSONB, nullable=True)
+    particularidades_versao = Column(String, nullable=True)
+    empresa_id = Column(String, nullable=True)
+    empresa_fonte = Column(String, nullable=True)
 
 
 class CondutaCalculoModel(Base):
@@ -554,6 +560,10 @@ class CondutaEmpresaModel(Base):
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_por_email = Column(String, nullable=True)
+    # Identificação do documento (migration 023): raízes de 8 dígitos do CNPJ e nomes no ASO (reserva).
+    cnpj_raizes = Column(ARRAY(String), nullable=True)
+    nomes_documento = Column(ARRAY(String), nullable=True)
+    # O Protocolo BR MED completa os exames que a empresa não define. Padrão: não.
 
 
 class CondutaRegraEmpresaModel(Base):
@@ -593,6 +603,10 @@ class CondutaRegraEmpresaModel(Base):
     criado_por_email = Column(String, nullable=True)
     atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_por_email = Column(String, nullable=True)
+    # Migration 023: a regra em condição sobre as features (condicao_regra.py); nula = não avaliada sozinha.
+    condicao = Column(JSONB, nullable=True)
+    # Atividades críticas a que a regra se limita (nr_33, nr_35, ...); nula = qualquer.
+    atividades = Column(ARRAY(String), nullable=True)
 
 
 class CondutaObsEmpresaModel(Base):
