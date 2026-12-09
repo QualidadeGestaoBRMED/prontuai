@@ -92,3 +92,35 @@ def test_ecg_dentro_do_limite_da_normalidade():
     md = ("LAUDO DE ECG (ELETROCARDIOGRAMA)\nFINALIDADE DO EXAME: ADMISSIONAL\nDENTRO DO LIMITE DA NORMALIDADE.\n"
           "FC: 54 BPM\nDR. FULANO\nCRM 000000\n")
     assert qual_ecg.ler(md)["ecg"] == "normal"
+
+
+# --- 5. Hemograma com o rótulo depois do valor e decimal partido pelo OCR -------------------------------------------
+
+from app.services.conduta.leitores import normalidade_exames as ne  # noqa: E402
+
+
+def test_hemograma_com_o_rotulo_depois_do_valor():
+    md = ("## HEMOGRAMA COMPLETO\nValor de Referência\nResultados:\nHomens\nMulheres\n## ERITROGRAMA\n"
+          "5.70 milhões/mm³\n4,50 a 5,50\n3,80 a 4,80\nHemácias:\n16.1\ng/dL\n13,0 a 17,0\n12,0 a 15,0\nHemoglobina:\n"
+          "48.2 %\n40,0 a 50,0\n36,0 a 46,0\nHematócrito:\n83,0 a 101,0\n84.6 fl\n## VCM:\n27,0 a 32,0\n28,2 pg\n## HCM:\n"
+          "## LEUCOGRAMA\n4.000 a 10.000\n5.902 /mm³\nLeucócitos:\n")
+    v = ne.ler_valores(md)
+    assert (v["eritrocitos"].valor, v["hemoglobina"].valor, v["hematocrito"].valor) == (5.7, 16.1, 48.2)
+    assert (v["vcm"].valor, v["hcm"].valor, v["leucocitos"].valor) == (84.6, 28.2, 5902)
+
+
+def test_hemograma_decimal_partido_pelo_ocr():
+    md = ("## ERITROGRAMA\nValores de referência\nEritrócitos:\n4, 81 milhões /mm³\n4,50 a 6,20 milhões /mm³\n"
+          "Hemoglobina:\n## 14, 81 /dL\n13,5 a 16,0 g/dL\nHematócrito:\n43,10%\n")
+    v = ne.ler_valores(md)
+    assert (v["eritrocitos"].valor, v["hemoglobina"].valor) == (4.81, 14.81)
+
+
+def test_leucocitos_logo_depois_do_rotulo_sem_unidade_continua_lido():
+    md = "010\n/mm3\n010\n/mm3\n## LEUCÓCITOS\n13.050\n100\n3.600 a 11.000\n"
+    assert ne.ler_valores(md)["leucocitos"].valor == 13050
+
+
+def test_faixa_sem_o_a_nao_vira_valor():
+    md = "Leucograma\nValores de Referência\n:\n7.460 /mm³\n4.000 10.000 /mm³\nLeucócitos\nBlastos\n:\n0%\n"
+    assert ne.ler_valores(md)["leucocitos"].valor == 7460

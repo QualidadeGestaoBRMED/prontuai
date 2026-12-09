@@ -1367,9 +1367,7 @@ def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
     da cópia de produção de 23/10/2026, sem nenhuma diferença —, mas sabendo de
     que linha veio cada posição. É o que liga a leitura à caixa da linha no PDF.
     """
-    partes: list[str] = []
-    inicios: list[tuple[int, int]] = []
-    tamanho = 0
+    linhas: list[tuple[str, int]] = []
     for indice, linha in enumerate((markdown or "").split("\n")):
         # Rótulo com pontilhado ("HEMOGLOBINA..... 13,2", "V.C.M...... 94,4"): sem isto o valor não é lido
         # (619 documentos do Unicodoc, laboratório Qualimetra; 23/11).
@@ -1377,14 +1375,99 @@ def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
         # Sigla com ponto entre as letras ("V.C.M.", "R.D.W.", "C.H.C.M."): o Textract escreve assim em alguns
         # laboratórios e o nome não casava (24/11).
         trecho = _SIGLA_PONTUADA.sub(lambda m: m.group(0).replace(".", ""), trecho)
-        if not trecho:
-            continue
+        if trecho:
+            linhas.append((trecho, indice))
+    partes: list[str] = []
+    inicios: list[tuple[int, int]] = []
+    tamanho = 0
+    for trecho, indice in _hemograma_rotulo_depois_do_valor(linhas):
         if partes:
             tamanho += 1  # o espaço que junta as linhas
         inicios.append((tamanho, indice))
         partes.append(trecho)
         tamanho += len(trecho)
     return " ".join(partes), inicios
+
+
+# Hemograma com o rótulo DEPOIS do valor (teste da conduta por empresa, 09/12/2026; 16 documentos sem hemoglobina
+# lida em 1.095 com "Hemoglobina:" sozinho na linha):
+#   "16.1" / "G/DL" / "13,0 A 17,0" / "12,0 A 15,0" / "HEMOGLOBINA" / "48.2 %" / ... / "HEMATOCRITO"
+# O rótulo sem o próprio valor logo depois, com o valor e a unidade dele nas linhas numéricas logo antes, volta para
+# antes do valor. Cada linha mantém o índice dela no markdown (a caixa no PDF continua a da linha certa). E o OCR
+# parte o decimal ("14, 81 /DL", "4, 81 MILHOES"): junta de novo; "/DL" logo depois de "HEMOGLOBINA" é g/dL.
+_ROTULO_HEMOGRAMA = {
+    "HEMACIAS": r"MILH|/MM3|X ?10", "ERITROCITOS": r"MILH|/MM3|X ?10", "HEMOGLOBINA": r"G ?/ ?DL",
+    "HEMATOCRITO": r"%", "VCM": r"\bFL\b", "HCM": r"\bPG\b", "LEUCOCITOS": r"/ ?MM3",
+}
+_PLAUSIVEL_ROTULO = {"HEMOGLOBINA": (3, 25), "HEMATOCRITO": (10, 75), "VCM": (50, 150), "HCM": (10, 50),
+                     "LEUCOCITOS": (500, 200000)}
+_LINHA_NUMERICA = re.compile(r"^[<>]?\s*\d|^(?:G ?/ ?DL|%|FL|PG|MILHOES ?/ ?MM3|/ ?MM3)$")
+_FAIXA_NA_LINHA = re.compile(r"\d\s*(?:A|ATE|-)\s*\d")
+_DECIMAL_PARTIDO = re.compile(r"^(\d{1,2}), (\d{1,2})(?=\s*(?:G\b|G ?/|/|MILH|%|FL|PG|$))")
+
+
+def _valor_com_unidade(linhas: list[tuple[str, int]], j: int, rotulo: str) -> bool:
+    texto = linhas[j][0]
+    # Dois números na linha é faixa, mesmo sem o "a" ("4.000 10.000 /MM3").
+    if not re.match(r"^[<>]?\s*\d", texto) or _FAIXA_NA_LINHA.search(texto) or len(re.findall(r"\d[\d.,]*", re.sub(r"MM3|X ?10\S*", " ", texto))) > 1:
+        return False
+    seguinte = linhas[j + 1][0] if j + 1 < len(linhas) else ""
+    unidade = _ROTULO_HEMOGRAMA[rotulo]
+    if not (re.search(unidade, texto) or (re.fullmatch(r"[<>]?\s*[\d.,]+", texto) and re.match(unidade, seguinte))):
+        return False
+    faixa = _PLAUSIVEL_ROTULO.get(rotulo)
+    if faixa:
+        numero = re.match(r"[<>]?\s*(\d[\d.,]*)", texto).group(1)
+        valor = float(re.sub(r"[.,]", "", numero)) if rotulo == "LEUCOCITOS" else float(numero.replace(",", "."))
+        if not faixa[0] <= valor <= faixa[1]:
+            return False
+    return True
+
+
+def _hemograma_rotulo_depois_do_valor(linhas: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    if not any(t in _ROTULO_HEMOGRAMA for t, _ in linhas):
+        return linhas
+    linhas = [(_DECIMAL_PARTIDO.sub(r"\1,\2", t), i) for t, i in linhas]
+    k = 0
+    while k < len(linhas):
+        rotulo = linhas[k][0]
+        if rotulo not in _ROTULO_HEMOGRAMA:
+            k += 1
+            continue
+        if rotulo == "HEMOGLOBINA" and k + 1 < len(linhas):
+            t, i = linhas[k + 1]
+            linhas[k + 1] = (re.sub(r"^([\d.,]+)\s*/ ?DL\b", r"\1 G/DL", t), i)
+        # O valor logo depois do rótulo (até o próximo texto): é o layout de sempre, não mexe. Número puro logo depois
+        # também ("LEUCOCITOS" / "13.050" / "100"), salvo quando a linha seguinte é a unidade de outro parâmetro
+        # ("HEMACIAS" / "16.1" / "G/DL": o 16.1 é a hemoglobina, do bloco de baixo).
+        if k + 1 < len(linhas) and re.fullmatch(r"[<>]?\s*[\d.,]+", linhas[k + 1][0]):
+            seguinte = linhas[k + 2][0] if k + 2 < len(linhas) else ""
+            unidade_solta = re.fullmatch(r"G ?/ ?DL|%|FL|PG|MILHOES ?/ ?MM3|/ ?MM3", seguinte)
+            if not unidade_solta or re.match(_ROTULO_HEMOGRAMA[rotulo], seguinte):
+                k += 1
+                continue
+        depois = k + 1
+        while depois < len(linhas) and _LINHA_NUMERICA.match(linhas[depois][0]):
+            if _valor_com_unidade(linhas, depois, rotulo):
+                break
+            depois += 1
+        else:
+            depois = None
+        if depois is not None and depois < len(linhas) and _LINHA_NUMERICA.match(linhas[depois][0]):
+            k += 1
+            continue
+        # Linhas numéricas logo antes do rótulo: a mais próxima com o valor e a unidade dele recebe o rótulo na frente.
+        j = k - 1
+        alvo = None
+        while j >= 0 and _LINHA_NUMERICA.match(linhas[j][0]):
+            if _valor_com_unidade(linhas, j, rotulo):
+                alvo = j
+                break
+            j -= 1
+        if alvo is not None:
+            linhas.insert(alvo, linhas.pop(k))
+        k += 1
+    return linhas
 
 
 _DIFERENCIAL = {f"{n}{s}" for n in ("bastonetes", "segmentados", "neutrofilos", "eosinofilos", "basofilos", "linfocitos",
