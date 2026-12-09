@@ -39,12 +39,3 @@ export type NormalidadeDocumento = {
   itens: NormalidadeItem[]
   origem?: OrigemNormalidade
 }
-
-/** Linha da tela de Normalidade: um parâmetro que o ProntuAI lê nos laudos. */
-export type ParametroLeitura = {
-  parametro: string
-  nome: string
-  unidade: string
-  qualitativo: boolean
-  normal_texto: string | null
-}

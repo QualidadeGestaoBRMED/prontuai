@@ -71,8 +71,6 @@ export const API_ENDPOINTS = {
   // Texto do OCR com a posição de cada linha, para a busca no documento.
   DOCUMENT_TEXTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/texto`,
 
-  // Parâmetros que o ProntuAI lê nos laudos (tela de Normalidade)
-  NORMALIDADE_PARAMETROS: `${API_PROXY_BASE}/v1/normalidade/parametros`,
 
   // Regras de conduta por empresa (Administração › Regras de Conduta)
   CONDUTA_REGRAS_EMPRESAS: `${API_PROXY_BASE}/v1/conduta-regras/empresas`,
