@@ -469,8 +469,9 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(
                     (e.nome for e in regras.empresas if e.id == calculo["empresa_id"]), None)}
-            return _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
-                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
+            out = _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
+                                      calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
+            return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet)}
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos)
     except Exception as exc:  # noqa: BLE001
@@ -530,14 +531,67 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                     "caso_id": caso_id, "request_id": request_id, "acao_obrigatoria": acao,
                     "regras_disparadas": disparadas, "especialidades_sugeridas": _especialidades_sugeridas({}, partes),
                     "regras_manuais_do_caso": _regras_manuais_do_caso((info or {}).get("regras_manuais"), features),
+                    "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
                     **_info_para_saida(info)}
     if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
         try:
             guardada.gravar_calculo(entrada, sugestao_id, linha.get("ficha_fonte"))
         except Exception as exc:  # noqa: BLE001 — não guardar só faz a próxima abertura recalcular
             logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
-    return _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
-                               features)
+    out = _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
+                              features)
+    return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet)}
+
+
+# Exames de laudo (sem valor de laboratório) que a tela do médico mostra nos Pontos de atenção quando alterados
+# (09/12/2026): a tela só olhava laboratório e a audiometria com perda severa aparecia como "sem alteração". As
+# colunas e os valores alterados são os da fila do médico (alteracao.QUALITATIVOS); o texto é o de `_leitura`.
+_EXAMES_DE_LAUDO = {
+    "audiometria": "Audiometria", "ecg": "Eletrocardiograma", "rx_torax": "RX de tórax", "rx_coluna": "RX de coluna",
+    "espirometria": "Espirometria", "acuidade_visual": "Acuidade visual", "senso_cromatico": "Senso cromático",
+    "eeg": "Eletroencefalograma", "teste_ergometrico": "Teste ergométrico", "urina": "Urina tipo 1",
+    "exame_fisico": "Exame físico", "avaliacao_psicologica": "Avaliação psicológica",
+    "avaliacao_psicossocial": "Avaliação psicossocial", "avaliacao_odontologica": "Avaliação odontológica",
+}
+_AUDIO_TIPO = {"pair": "PAIR", "neurossensorial_outra": "neurossensorial", "condutiva": "condutiva", "mista": "mista"}
+_AUDIO_LADO = {"bilateral": "bilateral", "od": "orelha direita", "oe": "orelha esquerda"}
+_AUDIO_GRAU = {"leve": "leve", "moderada": "moderado", "severa": "severo", "profunda": "profundo"}
+
+
+def _texto_audiometria(features: dict) -> Optional[str]:
+    tipo, grau, lado = (features.get(f"audiometria__{k}") for k in ("tipo", "grau", "lado"))
+    partes = [f"perda {_AUDIO_TIPO[tipo]}" if tipo in _AUDIO_TIPO else "perda auditiva",
+              f"grau {_AUDIO_GRAU[grau]}" if grau in _AUDIO_GRAU else None,
+              _AUDIO_LADO.get(lado)]
+    return ", ".join(p for p in partes if p)
+
+
+def alteracoes_laudo(features: Optional[dict], exames_ocr: Optional[list[str]] = None,
+                     exames_brnet: Optional[list[str]] = None) -> list[dict]:
+    """Cada exame de laudo alterado: {chave, exame, texto, aviso, nomes}. `nomes`: os exames do documento (OCR e BR NET)
+    que são esse exame, para a tela achar a linha dele. Só nomes de exame e o que foi lido; nada do paciente."""
+    if not features:
+        return []
+    from app.services.conduta.alteracao import QUALITATIVOS  # alteracao importa este módulo
+    alterado_por_coluna = {col.split("__", 1)[0] for col, (_, valores) in QUALITATIVOS.items()
+                           if str(features.get(col)) in valores}
+    nomes = [n for n in dict.fromkeys([*(exames_brnet or []), *(exames_ocr or [])]) if isinstance(n, str) and n.strip()]
+    saida = []
+    for chave, exame in _EXAMES_DE_LAUDO.items():
+        lido = _leitura(chave, features)
+        if not ((lido and lido["alterado"]) or chave in alterado_por_coluna):
+            continue
+        texto = lido["texto"] if lido else "alterado"
+        if chave == "audiometria" and features.get("audiometria__conclusao") == "alterado":
+            texto = _texto_audiometria(features) or texto
+        elif chave in alterado_por_coluna and texto == "conclusão alterada":
+            col = next((c for c in QUALITATIVOS if c.startswith(f"{chave}__") and str(features.get(c)) in
+                        QUALITATIVOS[c][1]), None)
+            if col and features.get(col) != "alterado":
+                texto = f"conclusão: {_VALORES.get(str(features[col]), str(features[col]).replace('_', ' '))}"
+        saida.append({"chave": chave, "exame": exame, "texto": texto, "aviso": lido["aviso"] if lido else None,
+                      "nomes": [n for n in nomes if chave in _mf._grupos([n])]})
+    return saida
 
 
 def _particularidades(features: dict, markdown: str, regras: Optional["_part.Regras"]) -> Optional[dict]:
@@ -690,6 +744,9 @@ def _regras_disparadas(particularidades: list[dict], features: Optional[dict]) -
         saida.append({"regra_id": p.get("regra_id"), "origem": p.get("origem"), "exame": p.get("exame") or "",
                       "motivo": p.get("motivo") or "", "lido": lido["texto"] if lido else None,
                       "aviso": lido["aviso"] if lido else None, "acoes": list(p.get("acoes") or []),
+                      # Exames que a regra lê (triglic, ecg, ficha_pa_sistolica): a tela liga a regra ao exame dos
+                      # Pontos de atenção e mostra à parte a que não é de nenhum exame (PA, IMC, doença da ficha).
+                      "chaves": list(dict.fromkeys(map(_prefixo_do_campo, p.get("campos") or []))),
                       "especialidades": list(p.get("especialidades") or [])})
     return saida
 
