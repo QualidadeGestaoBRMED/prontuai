@@ -95,6 +95,39 @@ export interface AcaoObrigatoria {
   motivo: string
 }
 
+/** Regra automática (empresa ou Protocolo BR MED) que disparou, com o exame e o que foi lido nele. */
+export interface RegraDisparada {
+  regra_id: string
+  origem: "empresa" | "protocolo_brmed" | string
+  exame: string
+  /** O texto da regra no cadastro ("Acima do valor de referência (ACIMA DE 350 mg/dL)"). */
+  motivo: string
+  /** O que o ProntuAI leu ("542 (referência até 150)", "achado: osteófitos"); null sem leitura. */
+  lido: string | null
+  /** Ex.: o laudo tem o achado mas conclui "normal". */
+  aviso: string | null
+  acoes: string[]
+  especialidades: string[]
+}
+
+export interface EspecialidadeSugerida {
+  especialidade: string
+  nome: string
+  /** true: a regra encaminha para ela; false: só o modelo indicou. */
+  pela_regra: boolean
+  prob_modelo: number | null
+}
+
+/** Regras manuais da empresa (o ProntuAI não avalia sozinho), agrupadas por exame. */
+export interface RegrasManuaisExame {
+  exame: string
+  /** false: a regra não tem campos mapeados e fica só para consulta. */
+  avaliavel: boolean
+  lido: string | null
+  aviso: string | null
+  regras: string[]
+}
+
 export interface CondutaSugerida {
   situacao_aso: SituacaoAso
   confianca: number
@@ -130,6 +163,10 @@ export interface Analise {
   acao_obrigatoria?: AcaoObrigatoria | null
   /** As regras da empresa do documento com a referência dela; null no Protocolo BR MED. */
   referencias_cliente?: ReferenciasCliente | null
+  /** O que as regras pedem, em qualquer zona (contrato v6). */
+  regras_disparadas?: RegraDisparada[]
+  especialidades_sugeridas?: EspecialidadeSugerida[]
+  regras_manuais_do_caso?: RegrasManuaisExame[]
   /**
    * false enquanto riscos, atividade crítica e ficha médica não chegam ao
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).

@@ -370,7 +370,7 @@ def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None,
 
 _MOTIVOS = {"imc": "IMC", "pressao_arterial": "pressão arterial", "ecg": "ECG", "hba1c": "hemoglobina glicada",
             "funcao_hepatica": "função hepática", "acuidade_visual": "acuidade visual", "rx": "RX",
-            "rx_torax": "RX de tórax", "rx_coluna": "RX de coluna", "eeg": "EEG"}
+            "rx_torax": "RX de tórax", "rx_coluna": "RX de coluna", "eeg": "EEG", "funcao_renal": "função renal"}
 
 
 def _texto_motivo(m: str) -> str:
@@ -378,18 +378,24 @@ def _texto_motivo(m: str) -> str:
 
 
 def _explicacao(situacao: str, especialidades: dict[str, float], ausentes: list[str],
-                motivos_por_especialidade: Optional[dict[str, list[str]]] = None) -> Optional[str]:
-    if situacao == "RETIDO":
-        return f"Exame previsto não encontrado no documento ({', '.join(ausentes)})."
-    if situacao == "LIBERADO_COM_ENCAMINHAMENTO" and especialidades:
+                motivos_por_especialidade: Optional[dict[str, list[str]]] = None,
+                encaminha: Optional[bool] = None) -> Optional[str]:
+    """Exame ausente e para onde encaminhar. `encaminha`: a sugestão leva encaminhamento (o modelo encaminha ou a
+    regra que retém também encaminha); sem ele, só LIBERADO_COM_ENCAMINHAMENTO encaminha, como antes."""
+    textos = []
+    if ausentes:
+        textos.append(f"Exame previsto não encontrado no documento ({', '.join(ausentes)}).")
+    if encaminha is None:
+        encaminha = situacao == "LIBERADO_COM_ENCAMINHAMENTO"
+    if encaminha and especialidades:
         esp = sorted(especialidades.items(), key=lambda x: -x[1])
         partes = []
         for k, _v in esp:
             nome = _ESPECIALIDADES.get(k, k.replace("_", " "))
             motivos = (motivos_por_especialidade or {}).get(k) or []
             partes.append(f"{nome} ({', '.join(_texto_motivo(m) for m in motivos)})" if motivos else nome)
-        return "Encaminhar para " + "; ".join(partes) + "."
-    return None
+        textos.append("Encaminhar para " + "; ".join(partes) + ".")
+    return " ".join(textos) or None
 
 
 _ESPECIALIDADES = {"clinica_medica": "clínica médica", "otorrinolaringologia": "otorrinolaringologia",
@@ -461,7 +467,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                 calculo = {**calculo, "empresa_nome": next(
                     (e.nome for e in regras.empresas if e.id == calculo["empresa_id"]), None)}
             return _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
-                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo)
+                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos)
     except Exception as exc:  # noqa: BLE001
@@ -509,17 +515,25 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             except Exception as exc:  # noqa: BLE001 — não guardar só faz a próxima abertura chamar de novo
                 logger.warning(f"[CONDUTA] Falha ao guardar a chamada ao modelo: {type(exc).__name__}")
         if resp is None:
+            # Sem o modelo a regra continua valendo: o que retém ou dá inapto aparece como exigência, e o resumo das
+            # regras (encaminhar, comunicar, regras manuais) sai igual.
+            partes = (info or {}).get("particularidades") or []
+            disparadas = _regras_disparadas(partes, features)
+            acao = _acao_para_saida(acao_obrigatoria_local(partes)) if info else None
+            if acao:
+                acao["motivo"] = _motivo_nomeado(disparadas, acao["origem"]) or acao["motivo"]
             return {**base, "motivo_sem_sugestao": "CONFIANCA_BAIXA", "erro_modelo": erro, "sugestao_id": sugestao_id,
-                    "caso_id": caso_id, "request_id": request_id,
-                    # Sem o modelo a regra continua valendo: o que retém ou dá inapto aparece como exigência.
-                    "acao_obrigatoria": _acao_para_saida(acao_obrigatoria_local(info["particularidades"]))
-                    if info else None, **_info_para_saida(info)}
+                    "caso_id": caso_id, "request_id": request_id, "acao_obrigatoria": acao,
+                    "regras_disparadas": disparadas, "especialidades_sugeridas": _especialidades_sugeridas({}, partes),
+                    "regras_manuais_do_caso": _regras_manuais_do_caso((info or {}).get("regras_manuais"), features),
+                    **_info_para_saida(info)}
     if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
         try:
             guardada.gravar_calculo(entrada, sugestao_id, linha.get("ficha_fonte"))
         except Exception as exc:  # noqa: BLE001 — não guardar só faz a próxima abertura recalcular
             logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
-    return _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info)
+    return _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
+                               features)
 
 
 def _particularidades(features: dict, markdown: str, regras: Optional["_part.Regras"]) -> Optional[dict]:
@@ -544,8 +558,8 @@ def _info_para_saida(info: Optional[dict]) -> dict:
 
 def _saida_com_resposta(resp: dict, exames_ausentes: list[str], base: dict, guardada_em: Any,
                         sugestao_id: Optional[int], ficha_fonte: Optional[str],
-                        info: Optional[dict] = None) -> dict[str, Any]:
-    out = _conduta_da_resposta(resp, exames_ausentes, base, info)
+                        info: Optional[dict] = None, features: Optional[dict] = None) -> dict[str, Any]:
+    out = _conduta_da_resposta(resp, exames_ausentes, base, info, features)
     out["sugestao_guardada_em"] = guardada_em.isoformat() if hasattr(guardada_em, "isoformat") else guardada_em
     out["sugestao_id"] = sugestao_id
     out["ficha_fonte"] = ficha_fonte
@@ -596,16 +610,140 @@ def _acao_para_saida(acao: Optional[dict]) -> Optional[dict]:
 
 
 def _regras_cliente(particularidades: list[dict], situacao: str) -> list[dict]:
-    """As regras da empresa que valeram, no formato RegraCliente da tela do médico."""
-    efeito = "RETIDO" if situacao == "RETIDO" else situacao
+    """As regras da empresa que valeram, no formato RegraCliente da tela do médico. O efeito é o da ação mais forte
+    da própria regra (uma regra que retém mostra "Retido" mesmo com a sugestão do modelo de encaminhar)."""
+    def efeito(acoes: list) -> str:
+        if "inapto" in acoes:
+            return "INAPTO"
+        if "reter_aso" in acoes or situacao == "RETIDO":
+            return "RETIDO"
+        if "encaminhar" in acoes and situacao == "LIBERADO":
+            return "LIBERADO_COM_ENCAMINHAMENTO"
+        return situacao
     return [{"exame_id": p["regra_id"],
              "regra": f"{p['exame']}: {p['motivo']} — {', '.join(_ACOES_TEXTO.get(a, a) for a in p['acoes'])}",
-             "efeito": "LIBERADO_COM_ENCAMINHAMENTO" if "encaminhar" in p["acoes"] and efeito == "LIBERADO" else efeito}
+             "efeito": efeito(p.get("acoes") or [])}
             for p in particularidades if p.get("origem") == "empresa"]
 
 
+def _numero(v: Any) -> Optional[str]:
+    """542.0 → "542"; 1.32 → "1,32". None quando não é número."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    if n != n:  # NaN
+        return None
+    return f"{n:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _prefixo_do_campo(col: str) -> str:
+    """triglic__valor → triglic; ecg_achado_repolarizacao → ecg."""
+    return col.split("__")[0].split("_achado_")[0]
+
+
+def _leitura(prefixo: str, features: dict) -> Optional[dict]:
+    """O que o ProntuAI leu de um exame nas features: valor de laboratório com a referência, ou os achados e a
+    conclusão do laudo. `alterado` segue a leitura do ml-exams (laboratório acima/abaixo; laudo com achado ou
+    conclusão alterada). `aviso` quando o laudo tem achado e conclui "normal": o médico confere o laudo."""
+    valor = _numero(features.get(f"{prefixo}__valor"))
+    status = features.get(f"{prefixo}__status")
+    if valor is not None:
+        rmin, rmax = _numero(features.get(f"{prefixo}__ref_min")), _numero(features.get(f"{prefixo}__ref_max"))
+        ref = f"{rmin}–{rmax}" if rmin and rmax else f"até {rmax}" if rmax else f"a partir de {rmin}" if rmin else ""
+        return {"texto": f"{valor} (referência {ref})" if ref else valor, "alterado": status in ("acima", "abaixo"),
+                "aviso": None}
+    if status in ("acima", "abaixo"):
+        return {"texto": _VALORES[status], "alterado": True, "aviso": None}
+    achados = [k.split("_achado_", 1)[1] for k, v in features.items()
+               if k.startswith(f"{prefixo}_achado_") and v == "sim"]
+    conclusao = features.get(f"{prefixo}__conclusao")
+    if achados:
+        return {"texto": "achado: " + ", ".join(_VALORES.get(a, a.replace("_", " ")) for a in achados),
+                "alterado": True,
+                "aviso": "o laudo conclui normal: conferir o laudo" if conclusao == "normal" else None}
+    if conclusao == "alterado":
+        return {"texto": "conclusão alterada", "alterado": True, "aviso": None}
+    return None
+
+
+def _leitura_dos_campos(campos: list, features: Optional[dict]) -> Optional[dict]:
+    """Junta a leitura de cada exame dos campos da regra (uma regra de ECG lê também o teste ergométrico)."""
+    if not features:
+        return None
+    leituras = [l for l in (_leitura(p, features) for p in dict.fromkeys(map(_prefixo_do_campo, campos or []))) if l]
+    if not leituras:
+        return None
+    return {"texto": "; ".join(l["texto"] for l in leituras), "alterado": any(l["alterado"] for l in leituras),
+            "aviso": "; ".join(l["aviso"] for l in leituras if l["aviso"]) or None}
+
+
+def _regras_disparadas(particularidades: list[dict], features: Optional[dict]) -> list[dict]:
+    """As regras automáticas que dispararam, com o exame, o que foi lido nele e o que a regra pede, para o médico."""
+    saida = []
+    for p in particularidades:
+        lido = _leitura_dos_campos(p.get("campos") or [], features)
+        saida.append({"regra_id": p.get("regra_id"), "origem": p.get("origem"), "exame": p.get("exame") or "",
+                      "motivo": p.get("motivo") or "", "lido": lido["texto"] if lido else None,
+                      "aviso": lido["aviso"] if lido else None, "acoes": list(p.get("acoes") or []),
+                      "especialidades": list(p.get("especialidades") or [])})
+    return saida
+
+
+def _regras_manuais_do_caso(regras_manuais: Optional[list], features: Optional[dict]) -> list[dict]:
+    """As regras manuais da empresa agrupadas por exame, com o que foi lido nele. `avaliavel` false: a regra não tem
+    campos mapeados (só aparece para consulta). Exame mapeado, feito e normal não aparece: a regra não se aplica."""
+    grupos: dict[tuple, dict] = {}
+    for rm in regras_manuais or []:
+        campos = rm.get("campos") or []
+        if campos:
+            lido = _leitura_dos_campos(campos, features)
+            if not lido or not lido["alterado"]:
+                continue
+        else:
+            lido = None
+        chave = (rm.get("exame") or "", bool(campos))
+        g = grupos.setdefault(chave, {"exame": chave[0], "avaliavel": chave[1], "lido": lido["texto"] if lido else None,
+                                      "aviso": lido["aviso"] if lido else None, "regras": []})
+        if rm.get("texto") and rm["texto"] not in g["regras"]:
+            g["regras"].append(rm["texto"])
+    return sorted(grupos.values(), key=lambda g: not g["avaliavel"])
+
+
+def _especialidades_sugeridas(r: dict, particularidades: list[dict]) -> list[dict]:
+    """Para onde encaminhar: as da regra primeiro, depois as do modelo. Do ml-exams v6 quando vierem
+    (`especialidades_sugeridas`); senão das particularidades que encaminham e das especialidades do modelo."""
+    itens: dict[str, dict] = {}
+    if isinstance(r.get("especialidades_sugeridas"), list):
+        for e in r["especialidades_sugeridas"]:
+            if isinstance(e, dict) and e.get("especialidade"):
+                origem = list(e.get("origem") or [])
+                itens[e["especialidade"]] = {"pela_regra": any(o != "modelo" for o in origem),
+                                             "prob_modelo": e.get("prob_modelo")}
+    else:
+        for p in particularidades:
+            if "encaminhar" in (p.get("acoes") or []):
+                for e in p.get("especialidades") or []:
+                    itens[e] = {"pela_regra": True, "prob_modelo": None}
+        for e, prob in (r.get("especialidades") or {}).items():
+            itens.setdefault(e, {"pela_regra": False, "prob_modelo": None})["prob_modelo"] = prob
+    ordem = sorted(itens.items(), key=lambda kv: (not kv[1]["pela_regra"], -(kv[1]["prob_modelo"] or 0)))
+    return [{"especialidade": k, "nome": _ESPECIALIDADES.get(k, k.replace("_", " ")), **v} for k, v in ordem]
+
+
+def _motivo_nomeado(disparadas: list[dict], origem: list[str]) -> Optional[str]:
+    """O motivo da exigência com o exame e o valor lido de cada regra ("TRIGLICERÍDEOS: 542 (referência até 150) —
+    regra: ..."), no lugar do motivo solto da regra, que sozinho não diz de qual exame é."""
+    partes = []
+    for d in disparadas:
+        if d["regra_id"] in origem:
+            partes.append(f"{d['exame']}: {d['lido']} — regra: {d['motivo']}" if d["lido"]
+                          else f"{d['exame']}: {d['motivo']}")
+    return "; ".join(partes) or None
+
+
 def _conduta_da_resposta(resp: dict, exames_ausentes: list[str], base: dict,
-                         info: Optional[dict] = None) -> dict[str, Any]:
+                         info: Optional[dict] = None, features: Optional[dict] = None) -> dict[str, Any]:
     """Resposta do POST /prever → objeto Conduta da API. Roda a cada abertura: exame ausente pode mudar na Checagem."""
     r = resp["resultados"][0]
     p = float(r["prob_encaminhamento"])
@@ -637,14 +775,36 @@ def _conduta_da_resposta(resp: dict, exames_ausentes: list[str], base: dict,
            "motivos": r.get("motivos") or {}, "features_ausentes": r.get("features_ausentes"),
            "alertas_modelo": alertas_modelo, "acao_obrigatoria": _acao_para_saida(acao),
            "decisao_origem": decisao_origem, **_info_para_saida(info)}
+    # O que as regras pedem, legível para o médico em qualquer zona: cada regra com o exame e o valor lido, para onde
+    # encaminhar, o que comunicar à empresa e as regras manuais do exame alterado (contrato v6).
+    out["regras_disparadas"] = _regras_disparadas(partes, features)
+    out["especialidades_sugeridas"] = _especialidades_sugeridas(r, partes)
+    out["regras_manuais_do_caso"] = _regras_manuais_do_caso((info or {}).get("regras_manuais"), features)
+    if out["acao_obrigatoria"]:
+        nomeado = _motivo_nomeado(out["regras_disparadas"], out["acao_obrigatoria"]["origem"])
+        if nomeado:
+            out["acao_obrigatoria"]["motivo"] = nomeado
     # Salto de features_ausentes = quebra de paridade entre o ProntuAI e o treino (contrato do ml-exams).
     if (r.get("features_ausentes") or 0) > ML_MAX_FEATURES_AUSENTES:
         logger.warning(f"[CONDUTA] {r['features_ausentes']} features ausentes no modelo {resp.get('versao_modelo')}")
-    if zona == "revisao":
+    # A Sugestão do ProntuAI é o que o sistema decide (decisão de 09/12, como no artifact das regras por empresa):
+    # regra que exige (reter o ASO, inapto) → a sugestão é a exigência, com o encaminhamento da regra e do modelo;
+    # revisão por regra com o modelo encaminhando → liberado com encaminhamento. Liberar do modelo numa revisão não
+    # vira sugestão: a revisão existe para não liberar.
+    exigida = (out["acao_obrigatoria"] or {}).get("situacao_aso")
+    zona_sugerida = zona
+    if zona == "revisao" and not exigida:
         # Revisão por regra (protocolo ou empresa) e não por incerteza do modelo: a tela diz "fora do protocolo".
         por_regra = (zona_modelo != "revisao" and partes) or out["acao_obrigatoria"]
-        return {**out, "motivo_sem_sugestao": "FORA_DO_PROTOCOLO" if por_regra else "CONFIANCA_BAIXA"}
-    situacao = "LIBERADO_COM_ENCAMINHAMENTO" if zona == "encaminhar" else "LIBERADO"
+        if zona_modelo != "encaminhar":
+            return {**out, "motivo_sem_sugestao": "FORA_DO_PROTOCOLO" if por_regra else "CONFIANCA_BAIXA"}
+        zona_sugerida = zona_modelo
+    if exigida:
+        situacao = exigida
+    else:
+        situacao = "LIBERADO_COM_ENCAMINHAMENTO" if zona_sugerida == "encaminhar" else "LIBERADO"
+    da_regra = [e for p_ in partes if "encaminhar" in p_["acoes"] for e in p_.get("especialidades") or []]
+    encaminha = zona_sugerida == "encaminhar" or zona_modelo == "encaminhar" or bool(da_regra)
     alertas = [f"{e} previsto e não encontrado no documento" for e in exames_ausentes]
     alertas += [f"{p_['exame']}: comunicar a empresa ({p_['motivo']})" for p_ in partes if "comunicado" in p_["acoes"]]
     # Exame previsto ausente nunca libera.
@@ -660,16 +820,19 @@ def _conduta_da_resposta(resp: dict, exames_ausentes: list[str], base: dict,
     if confianca is None:
         confianca = p if p >= 0.5 else 1 - p
     especialidades = dict(out["especialidades"])
-    if situacao == "LIBERADO_COM_ENCAMINHAMENTO":
+    if situacao == "LIBERADO_COM_ENCAMINHAMENTO" or exigida:
         # Especialidade de regra entra primeiro (contrato v2, especialidades_sugeridas), mesmo sem o modelo indicar.
-        da_regra = [e for p_ in partes if "encaminhar" in p_["acoes"] for e in p_.get("especialidades") or []]
         especialidades = {**{e: 1.0 for e in da_regra}, **{k: v for k, v in especialidades.items() if k not in da_regra}}
+        if exigida and zona_modelo != "encaminhar":
+            # O modelo não encaminha: só as especialidades da regra.
+            especialidades = {e: 1.0 for e in da_regra}
     out["conduta_sugerida"] = {
         "situacao_aso": situacao,
         "confianca": round(float(confianca), 3),
         "fatores": achados,
         "contexto": contexto,
-        "explicacao": _explicacao(situacao, especialidades, exames_ausentes, r.get("motivos_por_especialidade")),
+        "explicacao": _explicacao(situacao, especialidades, exames_ausentes, r.get("motivos_por_especialidade"),
+                                  encaminha if exigida else None),
         "alertas": alertas,
         "regras_cliente": _regras_cliente(partes, situacao),
     }

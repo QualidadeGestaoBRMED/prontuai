@@ -2712,8 +2712,9 @@ class PostgresUserDatabase:
             if not par:
                 return None
             calculo, m = par
+            # features: o valor lido de cada exame que a regra cita, para a tela do médico (sem nome nem CPF).
             return {"id": m.id, "resposta": m.resposta, "criado_em": m.criado_em, "ficha_fonte": calculo.ficha_fonte,
-                    **_particularidades_da_linha(m)}
+                    "features": m.features, **_particularidades_da_linha(m)}
         finally:
             session.close()
 

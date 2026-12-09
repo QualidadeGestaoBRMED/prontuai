@@ -399,7 +399,9 @@ def test_empresa_que_retem_vira_acao_obrigatoria(enviados):
     caso = enviados[0]["casos"][0]
     assert caso["fonte_regras"] == "empresa"
     assert [p["regra_id"] for p in caso["particularidades"]] == ["empresa.modec.7"]
-    assert r["zona"] == "revisao" and r["motivo_sem_sugestao"] == "FORA_DO_PROTOCOLO"
+    # A zona fica em revisão, mas a Sugestão do ProntuAI é a exigência (decisão de 09/12).
+    assert r["zona"] == "revisao" and r["motivo_sem_sugestao"] is None
+    assert r["conduta_sugerida"]["situacao_aso"] == "RETIDO"
     assert r["acao_obrigatoria"]["acao"] == "reter_aso" and r["acao_obrigatoria"]["situacao_aso"] == "RETIDO"
     assert r["acao_obrigatoria"]["origem"] == ["empresa.modec.7"]
     assert r["decisao_origem"] == ["empresa.modec.7"]
@@ -534,3 +536,123 @@ def test_requisicao_guardada_sem_regras_e_sem_chamada():
                                              "casos": [{"caso_id": None, "features": {"pa_sistolica": 120}}]}
     assert cs.requisicao_guardada(None) is None
     assert cs.requisicao_guardada({"features": None}) is None
+
+
+# O que a tela do médico mostra das regras (pedido do ml-exams em 09/12): exame e valor de cada regra, para onde
+# encaminhar, o que comunicar e a regra manual do exame alterado. Recorte de um caso da Modec na staging.
+FEATURES_MODEC = {"creatinina__valor": 1.32, "creatinina__ref_min": 0.84, "creatinina__ref_max": 1.25,
+                  "creatinina__status": "acima", "triglic__valor": 542.0, "triglic__ref_max": 150.0,
+                  "triglic__ref_min": None, "triglic__status": "acima", "ecg__conclusao": "normal",
+                  "ecg__achados": "repolarizacao", "ecg_achado_repolarizacao": "sim", "ecg_achado_sobrecarga": "nao",
+                  "rx_coluna__conclusao": "alterado", "rx_coluna_achado_osteofitos": "sim",
+                  "audiometria__conclusao": "normal"}
+PARTES_MODEC = [
+    {"origem": "empresa", "regra_id": "empresa.modec.63", "exame": "CREATININA", "campos": ["creatinina__status"],
+     "motivo": "Acima do valor de referência", "acoes": ["reter_aso", "encaminhar", "comunicado"],
+     "especialidades": ["nefrologia"]},
+    {"origem": "empresa", "regra_id": "empresa.modec.123", "exame": "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA",
+     "campos": ["ecg_achado_repolarizacao"], "motivo": "Alteração inespecífica da repolarização ventricular",
+     "acoes": ["reter_aso", "encaminhar", "comunicado"], "especialidades": ["cardiologia"]},
+    {"origem": "empresa", "regra_id": "empresa.modec.157", "exame": "TRIGLICERÍDEOS", "campos": ["triglic__valor"],
+     "motivo": "Acima do valor de referência (ACIMA DE 350 mg/dL)",
+     "acoes": ["reter_aso", "encaminhar", "comunicado"], "especialidades": ["endocrinologia"]},
+]
+MANUAIS_MODEC = [
+    {"regra_id": "empresa.modec.93", "exame": "RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL",
+     "campos": ["rx_coluna__conclusao", "rx_coluna_achado_osteofitos"], "acoes": ["reter_aso"],
+     "texto": "Artrose de coluna lombar"},
+    {"regra_id": "empresa.modec.99", "exame": "RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL",
+     "campos": ["rx_coluna__conclusao", "rx_coluna_achado_osteofitos"], "acoes": ["reter_aso"],
+     "texto": "Retrolistese"},
+    {"regra_id": "empresa.modec.20", "exame": "AUDIOMETRIA", "campos": ["audiometria__conclusao"],
+     "acoes": ["avaliar_individualmente"], "texto": "PAIR"},
+    {"regra_id": "empresa.modec.5", "exame": "HBSAG", "campos": [], "acoes": ["comunicado"], "texto": "Reagente"},
+]
+RESPOSTA_MODEC_V6 = {
+    **RESPOSTA, "particularidades_versao": "v",
+    "resultados": [{**RESPOSTA["resultados"][0], "zona": "revisao", "zona_modelo": "encaminhar",
+                    "acao_obrigatoria": {"acao": "reter_aso", "origem": [p["regra_id"] for p in PARTES_MODEC],
+                                         "motivo": "Acima do valor de referência; Alteração inespecífica da "
+                                                   "repolarização ventricular; Acima do valor de referência"},
+                    "decisao_origem": [p["regra_id"] for p in PARTES_MODEC],
+                    "especialidades": {"endocrinologia": 0.616, "clinica_medica": 0.53},
+                    "especialidades_sugeridas": [
+                        {"especialidade": "nefrologia", "origem": ["empresa.modec.63"], "prob_modelo": 0.079},
+                        {"especialidade": "clinica_medica", "origem": ["modelo"], "prob_modelo": 0.53},
+                        {"especialidade": "endocrinologia", "origem": ["empresa.modec.157", "modelo"],
+                         "prob_modelo": 0.616}]}]}
+
+
+def _saida_modec():
+    info = {"particularidades": PARTES_MODEC, "regras_manuais": MANUAIS_MODEC, "particularidades_versao": "v"}
+    return cs._conduta_da_resposta(RESPOSTA_MODEC_V6, [], {}, info, FEATURES_MODEC)
+
+
+def test_motivo_da_exigencia_diz_o_exame_e_o_valor_de_cada_regra():
+    """Sem o exame, "Acima do valor de referência" ficava solto no começo (era a creatinina)."""
+    motivo = _saida_modec()["acao_obrigatoria"]["motivo"]
+    assert motivo.startswith("CREATININA: 1,32 (referência 0,84–1,25) — regra: Acima do valor de referência")
+    assert "TRIGLICERÍDEOS: 542 (referência até 150) — regra: Acima do valor de referência (ACIMA DE 350" in motivo
+
+
+def test_regra_de_laudo_com_achado_e_conclusao_normal_pede_conferir():
+    ecg = _saida_modec()["regras_disparadas"][1]
+    assert ecg["lido"] == "achado: alteração da repolarização"
+    assert ecg["aviso"] == "o laudo conclui normal: conferir o laudo"
+
+
+def test_especialidades_da_regra_antes_das_do_modelo():
+    esp = _saida_modec()["especialidades_sugeridas"]
+    assert [(e["especialidade"], e["pela_regra"]) for e in esp] == [
+        ("endocrinologia", True), ("nefrologia", True), ("clinica_medica", False)]
+    assert esp[2]["nome"] == "clínica médica"
+
+
+def test_regra_manual_so_do_exame_alterado_e_as_sem_campos_a_parte():
+    grupos = _saida_modec()["regras_manuais_do_caso"]
+    assert grupos[0] == {"exame": "RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL", "avaliavel": True,
+                         "lido": "achado: osteófitos", "aviso": None,
+                         "regras": ["Artrose de coluna lombar", "Retrolistese"]}
+    # Audiometria normal: a regra manual não se aplica e não aparece.
+    assert [g["exame"] for g in grupos] == ["RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL", "HBSAG"]
+    assert grupos[1]["avaliavel"] is False
+
+
+def test_resposta_guardada_sem_features_nao_quebra():
+    info = {"particularidades": PARTES_MODEC, "regras_manuais": MANUAIS_MODEC, "particularidades_versao": "v"}
+    out = cs._conduta_da_resposta(RESPOSTA_MODEC_V6, [], {}, info, None)
+    assert out["regras_disparadas"][0]["lido"] is None
+    assert out["acao_obrigatoria"]["motivo"].startswith("CREATININA: Acima do valor de referência")
+    assert [g["exame"] for g in out["regras_manuais_do_caso"]] == ["HBSAG"]
+
+
+def test_exigencia_vira_a_sugestao_com_encaminhamento_e_o_modelo():
+    """Decisão de 09/12, como no artifact das regras por empresa: a regra da Modec retém, então a Sugestão do
+    ProntuAI é reter o ASO ("de acordo com a sugestão" quando o médico retém), com o encaminhamento da regra e do
+    modelo e o que pesou no modelo."""
+    out = _saida_modec()
+    sug = out["conduta_sugerida"]
+    assert out["zona"] == "revisao" and out.get("motivo_sem_sugestao") is None
+    assert sug["situacao_aso"] == out["acao_obrigatoria"]["situacao_aso"] == "RETIDO"
+    assert sug["explicacao"].startswith("Encaminhar para ")
+    assert "nefrologia" in sug["explicacao"] and "clínica médica" in sug["explicacao"]
+    assert {r["efeito"] for r in sug["regras_cliente"]} == {"RETIDO"}
+
+
+def test_revisao_por_regra_sem_exigencia_com_modelo_que_encaminha_sugere_encaminhar():
+    partes = [{**PARTES_MODEC[1], "acoes": ["avaliar_individualmente"], "especialidades": []}]
+    res = {k: v for k, v in RESPOSTA_MODEC_V6["resultados"][0].items() if k != "acao_obrigatoria"}
+    resp = {**RESPOSTA_MODEC_V6, "resultados": [res]}
+    info = {"particularidades": partes, "regras_manuais": [], "particularidades_versao": "v"}
+    out = cs._conduta_da_resposta(resp, [], {"conduta_sugerida": None}, info, FEATURES_MODEC)
+    assert out["acao_obrigatoria"] is None
+    assert out["conduta_sugerida"]["situacao_aso"] == "LIBERADO_COM_ENCAMINHAMENTO"
+
+
+def test_revisao_sem_exigencia_com_modelo_que_libera_continua_sem_sugestao():
+    partes = [{**PARTES_MODEC[1], "acoes": ["avaliar_individualmente"], "especialidades": []}]
+    res = {k: v for k, v in RESPOSTA_MODEC_V6["resultados"][0].items() if k != "acao_obrigatoria"}
+    resp = {**RESPOSTA_MODEC_V6, "resultados": [{**res, "zona_modelo": "liberar"}]}
+    info = {"particularidades": partes, "regras_manuais": [], "particularidades_versao": "v"}
+    out = cs._conduta_da_resposta(resp, [], {"conduta_sugerida": None}, info, FEATURES_MODEC)
+    assert out["conduta_sugerida"] is None and out["motivo_sem_sugestao"] == "FORA_DO_PROTOCOLO"
