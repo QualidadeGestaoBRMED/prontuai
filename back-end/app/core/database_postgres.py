@@ -105,6 +105,12 @@ def _particularidades_da_linha(m) -> dict:
             "regras_manuais": m.regras_manuais}
 
 
+# Chamada ao ml-exams com resposta: um objeto JSON. Linhas gravadas antes de 09/12/2026 guardam a falha como o `null`
+# do JSON (não o NULL do banco), que o IS NOT NULL sozinho deixava passar.
+_COM_RESPOSTA = and_(CondutaSugestaoModel.resposta.isnot(None),
+                     func.jsonb_typeof(CondutaSugestaoModel.resposta) == "object")
+
+
 class PostgresUserDatabase:
     """Implementação do banco de dados de usuários baseado em PostgreSQL."""
 
@@ -2624,7 +2630,7 @@ class PostgresUserDatabase:
                 session.query(CondutaSugestaoModel)
                 .filter(CondutaSugestaoModel.document_id == document_id,
                         CondutaSugestaoModel.features_hash == features_hash,
-                        CondutaSugestaoModel.resposta.isnot(None))
+                        _COM_RESPOSTA)
                 .order_by(CondutaSugestaoModel.criado_em.desc())
                 .first()
             )
@@ -2706,7 +2712,7 @@ class PostgresUserDatabase:
                 .join(CondutaSugestaoModel, CondutaSugestaoModel.id == CondutaCalculoModel.sugestao_id)
                 .filter(CondutaCalculoModel.document_id == document_id,
                         CondutaCalculoModel.entrada_hash == entrada_hash,
-                        CondutaSugestaoModel.resposta.isnot(None))
+                        _COM_RESPOSTA)
                 .first()
             )
             if not par:
@@ -2726,7 +2732,7 @@ class PostgresUserDatabase:
             if sugestao_id is not None:
                 q = q.filter(CondutaSugestaoModel.id == sugestao_id)
             else:
-                q = q.filter(CondutaSugestaoModel.resposta.isnot(None))
+                q = q.filter(_COM_RESPOSTA)
             m = q.order_by(CondutaSugestaoModel.criado_em.desc()).first()
             if not m:
                 return None

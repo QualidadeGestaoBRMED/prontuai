@@ -656,3 +656,40 @@ def test_revisao_sem_exigencia_com_modelo_que_libera_continua_sem_sugestao():
     info = {"particularidades": partes, "regras_manuais": [], "particularidades_versao": "v"}
     out = cs._conduta_da_resposta(resp, [], {"conduta_sugerida": None}, info, FEATURES_MODEC)
     assert out["conduta_sugerida"] is None and out["motivo_sem_sugestao"] == "FORA_DO_PROTOCOLO"
+
+
+class MemoriaComFalhaGuardada(Memoria):
+    """Como o banco antes de 09/12/2026: a falha gravada como `null` do JSON passava pelo filtro "tem resposta", e o
+    cálculo da entrada ficava ligado a ela."""
+
+    def ler(self, features_hash):
+        linhas = [l for l in self.linhas if l["features_hash"] == features_hash]
+        return linhas[-1] if linhas else None
+
+
+def test_falha_guardada_como_resposta_nao_trava_o_documento(monkeypatch, chamadas):
+    memoria = MemoriaComFalhaGuardada()
+    monkeypatch.setattr(cs, "_saude", lambda: "sem resposta")
+    ok = cs._chamar_modelo
+
+    def demorou(casos, request_id=None, particularidades_versao=None):
+        raise httpx.ReadTimeout("20 s")
+
+    monkeypatch.setattr(cs, "_chamar_modelo", demorou)
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    # A segunda abertura acha a falha como "anterior" e, antes da correção, ligava o cálculo a ela: a terceira
+    # quebrava em resp["resultados"] (TypeError) e o documento nunca mais chamava o modelo.
+    monkeypatch.setattr(cs, "_chamar_modelo", ok)
+    r2 = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    r3 = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert r2["conduta_sugerida"]["situacao_aso"] == r3["conduta_sugerida"]["situacao_aso"] == "LIBERADO"
+    assert len(chamadas) == 1
+
+
+def test_banco_so_reaproveita_resposta_que_e_objeto():
+    from sqlalchemy.dialects import postgresql
+    from app.core import database_postgres as dbp
+    from app.core.db.models import CondutaSugestaoModel
+    sql = str(dbp._COM_RESPOSTA.compile(dialect=postgresql.dialect()))
+    assert "jsonb_typeof" in sql and "IS NOT NULL" in sql
+    assert CondutaSugestaoModel.__table__.c.resposta.type.none_as_null

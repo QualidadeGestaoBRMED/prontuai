@@ -465,7 +465,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         except Exception as exc:  # noqa: BLE001 — sem a tabela, calcula como antes
             logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
             calculo = None
-        if calculo:
+        if calculo and isinstance(calculo.get("resposta"), dict):
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(
                     (e.nome for e in regras.empresas if e.id == calculo["empresa_id"]), None)}
@@ -487,7 +487,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             anterior = guardada.ler(chave)
         except Exception as exc:  # noqa: BLE001 — sem a tabela, segue chamando o modelo
             logger.warning(f"[CONDUTA] Falha ao ler a resposta guardada: {type(exc).__name__}")
-    if anterior:
+    if anterior and isinstance(anterior.get("resposta"), dict):
+        # Resposta vazia guardada (falha) não vale: chama o modelo de novo.
         resp, guardada_em, sugestao_id = anterior["resposta"], anterior.get("criado_em"), anterior.get("id")
         info = info or (anterior if anterior.get("particularidades_versao") else None)
     else:
