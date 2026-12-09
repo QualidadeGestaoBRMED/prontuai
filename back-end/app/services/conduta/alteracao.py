@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 # Muda quando a regra muda; o leitor da conduta entra junto. Linha guardada com outra versão é recalculada pelo
 # scripts/calcular_alteracoes_medico.py.
-VERSAO = f"2026-12-09.4|{_mf.VERSAO}"
+VERSAO = f"2026-12-09.5|{_mf.VERSAO}"
 
 LAB_ALTERADO = {ne.ACIMA: "acima da faixa", ne.ABAIXO: "abaixo da faixa", ne.ALTERADO: "alterado"}
 

@@ -1,0 +1,94 @@
+"""
+Erros achados na conferência manual dos 21 documentos do teste da conduta por empresa (staging, 09/12/2026), cada um
+conferido no PDF. Os textos são os do laudo, sem nome nem CPF.
+"""
+from app.services.conduta import conduta_sugerida as cs
+from app.services.conduta import restricao_examinador
+
+import qual_audiometria  # noqa: E402 — leitores/ entra no sys.path pelo import de conduta_sugerida
+import qual_ecg  # noqa: E402
+import qual_espirometria  # noqa: E402
+import qual_rx  # noqa: E402
+
+RESPOSTA = {"versao_modelo": "teste-v1", "versao_features": cs.VERSAO_FEATURES,
+            "resultados": [{"caso_id": "x", "prob_encaminhamento": 0.19, "zona": "liberar", "zona_modelo": "liberar",
+                            "fatores": [], "especialidades": {}, "features_ausentes": 0}]}
+BASE = {"conduta_sugerida": None, "motivo_sem_sugestao": None}  # o mesmo início de cs.sugerir
+
+
+# --- 1. "Apto com restrições" do examinador nunca vira liberação -------------------------------------------------------
+
+def test_restricao_escrita_pelo_examinador():
+    md = ("Conduta\nConsiderando o histórico cirúrgico recente, a persistência de lombalgia aos\n"
+          "movimentos e o relatório médico assistencial apresentado, paciente considerado\n"
+          "APTO COM RESTRIÇÕES para retorno às atividades laborais.")
+    assert restricao_examinador.trecho(md).startswith("APTO COM RESTRIÇÕES para retorno")
+
+
+def test_opcao_desmarcada_do_aso_nao_e_restricao():
+    for md in ("( ) APTO COM RESTRIÇÕES", "(X) APTO ( ) APTO COM RESTRIÇÕES ( ) INAPTO", "() APTO C/ RESTRIÇÃO",
+               "(\n) APTO COM RESTRIÇÕES\nOBS:", "## INAPTO\nAPTO COM RESTRIÇÃO (DEFINA A RESTRIÇÃO):\n## 08. OBSERVAÇÕES"):
+        assert restricao_examinador.trecho(md) is None, md
+
+
+def test_opcao_marcada_e_observacao_solta_sao_restricao():
+    assert restricao_examinador.trecho("(X) APTO C/ RESTRIÇÃO PARA ATIVIDADES QUE EXIJAM VISÃO BINOCULAR")
+    assert restricao_examinador.trecho("6. OBSERVAÇÕES / OBSERVATIONS\nAPTO COM RESTRIÇÕES\nDRA. FULANA")
+
+
+def test_restricao_tira_a_liberacao_da_sugestao():
+    base = {**BASE, "restricao_examinador": "APTO COM RESTRIÇÕES para retorno às atividades laborais."}
+    out = cs._conduta_da_resposta(RESPOSTA, [], base)
+    assert out["conduta_sugerida"] is None
+    assert out["motivo_sem_sugestao"] == "APTO_COM_RESTRICAO"
+    assert out["zona"] == "revisao" and "restricao_examinador" in out["decisao_origem"]
+    assert out["restricao_examinador"].startswith("APTO COM RESTRIÇÕES")
+
+
+def test_restricao_tambem_tira_o_liberado_com_encaminhamento():
+    resp = {**RESPOSTA, "resultados": [{**RESPOSTA["resultados"][0], "zona": "encaminhar", "zona_modelo": "encaminhar",
+                                        "prob_encaminhamento": 0.9}]}
+    out = cs._conduta_da_resposta(resp, [], {**BASE, "restricao_examinador": "APTO COM RESTRIÇÕES"})
+    assert out["conduta_sugerida"] is None and out["motivo_sem_sugestao"] == "APTO_COM_RESTRICAO"
+
+
+def test_sem_restricao_a_sugestao_e_a_de_sempre():
+    assert cs._conduta_da_resposta(RESPOSTA, [], dict(BASE))["conduta_sugerida"]["situacao_aso"] == "LIBERADO"
+
+
+# --- 2. RX: negação no rótulo da linha anterior ----------------------------------------------------------------------
+
+def test_ausencia_no_rotulo_nega_a_listese():
+    texto = ("ALINHAMENTO OSSEO: EM CONDICOES ADEQUADAS. OSTEOFITOSE MARGINAL ANTERIOR E LATERAL. "
+             "AUSENCIA: DE IMAGENS SUGESTIVAS DE LISTESE OU ESPONDILOLISE. CONCLUSAO : ESPONDILOARTROSE LOMBAR.")
+    achados = qual_rx._achados_afirmados(texto, "rx_coluna")
+    assert "espondilolistese" not in achados and "osteofitos" in achados
+
+
+def test_listese_afirmada_continua_lida():
+    assert "espondilolistese" in qual_rx._achados_afirmados("ALINHAMENTO: ANTEROLISTESE GRAU I DE L5 SOBRE S1.",
+                                                             "rx_coluna")
+
+
+# --- 3. Audiometria e espirometria: a conclusão escrita vence a caixa sem marca -------------------------------------
+
+def test_exame_de_equilibrio_depois_do_campo_audiometria_nao_decide():
+    md = ("AUDIOMETRIA TONAL / OCUPACIONAL\nPARECER AUDIOLOGICO\nAMBOS OS OUVIDOS LIMIARES AUDITIVOS NORMAIS\n"
+          "ALTERADO:\nFONOAUDIOLOGA\n\nANAMNESE:\nTONTURAS:\nZUMBIDOS:\nAUDIOMETRIA:\nCONFORME LAUDO\n"
+          "## EQUILIBRIO ESTATICO\nPROVA DE ROMBERG SIMPLES:\nNEGATIVO\nRESULTADO:\n(0)\nDENTRO DA NORMALIDADE\n"
+          "ALTERAÇÕES: ( LEVE ( ) MODERADO ( ) SEVERO\n")
+    assert qual_audiometria.ler(md)["audiometria"] == "normal"
+
+
+def test_espirometria_normal_com_legenda_de_disturbio():
+    md = ("ESPIROMETRIA\nCVF 4,10 VEF1 3,40\nGRADAÇÃO : DISTÚRBIO VENTILATÓRIO PELO VEF1 (G1-G4)\n"
+          "BRONCODILATADOR: BD COM 400 MCG DE SALBUTAMOL\n## CONCLUSÕES:\n## TESTE ESPIROMETRICO NORMAL\n")
+    assert qual_espirometria.ler(md)["espirometria"] == "normal"
+
+
+# --- 4. ECG: "limite" no singular --------------------------------------------------------------------------------------
+
+def test_ecg_dentro_do_limite_da_normalidade():
+    md = ("LAUDO DE ECG (ELETROCARDIOGRAMA)\nFINALIDADE DO EXAME: ADMISSIONAL\nDENTRO DO LIMITE DA NORMALIDADE.\n"
+          "FC: 54 BPM\nDR. FULANO\nCRM 000000\n")
+    assert qual_ecg.ler(md)["ecg"] == "normal"

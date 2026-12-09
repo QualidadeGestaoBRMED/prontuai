@@ -62,6 +62,7 @@ const SEM_SUGESTAO: Record<MotivoSemSugestao, string> = {
   FORA_DO_PROTOCOLO: "Caso fora do protocolo. Decida a partir dos dados.",
   FALHA_NA_LEITURA: "Não foi possível ler a ficha médica ou buscar os dados do pedido.",
   PEDIDO_DIVERGENTE: "O pedido informado não bate com o documento. Confira a identificação antes de decidir.",
+  APTO_COM_RESTRICAO: "O médico examinador registrou apto com restrições. Confira o documento antes de decidir.",
 }
 // A exigência como ação ("Reter o ASO"), não como situação: é o que o médico precisa fazer.
 const ACAO_EXIGIDA: Record<string, string> = { reter_aso: "Reter o ASO", inapto: "Inapto" }
@@ -847,6 +848,9 @@ export function TelaMedico({
                         {(analise.motivo_sem_sugestao && SEM_SUGESTAO[analise.motivo_sem_sugestao]) ||
                           SUGESTAO_INDISPONIVEL}
                       </p>
+                      {analise.restricao_examinador && (
+                        <p className="sugg-expl junto">No documento: “{analise.restricao_examinador}”</p>
+                      )}
                     </>
                   )}
                 </div>

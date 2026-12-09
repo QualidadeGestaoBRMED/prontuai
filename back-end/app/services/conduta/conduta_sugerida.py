@@ -41,6 +41,7 @@ import paciente as _paciente  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.services import ficha_clinica as _fc  # noqa: E402
+from app.services.conduta import restricao_examinador as _restricao  # noqa: E402
 from app.services.conduta import particularidades as _part  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -455,6 +456,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             "versao_features": VERSAO_FEATURES}
     if not (markdown or "").strip():
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
+    # "Apto com restrições" escrito pelo examinador: lido do documento a cada abertura, nunca vai ao ml-exams.
+    base["restricao_examinador"] = _restricao.trecho(markdown)
     entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet, regras.versao if regras else None)
     if guardada is not None:
         try:
@@ -792,6 +795,12 @@ def _conduta_da_resposta(resp: dict, exames_ausentes: list[str], base: dict,
     # revisão por regra com o modelo encaminhando → liberado com encaminhamento. Liberar do modelo numa revisão não
     # vira sugestão: a revisão existe para não liberar.
     exigida = (out["acao_obrigatoria"] or {}).get("situacao_aso")
+    if base.get("restricao_examinador") and not exigida:
+        # O examinador registrou "apto com restrições": o ProntuAI não libera nem libera com encaminhamento sozinho
+        # (restricao_examinador.py). A exigência de regra (reter o ASO, inapto) continua valendo como sugestão.
+        out["zona"] = "revisao"
+        out["decisao_origem"] = [*out["decisao_origem"], "restricao_examinador"]
+        return {**out, "motivo_sem_sugestao": "APTO_COM_RESTRICAO"}
     zona_sugerida = zona
     if zona == "revisao" and not exigida:
         # Revisão por regra (protocolo ou empresa) e não por incerteza do modelo: a tela diz "fora do protocolo".
