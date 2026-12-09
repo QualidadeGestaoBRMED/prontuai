@@ -131,3 +131,50 @@ def test_glicemia_adulto_e_acima_de_60():
 
 def test_glicemia_idade_em_meses():
     assert _glic("VALORES DE REFERENCIA SUPERIOR A 1 MES 70 A 99 MG/DL RESULTADOS ANTERIORES 93 MG/DL")[:2] == (70.0, 99.0)
+
+
+def test_glicemia_so_adultos_ao_lado_de_criancas():
+    assert _glic("VALORES DE REFERENCIA ADULTOS 74-106 MG/DL CRIANCAS 60-100 MG/DL NEONATOS 1 DIA 40-60 MG/DL")[:2] \
+        == (74.0, 106.0)
+    assert _glic("VALORES DE REFERENCIA CRIANCAS 60 100 MG/DL ADULTOS 74 100 MG/DL >60 ANOS 82 115 MG/DL", 64)[:2] \
+        == (82.0, 115.0)
+
+
+def test_glicemia_faixa_antes_do_valor():
+    lida = leitor.ler_valores("GLICEMIA, DOSAGEM MATERIAL SORO VALORES DE REFERENCIA DE 70,0 A 100,0 MG/DL "
+                              "RESULTADO 85,7 MG/DL NAS 24 HORAS APOS INGESTAO DE ALCOOL", idade_paciente=40)["glicemia"]
+    assert (lida.valor, lida.faixa.minimo, lida.faixa.maximo) == (85.7, 70.0, 100.0)
+
+
+def test_glicemia_125_do_pre_diabetes_nao_e_o_resultado():
+    lida = leitor.ler_valores("VALOR DE REFERENCIA 94 MG/DL GLICEMIA DE JEJUM ENTRE 100 MG/DL E GLICOSE 125 MG/DL "
+                              "CONDICAO ANTERIORMENTE DENOMINADA GLICEMIA DE JEJUM ALTERADA, HOJE PRE-DIABETES.",
+                              idade_paciente=40)["glicemia"]
+    assert (lida.valor, lida.faixa.maximo, lida.faixa.teto_exclusivo) == (94.0, 100.0, True)
+
+
+def test_glicemia_classe_diabetico_nao_e_o_resultado():
+    lida = leitor.ler_valores("GLICOSE VALOR DE REFERENCIA NORMAL 65 A 99 MG/DL PRE-DIABETICO 100 A 125 MG/DL "
+                              "DIABETICO 126 MG/DL O DIAGNOSTICO DE DIABETES MELLITUS DEVE SEMPRE SER CONFIRMADO PELA "
+                              "REPETICAO DO TESTE RESULTADO 138 MG/DL EM OUTRO DIA", idade_paciente=40)["glicemia"]
+    assert (lida.valor, lida.faixa.minimo, lida.faixa.maximo) == (138.0, 65.0, 99.0)
+
+
+def test_glicemia_faixa_seguida_do_historico():
+    assert _glic("70 A 99 MG/DL DATA VALOR 94 97 80 88 92 LAUDO CONFERIDO")[:2] == (70.0, 99.0)
+
+
+def test_glicemia_escala_em_grafico():
+    assert _glic("<50 50 70 70 100 100 126 126 600 >600 GLICEMIA MG/DL HIPOGLICEMIA <50 VALORES DE GLICEMIA ENTRE "
+                 "70 E 100 MG/DL ENCONTRAM-SE DENTRO DOS INTERVALOS CONSIDERADOS NORMAIS") == (70.0, 100.0, True)
+
+
+def test_media_estimada_da_hba1c_nao_e_glicemia():
+    assert "glicemia" not in leitor.ler_valores("HBA1C 5,4 % GLICEMIA ESTIMAD MEDIA 108 MG/DL", idade_paciente=40)
+
+
+def test_linha_de_crianca_nao_atrapalha_tabela_por_sexo():
+    md = ("Sexo: Masculino\nERITROCITOS 5,5 MILHOES/MM3 CRIANCAS 0 A 3 ANOS 3,0 6,0 MILHOES/MM MASCULINO 3 A 120 ANOS "
+          "4,1 A 5,6 MILHOES/MM FEMININO 3 A 120 ANOS 3,6 A 5,3 MILHOES/MM")
+    lida = leitor.ler_valores(md, idade_paciente=40).get("eritrocitos")
+    assert lida and (lida.faixa.minimo, lida.faixa.maximo) == (4.1, 5.6)

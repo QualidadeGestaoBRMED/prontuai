@@ -113,7 +113,7 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("glicemia", "Glicose em jejum", "mg/dL",
               ("GLICEMIA DE JEJUM", "GLICEMIA EM JEJUM", "GLICOSE DE JEJUM", "GLICOSE EM JEJUM", "GLICEMIA", "GLICOSE"),
               (40, 100), (80, 140), unidade_rx=r"MG\s?/\s?D[L1]", plausivel=(20, 1000),
-              exclui=("MEDIA", "ESTIMADA", "POS", "NA URINA", "URINA", "1 HORA", "2 HORAS")),
+              exclui=("MEDIA", "ESTIMADA", "ESTIMAD", "POS", "NA URINA", "URINA", "1 HORA", "2 HORAS")),
     Parametro("hba1c", "Hemoglobina glicada (HbA1c)", "%",
               # "HB SA1C - forma estável" (laboratório do RJ) e "Hb Ale" (A1c lido pelo scanner): 27/11.
               ("HEMOGLOBINA GLICADA", "HBA1C", "HB A1C", "HB ALC", "HBALC", "HB SA1C", "SA1C", "HB ALE", "A1C"),
@@ -304,6 +304,9 @@ _UNIDADE_CONTAGEM = re.compile(r"\s*(?:/?\s?MM\s?3|/\s?MM\b|/\s?UL|/\s?L\b|/\s?C
 _ANTES_REFERENCIA = {
     "A", "ATE", "DE", "QUE", "E", "MAIOR", "MENOR", "IGUAL", "INFERIOR", "SUPERIOR", "ACIMA", "ABAIXO",
     "ENTRE", "<", ">", "<=", ">=", "-",
+    # Nome da classe na tabela de diagnóstico ("DIABETICO 126 MG/DL" com o ">" perdido): a glicemia ia 126 com o laudo
+    # dizendo 98 e 138 mais adiante (09/12/2026).
+    "DIABETICO", "DIABETICOS", "DIABETES",
     # "ATE" lido pelo OCR ("HOMENS AT6 60,0 U/L"): GGT 60/43 e TGP 41 saíam da referência (auditoria do Breno, 27/11).
     "AT6", "AT", "AID", "ATB", "AT8",
     # "Menor que" lido pelo scanner como "Manor qua" (27/11).
@@ -517,8 +520,27 @@ _RX_ROTULO_IDADE = re.compile(
     r"|(?:\b(?:ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE))|>\s?=?)\s*(?P<piso>\d{1,3})\s*(?P<u3>ANOS|MES(?:ES)?)"
     r"|(?<![\d,.])(?P<desde>\d{1,3})\s*(?P<u4>ANOS|MES(?:ES)?) (?:E|OU) (?:ACIMA|MAIS)"
     r"|\b(?P<adulto>ADULTOS?)(?!\s*\(?\s*(?:HOMENS?|MULHER(?:ES)?|MASCULINO|FEMININO)))"
-    r"\b(?:\s+DE\s+IDADE)?\s*[:\-]?\s*")
-_RX_FAIXA_DA_LINHA = re.compile(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
+    r"\b(?:\s+DE\s+IDADE)?\s*[:\-.]?\s*")
+_RX_IDOSO = re.compile(r"\b(?:IDOSOS?|GERIATRIC\w*|TERCEIRA IDADE)\b")
+_RX_FAIXA_DA_LINHA = re.compile(rf"{_NUM_REF}{_UNIDADE_REF}(?:\s*(?:A\.?|ATE|-[\s-]*)\s*|\s+){_NUM_REF}(?![\d])")
+
+
+def _linha_vale(m: re.Match, idade: float) -> tuple[bool, float]:
+    """Se a linha da tabela vale para a idade do paciente, e a idade em que ela começa (a mais alta é a mais específica)."""
+    unidade = m.group("u1") or m.group("u2") or m.group("u3") or m.group("u4") or "ANOS"
+    divisor = 12 if unidade.startswith("MES") else 1
+    if m.group("adulto"):
+        return idade >= 18, 18
+    if m.group("de"):
+        desde = int(m.group("de")) / divisor
+        return desde <= idade <= int(m.group("ate")) / divisor, desde
+    if m.group("teto"):
+        return idade <= int(m.group("teto")) / divisor, 0
+    if m.group("desde"):
+        desde = int(m.group("desde")) / divisor
+        return idade >= desde, desde
+    desde = int(m.group("piso")) / divisor
+    return idade > desde, desde
 
 
 def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
@@ -533,8 +555,12 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
     if idade is None:
         return None
     linhas = [(m, r) for m in _RX_ROTULO_IDADE.finditer(texto) if (r := _RX_FAIXA_DA_LINHA.match(texto, m.end()))]
-    # Só "ADULTO", sem nenhuma linha com idade: não é tabela por idade, e a leitura de sempre trata.
-    linhas = [(m, r) for m, r in linhas if not m.group("adulto")] if all(m.group("adulto") for m, _ in linhas) else linhas
+    # Só "ADULTOS" ao lado de crianças e recém-nascidos ("ADULTOS 74-106 MG/DL CRIANCAS 60-100 MG/DL"): a leitura de
+    # sempre vê duas faixas sem rótulo de sexo e desiste; aqui vale a linha do adulto. Linha de idoso sem a idade escrita
+    # deixa a dúvida para quem tem 60 ou mais.
+    if not linhas or (idade >= 60 and _RX_IDOSO.search(texto)):
+        return None
+    linhas = [(m, r) for m, r in linhas if _linha_vale(m, idade)[0]]
     if not linhas:
         return None
     com_sexo = [bool(m.group("sexo")) for m, _ in linhas if not m.group("adulto")]
@@ -550,21 +576,7 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
     for m, r in linhas:
         if m.group("sexo") and ("F" if m.group("sexo").startswith(("MUL", "FEM")) else "M") != sexo:
             continue
-        unidade = m.group("u1") or m.group("u2") or m.group("u3") or m.group("u4") or "ANOS"
-        divisor = 12 if unidade.startswith("MES") else 1
-        if m.group("adulto"):
-            dentro, desde = idade >= 18, 18
-        elif m.group("de"):
-            desde = int(m.group("de")) / divisor
-            dentro = desde <= idade <= int(m.group("ate")) / divisor
-        elif m.group("teto"):
-            dentro, desde = idade <= int(m.group("teto")) / divisor, 0
-        elif m.group("desde"):
-            desde = int(m.group("desde")) / divisor
-            dentro = idade >= desde
-        else:
-            desde = int(m.group("piso")) / divisor
-            dentro = idade > desde
+        dentro, desde = _linha_vale(m, idade)
         faixa = _intervalo(p, r) if dentro else None
         if faixa is not None:
             validas.setdefault(desde, set()).add(faixa)
@@ -583,22 +595,108 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
 _RX_GLIC_JEJUM = re.compile(rf"(?<!SEM )\b(?:EM|COM) JEJUM\W{{0,4}}{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
 _RX_GLIC_NORMAL = re.compile(rf"\bNORMAL\W{{0,4}}(?:DE\s+)?{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
 _RX_GLIC_NORMAL_TETO = re.compile(rf"\bNORMAL\W{{0,4}}(?:INFERIOR A|MENOR (?:QUE|DE)|ABAIXO DE|<)\s*{_NUM_REF}(?![\d])")
-_RX_GLIC_CLASSES = re.compile(rf"^\W*(?:MG\s?/\s?DL\W*)?{_NUM_REF}\s*(?:A|-)\s*{_NUM_REF}\s*MG\s?/\s?DL\W*(?:NORMAL\W*)?"
+_RX_GLIC_CLASSES = re.compile(rf"^\W*(?:MG\s?/\s?DL\W*)?{_NUM_REF}(?:\s*(?:A|-)\s*|\s+){_NUM_REF}\s*MG\s?/\s?DL\W*(?:NORMAL\W*)?"
                               rf"{_NUM_REF}\s*(?:A|-)\s*\d")
-_RX_GLIC_PRE_DIABETES = re.compile(r"(?:ENTRE\s*)?\b100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b.{0,160}?PRE-?\s?DIABET"
-                                   r"|PRE-?\s?DIABET\w*\W{0,25}100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b")
+_RX_GLIC_PRE_DIABETES = re.compile(r"(?:ENTRE\s*)?\b100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b.{0,160}?PRE-?\s?DIABE"
+                                   r"|\bENTRE\s*100\s*MG\s?/\s?DL\s*E\b.{0,60}?\b12[56]\s*MG\s?/\s?DL.{0,160}?PRE-?\s?DIABE"
+                                   r"|PRE-?\s?DIABE\w*\W{0,25}100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b")
 
 
 # "65,0 A 99,0 MG/DL NORMAL 100,0 A 125,0 MG/DL ALTERADO": o rótulo vem DEPOIS da faixa, e "NORMAL 100 A 125" lido
 # pela frente dava o pré-diabetes como normal (18 glicemias normais saíam abaixo na medição de 09/12).
-_RX_GLIC_NORMAL_DEPOIS = re.compile(rf"{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}\s*(?:MG\s?/\s?DL)?\W{{0,3}}NORMAL\b")
+_RX_GLIC_NORMAL_DEPOIS = re.compile(rf"{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}\s*(?:MG\s?/\s?DL)?\W{{0,3}}NORMAL\b"
+                                    rf"|{_NUM_REF}\s+{_NUM_REF}\s*MG\s?/\s?DL\W{{0,3}}NORMAL\b")
+# "VALOR DE REFERENCIA DE 60 A 99 MG/DL", "VL.REF. 60,0 A 100,0", "HOMENS E NAO GESTANTES DE 70 A 99" (que vale também
+# para a mulher), "VALOR DE REFERENCIA 70 - - 99": o rótulo encosta na faixa. A leitura de sempre cortava no
+# "RESULTADOS ANTERIORES" ou no "RESULTADO" que vem antes, ou desistia pelo "HOMENS".
+_RX_GLIC_REFERENCIA = re.compile(
+    rf"(?:\b(?:VALOR(?:ES)?\s*(?:DE\s+)?REFERENCI\w*|VL\.?\s?REF\.?)\W{{0,4}}(?:VR\s+(?:[A-Z]{{2}}\s+)?)?"
+    rf"(?:HOMENS E NAO GESTANTES\W*)?(?:NORMAL\W*)?"
+    rf"|\bHOMENS E NAO GESTANTES\W*)(?:DE\s+)?{_NUM_REF}\s*(?:A|ATE|IN|-[\s-]*)\s*{_NUM_REF}\s*MG")
+# "DE 60 A 99 MG/DL" logo depois do valor, com o hemograma embaralhado em seguida ("SERIE VERMELHA HOMENS MULHERES").
+_RX_GLIC_DE_A = re.compile(rf"^\W*(?:MG\s?/\s?DL\W*)?DE\s+{_NUM_REF}\s*(?:A|ATE)\s*{_NUM_REF}\s*MG\s?/\s?DL")
+# A faixa logo depois do valor e, em seguida, o histórico do paciente: "70 A 99 MG/DL DATA VALOR 94 97 80" e
+# "RESULTADOS ANTERIORES 70 A 99 MG/DL 77 MG/DL". A leitura de sempre via ali duas faixas e desistia.
+_RX_GLIC_FAIXA_E_HISTORICO = re.compile(
+    rf"^\W*(?:MG\s?/\s?DL\W*)?(?:{_NUM_REF}\s*(?:A|ATE)\s*{_NUM_REF}\s*MG\s?/\s?DL\W*DATA\W*VALOR\b"
+    rf"|RESULTADOS? ANTERIOR\w*\W*{_NUM_REF}\s*(?:A|ATE)\s*{_NUM_REF}\s*MG\s?/\s?DL)")
+# Decimal quebrado pelo OCR: "70, 0 A 99,0 MG/DL" e "70, A 99,0 MG/DL" (a leitura de sempre pegava "0 A 99").
+_RX_GLIC_DECIMAL_QUEBRADO = re.compile(r"^\W*(?:MG\s?/\s?DL\W*)?(\d{2,3}),\s?\d?\s*A\s*(\d{2,3}(?:,\d)?)\s*MG\s?/\s?DL")
+# Escala em gráfico ("<50 50 70 70 100 100 126 126 600 >600") com o texto do laboratório dizendo onde está o normal.
+_RX_GLIC_GRAFICO = re.compile(
+    r"<\s?50\s+50\s*-?\s*70\s+70\b.{0,400}?VALORES DE GLICEMIA ENTRE\s*"
+    r"(?:70 E 100 MG\s?/\s?DL ENCONTRAM-SE DENTRO|100 E 126 MG\s?/\s?DL INDICAM ELEVACAO)")
 
 
-def _faixa_glicemia(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
-    for rx in (_RX_GLIC_NORMAL_DEPOIS, _RX_GLIC_JEJUM, _RX_GLIC_NORMAL):
+_RX_GLIC_REF_JEJUM = re.compile(rf"\bREFERENCIA\W{{0,4}}(?:DE\s+|EM\s+)?JEJUM\W{{0,4}}{_NUM_REF}\s*(?:A|ATE|-)?\s*{_NUM_REF}(?![\d])")
+# Faixa impressa entre o nome e o valor: "VALORES DE REFERENCIA ... DE 70,0 A 100,0 MG/DL RESULTADO 85,7" e
+# "CRIANCAS E ADULTOS 65 A 99 MG/DL 90,8". Só a que encosta no valor, e sem linha de criança no meio.
+_RX_GLIC_FAIXA_ANTES = re.compile(
+    rf"\b(?:REFERENCIA\w*|ADULTOS?)\b(?:(?!CRIANCA|RECEM|NEONAT|PREMATUR|CORDAO).){{0,80}}?(?:\bDE\s+)?"
+    rf"{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}\s*(?:MG\s?/\s?DL)?\W*(?:RESULTADO\W*)?$")
+_RX_GLIC_NORMAL_ANTES = re.compile(rf"\bREFERENCIA\W{{0,4}}NORMAL\W{{0,4}}{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}\s*MG")
+
+
+class _Grupos:
+    def __init__(self, m: re.Match):
+        self._g = [g for g in m.groups() if g is not None]
+
+    def group(self, i: int) -> str:
+        return self._g[i - 1]
+
+
+def _faixa_glicemia_antes(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
+    for rx in (_RX_GLIC_FAIXA_ANTES, _RX_GLIC_NORMAL_ANTES):
         m = rx.search(texto)
         if m and (faixa := _intervalo(p, m)) is not None:
             return faixa
+    return None
+
+
+# "VALOR DE REFERENCIA 94 MG/DL GLICEMIA DE JEJUM ENTRE 100 MG/DL E GLICOSE 125 MG/DL CONDICAO ANTERIORMENTE": o OCR
+# embaralhou a coluna e o 125 do pré-diabetes cai logo depois de "GLICOSE"; o resultado é o 94. Em 20 laudos de um
+# laboratório o valor ia como 125 (09/12/2026). Sem achar o resultado de verdade, não há leitura.
+_RX_GLIC_FIM_DA_FAIXA = re.compile(r"\bENTRE\s*100\s*MG\s?/\s?DL\s*E\s*$")
+_RX_GLIC_VALOR_ANTES_DA_FAIXA = re.compile(
+    r"(?<![\d.,])(\d{2,3}(?:[.,]\d+)?)\s*MG\s?/\s?DL\s*GLICEMIA DE JEJUM ENTRE\s*100\s*MG\s?/\s?DL\s*E\s*$")
+
+
+_RX_GLIC_RESULTADO_ROTULADO = re.compile(r"\bRESULTADO\W{0,3}(\d{2,3}(?:[.,]\d+)?)\s*MG\s?/\s?D[L1]")
+
+
+def _valor_glicemia_rotulado(p: Parametro, jan: str):
+    m = _RX_GLIC_RESULTADO_ROTULADO.search(jan)
+    if not m or not (p.plausivel[0] <= _numero(m.group(1)) <= p.plausivel[1]):
+        return None
+    return _numero(m.group(1)), m.group(1), m.start(1), m.end(1)
+
+
+def _valor_glicemia_embaralhado(p: Parametro, norm: str, inicio_nome: int, ini: int, achado):
+    valor, _, _, _ = achado
+    desde = max(0, inicio_nome - 120)
+    antes = norm[desde:inicio_nome]
+    if valor not in (125, 126) or not _RX_GLIC_FIM_DA_FAIXA.search(antes):
+        return achado
+    real = _RX_GLIC_VALOR_ANTES_DA_FAIXA.search(antes)
+    if not real or not (p.plausivel[0] <= _numero(real.group(1)) <= p.plausivel[1]):
+        return None
+    return _numero(real.group(1)), real.group(1), desde + real.start(1) - ini, desde + real.end(1) - ini
+
+
+def _faixa_glicemia(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
+    for rx in (_RX_GLIC_NORMAL_DEPOIS, _RX_GLIC_JEJUM, _RX_GLIC_REF_JEJUM, _RX_GLIC_NORMAL):
+        m = rx.search(texto)
+        if m and (faixa := _intervalo(p, _Grupos(m))) is not None:
+            return faixa
+    for rx in (_RX_GLIC_FAIXA_E_HISTORICO, _RX_GLIC_DECIMAL_QUEBRADO, _RX_GLIC_DE_A):
+        m = rx.match(texto)
+        if m and (faixa := _intervalo(p, _Grupos(m))) is not None:
+            return faixa
+    m = _RX_GLIC_REFERENCIA.search(texto[:200])
+    if m and (faixa := _intervalo(p, m)) is not None:
+        return faixa
+    if _RX_GLIC_GRAFICO.search(texto):
+        return FaixaLaudo(70.0, 100.0, True)
     m = _RX_GLIC_NORMAL_TETO.search(texto)
     if m and _no_lugar_certo(p, None, _numero(m.group(1))):
         return FaixaLaudo(None, _numero(m.group(1)), True)
@@ -828,6 +926,11 @@ def _ler(markdown: str, idade_paciente: Optional[float] = None,
                     break
                 continue
             achado = _valor_numerico(p, jan)
+            if achado and chave == "glicemia":
+                achado = _valor_glicemia_embaralhado(p, norm, m.start(), ini, achado)
+            if not achado and chave == "glicemia":
+                jan = norm[ini:min(ini + 400, proxima)]
+                achado = _valor_glicemia_rotulado(p, jan)
             if achado:
                 valor, texto, a, b = achado
                 fim_valor = ini + b
@@ -852,6 +955,8 @@ def _ler(markdown: str, idade_paciente: Optional[float] = None,
                     faixa = pela_idade
                 if faixa is None and chave == "glicemia":
                     faixa = _faixa_glicemia(p, norm[fim_valor:min(outro, fim_valor + 700)])
+                if faixa is None and chave == "glicemia" and a > 0:
+                    faixa = _faixa_glicemia_antes(p, jan[:a])
                 leituras[chave] = Leitura(chave, p.nome, p.unidade, valor, texto, m.span(), (ini + a, fim_valor), faixa)
                 break
     return leituras, norm, inicios
