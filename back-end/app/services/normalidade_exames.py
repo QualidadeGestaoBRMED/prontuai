@@ -959,6 +959,30 @@ def avaliar_documento(
     return itens
 
 
+def avaliar_faltantes(
+    markdown: str,
+    tabela_comparacao: Iterable[dict[str, Any]],
+    linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
+) -> list[dict[str, Any]]:
+    """
+    Os exames que a Comparação deu como faltantes e que têm algum parâmetro com
+    valor lido no laudo, com os parâmetros como em `avaliar_documento`. É a prova
+    de `faltantes_encontrados`: o nome não casou, mas o resultado está no PDF.
+    """
+    faltantes = [i.get("exame") for i in tabela_comparacao or []
+                 if isinstance(i, dict) and i.get("status") == "faltante" and i.get("exame")]
+    if not faltantes:
+        return []
+    leituras, norm, inicios = _ler(markdown or "")
+    por_indice = {l.linha_markdown: l for l in linhas or []}
+    itens = []
+    for exame in faltantes:
+        chaves = parametros_do_exame(exame)
+        if any(k in leituras for k in chaves):
+            itens.append({"exame": exame, "parametros": _parametros_lidos(chaves, leituras, norm, inicios, por_indice)})
+    return itens
+
+
 def avaliar_pelo_documento(
     markdown: str,
     exames_do_pdf: Iterable[str],

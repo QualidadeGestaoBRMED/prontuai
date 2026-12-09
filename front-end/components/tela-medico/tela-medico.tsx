@@ -195,9 +195,12 @@ export function TelaMedico({
       return { p, n, tipo }
     })
     .sort((a, b) => SEVERIDADE[a.tipo] - SEVERIDADE[b.tipo])
-  const atencao = itens.filter((i) => i.tipo !== "normal")
+  // Faltante fica fora dos "Pontos de atenção", numa seção recolhida como a dos normais (09/12/2026): o que o médico
+  // decide é a alteração. Ele continua pendência no aviso antes de liberar.
+  const atencao = itens.filter((i) => i.tipo === "alterado" || i.tipo === "inconclusivo")
+  const naoEncontrados = itens.filter((i) => i.tipo === "faltante")
   const normais = itens.filter((i) => i.tipo === "normal")
-  const pendentes = atencao.filter((i) => i.tipo === "faltante" || i.tipo === "inconclusivo").length
+  const pendentes = naoEncontrados.length + atencao.filter((i) => i.tipo === "inconclusivo").length
 
   // Documento, recolhido por padrão
   const [docAberto, setDocAberto] = useState(false)
@@ -407,12 +410,21 @@ export function TelaMedico({
     ) : null
 
     const ativo = docAberto && destaque?.exame === id
+    // Faltante na Comparação com o laudo no documento: diz de onde veio a prova.
+    const origem = p.encontrado_por ? (
+      <div className="detail" style={{ fontSize: 12, color: "var(--muted-fg)" }}>
+        {p.encontrado_por === "valor_lido"
+          ? "Não identificado pelo nome na Comparação; encontrado pelo valor lido no laudo."
+          : "Não identificado na Comparação; o revisor confirmou que o laudo está no documento."}
+      </div>
+    ) : null
     return (
       <li key={id} className={ativo ? "issue active" : "issue"} data-pg={p.pagina || ""}>
         {ico}
         <span className="name">{p.exame}</span>
         {page}
         <div className="detail">{detail}</div>
+        {origem}
         {fix}
       </li>
     )
@@ -597,6 +609,19 @@ export function TelaMedico({
                     </li>
                   )}
                 </ul>
+                {naoEncontrados.length > 0 && (
+                  <details className="more">
+                    <summary>
+                      <Icone nome="chev" />
+                      <span>
+                        {`${naoEncontrados.length} exame${naoEncontrados.length > 1 ? "s" : ""} não encontrado${
+                          naoEncontrados.length > 1 ? "s" : ""
+                        }`}
+                      </span>
+                    </summary>
+                    <ul className="issues">{naoEncontrados.map(renderItem)}</ul>
+                  </details>
+                )}
                 {normais.length > 0 && (
                   <details className="more">
                     <summary>

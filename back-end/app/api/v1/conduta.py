@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.core.auth import require_conduta
 from app.core.database import user_db
 from app.models.user import User
+from app.services import faltantes_encontrados
 from app.services.conduta import conduta_sugerida as cs
 from app.services.conduta.fila_aprovacao import fila as fila_conduta, referencias_para_documento, sugerir_para_documento
 
@@ -110,8 +111,11 @@ async def detalhes_da_sugestao(
         "resposta": (chamada or {}).get("resposta"),
         "exames_ocr": document.exams_ocr or [],
         "exames_brnet": document.exams_brnet or [],
-        "exames_faltantes": [t.get("exame") for t in payload.get("tabela_comparacao") or []
-                             if isinstance(t, dict) and t.get("status") == "faltante" and t.get("exame")],
+        "exames_faltantes": faltantes_encontrados.faltantes(payload.get("tabela_comparacao") or []),
+        # Dos faltantes, os que têm o laudo no documento: não seguram a conduta (`faltantes_encontrados`).
+        "faltantes_encontrados": [{"exame": e["exame"], "motivo": e["motivo"]} for e in faltantes_encontrados.encontrados(
+            document.ocr_markdown or "", payload.get("tabela_comparacao") or [],
+            user_db.get_document_feedback(document.id))],
         "texto_ocr": document.ocr_markdown or "",
     }
 

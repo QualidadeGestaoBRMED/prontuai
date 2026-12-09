@@ -11,12 +11,18 @@ import { TagNovo } from "@/components/tag-novo"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
-import { NormalidadeDocumento, OrigemNormalidade, ParametroLido } from "@/types/normalidade"
+import { FaltanteEncontrado, NormalidadeDocumento, OrigemNormalidade, ParametroLido } from "@/types/normalidade"
 import { TabelaComparacaoItem } from "@/types/process"
 
 export type EstadoNormalidade =
   | { fase: "carregando" }
-  | { fase: "pronta"; porExame: Record<string, ParametroLido[]>; origem?: OrigemNormalidade }
+  | {
+      fase: "pronta"
+      porExame: Record<string, ParametroLido[]>
+      origem?: OrigemNormalidade
+      /** Faltantes com o laudo no documento: só a tela do médico usa; a Checagem não muda. */
+      encontrados?: FaltanteEncontrado[]
+    }
   // Rota desligada, sem permissão ou fora do ar: a tabela fica como era.
   | { fase: "indisponivel" }
 
@@ -45,6 +51,7 @@ export function useNormalidade(documentId?: string | null): EstadoNormalidade {
           fase: "pronta",
           porExame: Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros])),
           origem: dados.origem ?? "brnet",
+          encontrados: dados.faltantes_encontrados ?? [],
         })
       })
       .catch(() => {

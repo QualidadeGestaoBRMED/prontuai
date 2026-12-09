@@ -22,6 +22,8 @@ interface Detalhes {
   exames_ocr: string[]
   exames_brnet: string[]
   exames_faltantes: string[]
+  /** Dos faltantes, os com o laudo no documento: não seguram a conduta. Ausente em back-end anterior a 09/12. */
+  faltantes_encontrados?: { exame: string; motivo: "valor_lido" | "revisor" }[]
   texto_ocr: string
 }
 
@@ -156,6 +158,11 @@ export function DetalhesModelo({ documentoId, sugestaoId }: { documentoId: strin
         `Encontrados pelo OCR (${dados.exames_ocr.length}):\n  ${dados.exames_ocr.join("\n  ") || "—"}`,
         `Previstos no BRNET (${dados.exames_brnet.length}):\n  ${dados.exames_brnet.join("\n  ") || "—"}`,
         `Faltantes: ${dados.exames_faltantes.join(", ") || "nenhum"}`,
+        `Faltantes com o laudo no documento (não seguram a conduta): ${
+          (dados.faltantes_encontrados ?? [])
+            .map((f) => `${f.exame} (${f.motivo === "valor_lido" ? "valor lido" : "revisor"})`)
+            .join(", ") || "nenhum"
+        }`,
       ].join("\n\n")
     : ""
   const textoOcr = dados?.texto_ocr || "Sem texto do OCR."

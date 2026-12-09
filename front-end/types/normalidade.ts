@@ -34,8 +34,21 @@ export type NormalidadeItem = {
  */
 export type OrigemNormalidade = "brnet" | "documento"
 
+/**
+ * Exame dado como faltante na Comparação, mas com o laudo no documento: algum
+ * valor lido (`valor_lido`) ou o revisor marcou "faltante incorreto" (`revisor`).
+ * O médico o vê como encontrado e ele não segura a conduta; a Checagem não muda.
+ */
+export type FaltanteEncontrado = {
+  exame: string
+  motivo: "valor_lido" | "revisor"
+  parametros: ParametroLido[]
+}
+
 export type NormalidadeDocumento = {
   habilitada: boolean
   itens: NormalidadeItem[]
   origem?: OrigemNormalidade
+  /** Ausente em back-end anterior a 09/12/2026. */
+  faltantes_encontrados?: FaltanteEncontrado[]
 }

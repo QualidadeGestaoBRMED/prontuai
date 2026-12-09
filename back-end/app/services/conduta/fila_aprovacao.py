@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from app.core.database import user_db
 from app.services.conduta import conduta_sugerida as cs
+from app.services import faltantes_encontrados
 from app.services.conduta import particularidades
 
 logger = logging.getLogger(__name__)
@@ -57,14 +58,25 @@ def sugerir_para_documento(document) -> dict[str, Any]:
     """`cs.sugerir` com o que o documento tem; síncrono (leitura + HTTP). Mesmo caminho na fila e na abertura, para
     as duas montarem as mesmas features e a abertura achar a resposta guardada pelo hash."""
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
-    ausentes = [t.get("exame") for t in payload.get("tabela_comparacao") or [] if isinstance(t, dict)
-                and t.get("status") == "faltante" and t.get("exame")]
+    # Faltante com o laudo no documento (valor lido ou parecer do revisor) não segura a conduta: é o mesmo exame que a
+    # tela do médico mostra como encontrado (faltantes_encontrados).
+    ausentes = faltantes_encontrados.ausentes(document.ocr_markdown or "", payload.get("tabela_comparacao") or [],
+                                              _parecer(document.id))
     data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
     # Nome e CPF já extraídos localmente reforçam a redação antes de a ficha ir ao 4o mini (pii_redaction).
     conhecidos = tuple(v for v in (getattr(document, "cpf", None), payload.get("patient_name"),
                                    getattr(document, "patient_name", None)) if v)
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
                       document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais())
+
+
+def _parecer(document_id: str):
+    """O parecer do revisor, para o "faltante incorreto". Falhou: segue só com o valor lido."""
+    try:
+        return user_db.get_document_feedback(document_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Parecer do revisor não lido: {type(exc).__name__}")
+        return None
 
 
 def referencias_para_documento(document) -> Optional[dict[str, Any]]:

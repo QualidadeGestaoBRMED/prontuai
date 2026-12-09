@@ -1,7 +1,7 @@
 import { foraDaFaixa } from "@/components/exames-comparativo-table"
 import type { DocumentApi } from "@/types/document"
 import type { Localizacao } from "@/types/localizacao"
-import type { ParametroLido } from "@/types/normalidade"
+import type { FaltanteEncontrado, ParametroLido } from "@/types/normalidade"
 import type { TabelaComparacaoItem } from "@/types/process"
 import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame } from "./tipos"
 
@@ -14,6 +14,9 @@ import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame } from
 
 /** Leitura de normalidade por nome de exame, como `useNormalidade` entrega. */
 export type NormalidadePorExame = Record<string, ParametroLido[]>
+
+/** A leitura de um documento como a lista guarda: os valores por exame e os faltantes com o laudo no documento. */
+export type LeituraMedico = { porExame: NormalidadePorExame; encontrados: FaltanteEncontrado[] }
 
 const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null)
 
@@ -97,21 +100,37 @@ function paraNormalidade(exame: string, parametros: ParametroLido[], pagina: num
 /**
  * A `Analise` da tela a partir do documento e da leitura de normalidade. Sem
  * leitura (rota fora do ar ou desligada), os exames entram só com presença.
+ *
+ * O faltante com o laudo no documento (`encontrados`: valor lido ou parecer do
+ * revisor) entra como encontrado, com os valores lidos e a marca de onde veio a
+ * prova. É a mesma regra que tira o exame da trava da conduta.
  */
 export function montarAnalise(
   doc: DocumentoAprovado,
   normalidade: NormalidadePorExame | null,
   localizacoes: Record<string, Localizacao[]>,
+  encontrados: FaltanteEncontrado[] = [],
 ): Analise {
   const exames: ExamePrevisto[] = []
   const normalidades: NormalidadeExame[] = []
+  const achados = new Map(encontrados.map((e) => [e.exame, e]))
   const incluir = (exame: string, encontrado: boolean) => {
-    const parametros = (encontrado && normalidade?.[exame]) || []
+    const achado = encontrado ? undefined : achados.get(exame)
+    if (achado) encontrado = true
+    const parametros = (achado ? achado.parametros : encontrado && normalidade?.[exame]) || []
     const { ocorrencias, alteradas } = encontrado
       ? ocorrenciasDo(parametros, localizacoes[exame])
       : { ocorrencias: [], alteradas: false }
     const pagina = ocorrencias[0]?.pagina ?? null
-    exames.push({ exame_id: exame, exame, encontrado, pagina, ocorrencias, ocorrencias_alteradas: alteradas })
+    exames.push({
+      exame_id: exame,
+      exame,
+      encontrado,
+      pagina,
+      ocorrencias,
+      ocorrencias_alteradas: alteradas,
+      ...(achado ? { encontrado_por: achado.motivo } : {}),
+    })
     if (parametros.length) normalidades.push(paraNormalidade(exame, parametros, pagina))
   }
   doc.exames.forEach((e) => incluir(e.exame, e.encontrado))
@@ -150,13 +169,15 @@ export function montarAnalise(
 /** Documento sem Comparação Detalhada: a consulta ao BR NET não trouxe exames. */
 const semBrnet = (doc: DocumentoAprovado) => doc.exames.length === 0 && doc.extras.length === 0
 
-/** A mesma conta do "Pontos de atenção" do modal: exame faltante ou com valor fora da faixa. */
+/**
+ * A mesma conta do "Pontos de atenção" do modal: exame com valor fora da faixa.
+ * Faltante não conta desde 09/12/2026: na tela ele fica na seção recolhida
+ * "não encontrados", fora dos pontos de atenção.
+ */
 export function contarPontos(doc: DocumentoAprovado, normalidade: NormalidadePorExame | null): number {
-  const faltantes = doc.exames.filter((e) => !e.encontrado).length
-  if (!normalidade) return faltantes
+  if (!normalidade) return 0
   const lidos = semBrnet(doc)
     ? Object.keys(normalidade)
     : [...doc.exames.filter((e) => e.encontrado).map((e) => e.exame), ...doc.extras]
-  const alterados = lidos.filter((e) => normalidade[e]?.some(foraDaFaixa)).length
-  return faltantes + alterados
+  return lidos.filter((e) => normalidade[e]?.some(foraDaFaixa)).length
 }

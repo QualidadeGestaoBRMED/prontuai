@@ -210,7 +210,12 @@ export function ModalRevisaoAso({
   const lida = id ? normalidadeJaLida(id) : undefined
   const normalidadeDaRota = useNormalidade(lida === undefined ? id : null)
   const normalidade: EstadoNormalidade = useMemo(
-    () => (lida === undefined ? normalidadeDaRota : lida ? { fase: "pronta", porExame: lida } : { fase: "indisponivel" }),
+    () =>
+      lida === undefined
+        ? normalidadeDaRota
+        : lida
+          ? { fase: "pronta", porExame: lida.porExame, encontrados: lida.encontrados }
+          : { fase: "indisponivel" },
     [lida, normalidadeDaRota],
   )
   const localizacoes = useLocalizacoes(id)
@@ -223,7 +228,8 @@ export function ModalRevisaoAso({
 
   const analise = useMemo(() => {
     if (!documento || normalidade.fase === "carregando") return null
-    const base = montarAnalise(documento, normalidade.fase === "pronta" ? normalidade.porExame : null, localizacoes.porExame)
+    const pronta = normalidade.fase === "pronta" ? normalidade : null
+    const base = montarAnalise(documento, pronta?.porExame ?? null, localizacoes.porExame, pronta?.encontrados)
     return {
       ...base,
       contexto: {
