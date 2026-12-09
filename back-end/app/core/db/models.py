@@ -627,6 +627,9 @@ class CondutaRegraEmpresaModel(Base):
     condicao = Column(JSONB, nullable=True)
     # Atividades críticas a que a regra se limita (nr_33, nr_35, ...); nula = qualquer.
     atividades = Column(ARRAY(String), nullable=True)
+    # Migration 025: na regra manual, as features do achado que ela cobre (nula = pelo nome do exame, como antes;
+    # lista vazia = só alerta, sem campo). Contrato v6, regras_manuais[].campos.
+    campos_manuais = Column(ARRAY(String), nullable=True)
 
 
 class CondutaObsEmpresaModel(Base):

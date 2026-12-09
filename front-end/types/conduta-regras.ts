@@ -40,6 +40,17 @@ export interface RegraConduta {
   tipos_exame: TipoExame[] | null;
   escopo: string | null;
   termo: string | null;
+  /** O critério que o ProntuAI compara (criterio_regra.py); `null` = regra manual. */
+  condicao: Condicao | null;
+  /** Atividades críticas a que a regra se limita; `null` = qualquer. */
+  atividades: string[] | null;
+  /** Regra manual: o achado que ela cobre. `null` = pelo nome do exame; `[]` = só alerta. */
+  campos_manuais: string[] | null;
+  modo: "automatica" | "manual";
+  /** Com critério, a referência gerada dele (é o que o médico lê). */
+  referencia_gerada: string | null;
+  /** Referência digitada sem critério e sem achado: a Saúde completa ou marca como manual. */
+  pendente: boolean;
   ativo: boolean;
   criado_em: string | null;
   criado_por_email: string | null;
@@ -97,7 +108,42 @@ export type RegraEntrada = Pick<
   | "tipos_exame"
   | "escopo"
   | "termo"
+  | "condicao"
+  | "atividades"
+  | "campos_manuais"
 >;
+
+/** Condição de uma regra (o formato de condicao_regra.py). */
+export type Condicao =
+  | { campo: string; op: string; valor: number | string | string[] }
+  | { todas: Condicao[] }
+  | { qualquer: Condicao[] };
+
+export interface CampoCriterio {
+  id: string;
+  nome: string;
+  grupo: string;
+  tipo: "numero" | "lista";
+  unidade?: string;
+  snellen?: boolean;
+  /** Campos de texto: [valor, nome]. */
+  valores?: [string, string][];
+  /** Nome curto no texto gerado ("TGO acima da faixa do laudo"). */
+  curto?: string;
+}
+
+export interface AchadoManual {
+  id: string;
+  nome: string;
+  campos: string[];
+}
+
+export interface CatalogoCriterio {
+  campos: CampoCriterio[];
+  operadores: { numero: [string, string][]; lista: [string, string][] };
+  atividades: [string, string][];
+  achados_manuais: AchadoManual[];
+}
 
 export const ROTULO_CAMPO: Record<string, string> = {
   nome: "Nome",
@@ -113,6 +159,9 @@ export const ROTULO_CAMPO: Record<string, string> = {
   tipos_exame: "Tipos de exame",
   escopo: "Escopo",
   termo: "Termo da regra",
+  condicao: "Critério",
+  atividades: "Atividades críticas",
+  campos_manuais: "Achado da regra manual",
   texto: "Texto",
   ativo: "Ativa",
   ordem: "Ordem",

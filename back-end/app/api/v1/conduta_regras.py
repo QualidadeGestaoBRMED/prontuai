@@ -8,7 +8,7 @@ POST/PATCH; `request.state.audit` dá nome à ação e aponta o registro.
 Em `/protocolo` ficam os ajustes do protocolo BR MED (fluxos ligados e limites), que vão ao ml-exams em cada
 POST /prever (ver app/services/conduta/protocolo_brmed.py).
 """
-from typing import Iterator, List, Literal, Optional
+from typing import Any, Dict, Iterator, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_conduta
 from app.core.database import user_db
 from app.models.user import User
+from app.services.conduta import criterio_regra
 from app.services.conduta import protocolo_brmed as protocolo
 from app.services.conduta import regras_empresa as regras
 from app.services.conduta.regras_empresa import Autor, NaoEncontrada, RegraInvalida
@@ -46,6 +47,10 @@ class RegraEntrada(BaseModel):
     tipos_exame: Optional[List[TipoExame]] = None
     escopo: Optional[str] = Field(None, max_length=200)
     termo: Optional[str] = Field(None, max_length=200)
+    # Critério estruturado (criterio_regra.py): a condição montada na tela; nula = regra manual. Validada no serviço.
+    condicao: Optional[Dict[str, Any]] = None
+    atividades: Optional[List[str]] = None
+    campos_manuais: Optional[List[str]] = None
 
 
 class ObsEntrada(BaseModel):
@@ -104,6 +109,12 @@ def _executar(session: Session, funcao, *args):
 # ---------------------------------------------------------------------------
 # Empresas
 # ---------------------------------------------------------------------------
+
+@router.get("/criterio/catalogo")
+def catalogo_do_criterio(current_user: User = Depends(require_conduta)) -> dict:
+    """Campos, operadores, atividades e achados com que a tela monta o critério de uma regra."""
+    return criterio_regra.catalogo()
+
 
 @router.get("/empresas")
 def listar_empresas(

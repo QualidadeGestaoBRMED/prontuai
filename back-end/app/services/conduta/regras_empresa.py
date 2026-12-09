@@ -27,6 +27,7 @@ from typing import Any, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.conduta import criterio_regra
 from app.core.db.models import (
     TIPOS_EXAME_CONDUTA,
     CondutaEmpresaModel,
@@ -44,6 +45,9 @@ CAMPOS_EMPRESA = ("nome", "termo_reter")
 CAMPOS_REGRA = (
     "exame", "alteracao", "reter_aso", "encaminhar", "comunicado", "avaliar_individualmente",
     "referencia", "observacao", "tipos_exame", "escopo", "termo",
+    # Critério estruturado (09/12/2026): a condição que o ProntuAI compara, as atividades críticas e, na regra
+    # manual, o achado que ela cobre. Com condição, a referência é o texto gerado dela (criterio_regra.texto).
+    "condicao", "atividades", "campos_manuais",
 )
 CAMPOS_OBS = ("texto",)
 
@@ -85,8 +89,13 @@ def regra_dict(m: CondutaRegraEmpresaModel) -> dict:
         "id": m.id, "empresa_id": m.empresa_id, "ordem": m.ordem,
         **{campo: getattr(m, campo) for campo in CAMPOS_REGRA},
         "tipos_exame": list(m.tipos_exame) if m.tipos_exame else None,
-        # Regra em condição sobre as features (migration 023); nula = não avaliada sozinha. Só leitura por enquanto.
-        "condicao": m.condicao, "atividades": list(m.atividades) if m.atividades else None,
+        "atividades": list(m.atividades) if m.atividades else None,
+        "campos_manuais": list(m.campos_manuais) if m.campos_manuais is not None else None,
+        # Automática = tem critério; manual = o médico confere. Pendente = sobrou referência digitada sem critério e
+        # ninguém disse ainda qual achado a regra cobre (a Saúde completa ou marca como manual).
+        "modo": "automatica" if m.condicao else "manual",
+        "referencia_gerada": criterio_regra.texto(m.condicao) if m.condicao else None,
+        "pendente": not m.condicao and bool(m.referencia) and m.campos_manuais is None,
         "ativo": m.ativo,
         "criado_em": _iso(m.criado_em), "criado_por_email": m.criado_por_email,
         "atualizado_em": _iso(m.atualizado_em), "atualizado_por_email": m.atualizado_por_email,
@@ -117,6 +126,8 @@ def _foto_empresa(m: CondutaEmpresaModel) -> dict:
 def _foto_regra(m: CondutaRegraEmpresaModel) -> dict:
     foto = {campo: getattr(m, campo) for campo in CAMPOS_REGRA}
     foto["tipos_exame"] = list(m.tipos_exame) if m.tipos_exame else None
+    foto["atividades"] = list(m.atividades) if m.atividades else None
+    foto["campos_manuais"] = list(m.campos_manuais) if m.campos_manuais is not None else None
     return {"ordem": m.ordem, **foto, "ativo": m.ativo}
 
 
@@ -179,6 +190,13 @@ def _normalizar_regra(dados: dict) -> dict:
             saida[campo] = _texto(valor, campo, limite=200)
         elif campo in ("referencia", "observacao"):
             saida[campo] = _texto(valor, campo)
+        elif campo in ("condicao", "atividades", "campos_manuais"):
+            validar = {"condicao": criterio_regra.validar, "atividades": criterio_regra.validar_atividades,
+                       "campos_manuais": criterio_regra.validar_campos_manuais}[campo]
+            try:
+                saida[campo] = validar(valor)
+            except criterio_regra.CriterioInvalido as exc:
+                raise RegraInvalida(str(exc)) from exc
         else:
             raise RegraInvalida(f"Campo desconhecido: {campo}")
     return saida
@@ -352,6 +370,7 @@ def criar_regra(session: Session, empresa_id: str, dados: dict, autor: Autor) ->
         ativo=True, criado_em=agora, criado_por_email=autor.email, atualizado_em=agora,
         atualizado_por_email=autor.email,
     )
+    _referencia_do_criterio(regra)
     session.add(regra)
     session.flush()
     _registrar(session, "regra", regra.id, empresa_id, "criar", None, _foto_regra(regra), autor, agora)
@@ -373,7 +392,16 @@ def editar_regra(session: Session, regra_id: int, dados: dict, autor: Autor) -> 
     antes = _foto_regra(regra)
     for campo, valor in valores.items():
         setattr(regra, campo, valor)
+    _referencia_do_criterio(regra)
     return _fechar(session, "regra", regra, regra.empresa_id, antes, _foto_regra, regra_dict, autor)
+
+
+def _referencia_do_criterio(regra: CondutaRegraEmpresaModel) -> None:
+    """Com critério, a referência é o texto gerado dele, e a regra não tem achado manual: o que o médico lê é o
+    que o ProntuAI compara."""
+    if regra.condicao:
+        regra.referencia = criterio_regra.texto(regra.condicao)
+        regra.campos_manuais = None
 
 
 def definir_regra_ativa(session: Session, regra_id: int, ativo: bool, autor: Autor) -> dict:
