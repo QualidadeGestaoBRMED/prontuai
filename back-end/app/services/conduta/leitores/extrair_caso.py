@@ -544,7 +544,8 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     """(caso, blocos de conduta). `doc` é a linha do banco (id, data, exames)."""
     entrada, blocos = separar_rotulo(md)
     resultados = []
-    for chave, leitura in ne.ler_valores(entrada).items():
+    # A data do documento acerta a idade do paciente, que escolhe a faixa nas tabelas por idade (09/12/2026).
+    for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data")).items():
         if leitura.valor is None:
             resultados.append({"parametro": chave, "texto": leitura.valor_texto})
         else:

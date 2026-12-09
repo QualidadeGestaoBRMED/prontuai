@@ -8,10 +8,14 @@ Normalidade e alteração de exames.
   Não depende do BRNET: sem Comparação Detalhada (expedição já fechada, pedido
   não encontrado, consulta fora do ar), lê pelos exames achados no próprio PDF
   e responde `origem="documento"`.
-- `GET /normalidade/parametros`: a tela de Normalidade, só leitura. Decisão da
-  Saúde em 28/10/2026: não se cadastra faixa de referência.
+- `GET /normalidade/parametros`: os parâmetros que o ProntuAI lê, só leitura.
+  Decisão da Saúde em 28/10/2026: não se cadastra faixa de referência. A tela
+  que os listava saiu em 09/12/2026 (#147), porque a faixa vem sempre do laudo;
+  a rota fica para a tela poder voltar.
 
 É só informação para quem checa: nada aqui muda status, faltantes ou decisão.
+`faltantes_encontrados` lista os faltantes com o laudo no documento (valor lido ou
+parecer do revisor), que a tela do médico mostra como encontrados.
 O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clínica.
 """
 import logging
@@ -23,7 +27,7 @@ from app.core.auth import require_roles
 from app.core.database import user_db
 from app.models.normalidade import NormalidadeDocumento, ParametroLeitura
 from app.models.user import User, UserRole
-from app.services import layout_ocr, normalidade_exames as ne
+from app.services import faltantes_encontrados, layout_ocr, normalidade_exames as ne
 
 logger = logging.getLogger(__name__)
 
@@ -83,4 +87,13 @@ def normalidade_do_documento(
         # do erro vai para o log; a mensagem pode carregar trecho do laudo.
         logger.warning(f"[NORMALIDADE] Leitura falhou no documento {document_id}: {type(e).__name__}")
         return NormalidadeDocumento(habilitada=True, itens=[], origem=origem)
-    return NormalidadeDocumento(habilitada=True, itens=itens, origem=origem)
+    encontrados = []
+    if faltantes_encontrados.faltantes(tabela):
+        try:
+            encontrados = faltantes_encontrados.encontrados(
+                document.ocr_markdown or "", tabela, user_db.get_document_feedback(document_id), linhas
+            )
+        except Exception as e:
+            logger.warning(f"[NORMALIDADE] Faltantes encontrados não avaliados no documento {document_id}: "
+                           f"{type(e).__name__}")
+    return NormalidadeDocumento(habilitada=True, itens=itens, origem=origem, faltantes_encontrados=encontrados)

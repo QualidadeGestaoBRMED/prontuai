@@ -60,7 +60,17 @@ class NormalidadeItem(BaseModel):
 OrigemNormalidade = Literal["brnet", "documento"]
 
 
+class FaltanteEncontrado(BaseModel):
+    """Exame dado como faltante na Comparação, mas com o laudo no documento (`faltantes_encontrados`): o médico o vê
+    como encontrado e ele não segura a conduta. A Checagem não muda."""
+    exame: str
+    # valor_lido: algum parâmetro tem valor lido no laudo; revisor: o revisor marcou "faltante incorreto".
+    motivo: Literal["valor_lido", "revisor"]
+    parametros: List[ParametroLido] = []
+
+
 class NormalidadeDocumento(BaseModel):
     habilitada: bool
     itens: List[NormalidadeItem] = []
     origem: OrigemNormalidade = "brnet"
+    faltantes_encontrados: List[FaltanteEncontrado] = []

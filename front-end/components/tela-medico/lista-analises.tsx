@@ -232,7 +232,7 @@ export function ListaAnalises({
             {visiveis.length ? (
               visiveis.map((d) => {
                 const leitura = normalidades[d.documento_id]
-                const pontos = contarPontos(d, leitura ?? null)
+                const pontos = contarPontos(d, leitura?.porExame ?? null)
                 const decisao = decisoes[d.documento_id]
                 return (
                   <TableRow
@@ -270,6 +270,8 @@ export function ListaAnalises({
                     <TableCell>
                       {leitura === undefined ? (
                         <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Lendo os exames" />
+                      ) : leitura === null ? (
+                        <span className="text-muted-foreground" title="Leitura dos exames indisponível">—</span>
                       ) : pontos > 0 ? (
                         <Badge variant="outline" className="bg-red-100 text-red-700 border-red-300">
                           {pontos}

@@ -44,6 +44,11 @@ export interface ExamePrevisto {
   exame_id: string
   exame: string
   encontrado: boolean
+  /**
+   * Faltante na Comparação, mas com o laudo no documento: valor lido no laudo ou
+   * "faltante incorreto" no parecer do revisor. Ausente no exame que a Comparação achou.
+   */
+  encontrado_por?: "valor_lido" | "revisor"
   pagina: number | null
   /**
    * Onde o exame aparece no PDF: os valores fora da faixa quando há, senão o

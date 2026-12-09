@@ -4,7 +4,8 @@ Aprovado na Checagem, o documento só vai para a tela do médico se tiver ao men
 
 - laboratório: valor fora da faixa impressa no laudo, pela mesma leitura que o modal mostra em vermelho
   (`normalidade_exames.avaliar`: situação acima, abaixo ou alterado). Sem Comparação Detalhada (expedição já
-  fechada), lê pelos exames achados no próprio PDF, como o modal;
+  fechada), lê pelos exames achados no próprio PDF, como o modal. O faltante com valor lido no laudo conta como
+  encontrado (`faltantes_encontrados`, 09/12/2026);
 - exames qualitativos: conclusão alterada no laudo, pelos leitores da conduta (`leitores/montar_features`):
   acuidade visual, audiometria, ECG, espirometria, RX de tórax (laudo ou OIT) e de coluna, EEG, teste ergométrico,
   urina tipo 1, senso cromático, exame físico, avaliação psicológica (desfavorável) e odontológica (inapto ou com
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 # Muda quando a regra muda; o leitor da conduta entra junto. Linha guardada com outra versão é recalculada pelo
 # scripts/calcular_alteracoes_medico.py.
-VERSAO = f"2026-12-09.1|{_mf.VERSAO}"
+VERSAO = f"2026-12-09.2|{_mf.VERSAO}"
 
 LAB_ALTERADO = {ne.ACIMA: "acima da faixa", ne.ABAIXO: "abaixo da faixa", ne.ALTERADO: "alterado"}
 
@@ -77,7 +78,11 @@ def alteracoes(markdown: str, tabela_comparacao: Iterable[dict[str, Any]], exame
                exames_brnet: list[str] | None = None) -> list[str]:
     """Todas as alterações do documento; lista vazia = sem alteração (inclusive sem leitura)."""
     markdown = markdown or ""
-    itens, _ = ne.avaliar(markdown, tabela_comparacao or [], exames_ocr or [])
+    tabela = list(tabela_comparacao or [])
+    itens, _ = ne.avaliar(markdown, tabela, exames_ocr or [])
+    # Faltante com valor lido no laudo é exame encontrado para o médico (`faltantes_encontrados`, 09/12/2026): o
+    # valor alterado dele também leva o documento à tela.
+    itens = itens + ne.avaliar_faltantes(markdown, tabela)
     lab = alteracoes_do_laboratorio(itens)
     doc = {"document_id": "doc", "data": None, "exams_ocr": list(exames_ocr or []), "exams_brnet": list(exames_brnet or [])}
     caso, _ = _ec.extrair_caso(doc, markdown)

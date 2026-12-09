@@ -15,12 +15,41 @@ interface Detalhes {
   duracao_ms: number | null
   status_http: number | null
   erro: string | null
+  /** O corpo do POST /prever como foi enviado (sem o token, que vai no header); null sem chamada registrada. */
+  requisicao: Requisicao | null
   features: Record<string, unknown> | null
   resposta: unknown
   exames_ocr: string[]
   exames_brnet: string[]
   exames_faltantes: string[]
+  /** Dos faltantes, os com o laudo no documento: não seguram a conduta. Ausente em back-end anterior a 09/12. */
+  faltantes_encontrados?: { exame: string; motivo: "valor_lido" | "revisor" }[]
   texto_ocr: string
+}
+
+interface Requisicao {
+  versao_features: string
+  particularidades_versao?: string
+  casos: {
+    caso_id: string | null
+    features: Record<string, unknown>
+    fonte_regras?: string
+    particularidades?: unknown[]
+    campos_regulados?: string[]
+    regras_manuais?: unknown[]
+  }[]
+}
+
+/** "389 features · empresa · 2 particularidades · 26 campos regulados · 75 regras manuais" */
+function resumoRequisicao(r: Requisicao): string {
+  const caso = r.casos[0]
+  if (!caso) return ""
+  const partes = [`${Object.keys(caso.features).length} features`]
+  if (caso.fonte_regras) partes.push(caso.fonte_regras === "empresa" ? "regras da empresa" : "Protocolo BR MED")
+  if (caso.particularidades) partes.push(`${caso.particularidades.length} particularidade(s)`)
+  if (caso.campos_regulados) partes.push(`${caso.campos_regulados.length} campos regulados`)
+  if (caso.regras_manuais) partes.push(`${caso.regras_manuais.length} regras manuais`)
+  return partes.join(" · ")
 }
 
 // Valores que só dizem "não há": ficam fora da lista resumida, mas aparecem no JSON completo.
@@ -123,17 +152,24 @@ export function DetalhesModelo({ documentoId, sugestaoId }: { documentoId: strin
   const textoGrupo = (linhas: [string, string][]) => linhas.map(([k, v]) => `${k}: ${v}`).join("\n")
   const textoFeatures = features ? JSON.stringify(features, null, 2) : ""
   const textoResposta = dados ? JSON.stringify(dados.resposta, null, 2) : ""
+  const textoRequisicao = dados?.requisicao ? JSON.stringify(dados.requisicao, null, 2) : ""
   const textoExames = dados
     ? [
         `Encontrados pelo OCR (${dados.exames_ocr.length}):\n  ${dados.exames_ocr.join("\n  ") || "—"}`,
         `Previstos no BRNET (${dados.exames_brnet.length}):\n  ${dados.exames_brnet.join("\n  ") || "—"}`,
         `Faltantes: ${dados.exames_faltantes.join(", ") || "nenhum"}`,
+        `Faltantes com o laudo no documento (não seguram a conduta): ${
+          (dados.faltantes_encontrados ?? [])
+            .map((f) => `${f.exame} (${f.motivo === "valor_lido" ? "valor lido" : "revisor"})`)
+            .join(", ") || "nenhum"
+        }`,
       ].join("\n\n")
     : ""
   const textoOcr = dados?.texto_ocr || "Sem texto do OCR."
   const textoTudo = dados
     ? [
         textoIds,
+        ...(textoRequisicao ? [`## Requisição enviada ao ml-exams (POST /prever, JSON)\n${textoRequisicao}`] : []),
         ...grupos.map(([nome, linhas]) => `## ${nome}\n${textoGrupo(linhas)}`),
         `## Todas as features (JSON)\n${textoFeatures}`,
         `## Resposta do ml-exams (JSON)\n${textoResposta}`,
@@ -185,6 +221,19 @@ export function DetalhesModelo({ documentoId, sugestaoId }: { documentoId: strin
               {dados.erro ? ` · ${dados.erro}` : ""}
             </dd>
           </dl>
+
+          {dados.requisicao && (
+            <details>
+              <summary>
+                Requisição enviada ao ml-exams (POST /prever, JSON) <BotaoCopiar texto={textoRequisicao} />
+              </summary>
+              <p className="tech-msg">
+                {resumoRequisicao(dados.requisicao)}. É o corpo exato da chamada; o token de acesso vai no cabeçalho e
+                não aparece aqui. Texto do documento, nome e CPF não são enviados.
+              </p>
+              <pre>{textoRequisicao}</pre>
+            </details>
+          )}
 
           {features ? (
             <>

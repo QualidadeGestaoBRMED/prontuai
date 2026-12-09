@@ -182,6 +182,8 @@ export function ModalRevisaoAso({
 }: ModalRevisaoAsoProps) {
   const id = documento?.documento_id ?? null
   const aberto = !!documento
+  // O documento aberto alarga o cartão: as setas de fora vão para a nova borda.
+  const [documentoAberto, setDocumentoAberto] = useState(false)
 
   // ← e → vão ao documento anterior e ao próximo, como na Checagem. Não valem enquanto o médico digita ou escolhe
   // a conduta (as setas andam entre as opções), com outro diálogo aberto ou com tecla de apoio.
@@ -208,7 +210,12 @@ export function ModalRevisaoAso({
   const lida = id ? normalidadeJaLida(id) : undefined
   const normalidadeDaRota = useNormalidade(lida === undefined ? id : null)
   const normalidade: EstadoNormalidade = useMemo(
-    () => (lida === undefined ? normalidadeDaRota : lida ? { fase: "pronta", porExame: lida } : { fase: "indisponivel" }),
+    () =>
+      lida === undefined
+        ? normalidadeDaRota
+        : lida
+          ? { fase: "pronta", porExame: lida.porExame, encontrados: lida.encontrados }
+          : { fase: "indisponivel" },
     [lida, normalidadeDaRota],
   )
   const localizacoes = useLocalizacoes(id)
@@ -221,7 +228,8 @@ export function ModalRevisaoAso({
 
   const analise = useMemo(() => {
     if (!documento || normalidade.fase === "carregando") return null
-    const base = montarAnalise(documento, normalidade.fase === "pronta" ? normalidade.porExame : null, localizacoes.porExame)
+    const pronta = normalidade.fase === "pronta" ? normalidade : null
+    const base = montarAnalise(documento, pronta?.porExame ?? null, localizacoes.porExame, pronta?.encontrados)
     return {
       ...base,
       contexto: {
@@ -275,6 +283,7 @@ export function ModalRevisaoAso({
             posicaoNaLista={entreDocumentos ? `${entreDocumentos.posicao} de ${entreDocumentos.total}` : undefined}
             condutaCarregando={condutaCarregando}
             onRegistrar={registrar}
+            onDocumentoAberto={setDocumentoAberto}
           />
         ) : (
           // Enquanto a leitura de normalidade chega: a tela abriria sem os
@@ -308,8 +317,9 @@ export function ModalRevisaoAso({
               type="button"
               variant="secondary"
               size="icon"
-              className="pointer-events-auto fixed top-1/2 z-[60] size-11 -translate-y-1/2 rounded-full shadow-lg disabled:opacity-30 max-[1100px]:!hidden"
-              style={{ [lado]: "max(18px, calc((100vw - 1432px) / 2 + 18px))" }}
+              className="pointer-events-auto fixed top-1/2 z-[60] size-11 -translate-y-1/2 rounded-full shadow-lg transition-[left,right] duration-[250ms] disabled:opacity-30 max-[1100px]:!hidden"
+              // Na faixa de 76px ao lado do cartão (`.tm.com-setas .shell`), que alarga com o documento aberto.
+              style={{ [lado]: `max(18px, calc((100vw - ${documentoAberto ? 1952 : 1432}px) / 2 + 18px))` }}
               disabled={!acao}
               onClick={acao}
               aria-label={rotulo}

@@ -4,21 +4,21 @@ import { useEffect, useState } from "react"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import type { NormalidadeDocumento } from "@/types/normalidade"
-import type { NormalidadePorExame } from "./documento-medico"
+import type { LeituraMedico } from "./documento-medico"
 
 /**
  * As leituras que a lista já trouxe, para o modal abrir sem pedir de novo (a rota calcula na hora, ~0,5 s). Vale
  * enquanto a página está aberta, como as próprias leituras da lista, que o refresh não repete.
  */
-const jaLidas = new Map<string, NormalidadePorExame | null>()
+const jaLidas = new Map<string, LeituraMedico | null>()
 
 /** A leitura que a lista já trouxe; `undefined` se ainda não chegou. */
-export function normalidadeJaLida(id: string): NormalidadePorExame | null | undefined {
+export function normalidadeJaLida(id: string): LeituraMedico | null | undefined {
   return jaLidas.get(id)
 }
 
 /** `undefined` enquanto carrega; `null` se a rota falhou ou está desligada. */
-export type NormalidadesDaPagina = Record<string, NormalidadePorExame | null | undefined>
+export type NormalidadesDaPagina = Record<string, LeituraMedico | null | undefined>
 
 /**
  * A leitura de normalidade de cada documento da página, para a coluna "Pontos
@@ -38,11 +38,14 @@ export function useNormalidadesDaPagina(ids: string[]): NormalidadesDaPagina {
         .then(async (resposta) => {
           if (!resposta.ok) throw new Error(String(resposta.status))
           const dados: NormalidadeDocumento = await resposta.json()
-          const porExame = dados.habilitada
-            ? Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros]))
+          const leitura: LeituraMedico | null = dados.habilitada
+            ? {
+                porExame: Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros])),
+                encontrados: dados.faltantes_encontrados ?? [],
+              }
             : null
-          jaLidas.set(id, porExame)
-          setLidas((l) => ({ ...l, [id]: porExame }))
+          jaLidas.set(id, leitura)
+          setLidas((l) => ({ ...l, [id]: leitura }))
         })
         .catch(() => {
           setLidas((l) => ({ ...l, [id]: null }))
