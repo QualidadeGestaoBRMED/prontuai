@@ -8,8 +8,10 @@ Normalidade e alteração de exames.
   Não depende do BRNET: sem Comparação Detalhada (expedição já fechada, pedido
   não encontrado, consulta fora do ar), lê pelos exames achados no próprio PDF
   e responde `origem="documento"`.
-- `GET /normalidade/parametros`: a tela de Normalidade, só leitura. Decisão da
-  Saúde em 28/10/2026: não se cadastra faixa de referência.
+- `GET /normalidade/parametros`: os parâmetros que o ProntuAI lê, só leitura.
+  Decisão da Saúde em 28/10/2026: não se cadastra faixa de referência. A tela
+  que os listava saiu em 09/12/2026 (#147), porque a faixa vem sempre do laudo;
+  a rota fica para a tela poder voltar.
 
 É só informação para quem checa: nada aqui muda status, faltantes ou decisão.
 O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clínica.
