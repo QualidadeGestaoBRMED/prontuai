@@ -90,3 +90,44 @@ def test_creatinina_acima_vira_feature_acima_e_dispara_a_regra():
     texto = "Sexo: Masculino\nIdade: 43 anos\n" + CREATININA.format(valor="1,32")
     f = cs.features_do_documento(texto, "2026-12-01", [], [])
     assert f["creatinina__status"] == "acima" and (f["creatinina__ref_min"], f["creatinina__ref_max"]) == (0.84, 1.25)
+
+
+# Glicemia: formatos de laboratório medidos em 09/12/2026 (772 glicemias lidas ficavam sem referência).
+def _glic(depois, idade=40):
+    lida = leitor.ler_valores("GLICOSE\nRESULTADO: 88 mg/dL\n" + depois, idade_paciente=idade)["glicemia"]
+    return (lida.faixa.minimo, lida.faixa.maximo, lida.faixa.teto_exclusivo) if lida.faixa else None
+
+
+def test_glicemia_duas_classes_sem_rotulo_vale_a_primeira():
+    assert _glic("70,0 A 99 MG/DL\n100 A 126 MG/DL\nSUGERIMOS CURVA GLICEMICA") == (70.0, 99.0, False)
+
+
+def test_glicemia_rotulo_normal_depois_da_faixa():
+    assert _glic("65,0 A 99,0 MG/DL NORMAL\n100,0 A 125,0 MG/DL ALTERADO INVESTIGAR\n> 126,0 MG/DL SUGERE DIABETES") \
+        == (65.0, 99.0, False)
+
+
+def test_glicemia_normal_na_tabela_de_diagnostico():
+    assert _glic("VALOR DE REFERENCIA GLICEMIA EM JEJUM NORMAL 70 A 99 MG/DL DIAGNOSTICO DE DIABETES\n"
+                 "NORMAL INFERIOR A 100 MG/DL PRE-DIABETES 100 A 125 MG/DL")[:2] == (70.0, 99.0)
+
+
+def test_glicemia_jejum_e_sem_jejum():
+    assert _glic("EM JEJUM 65 A 99 MG/DL\nSEM JEJUM 70 A 140 MG/DL") == (65.0, 99.0, False)
+
+
+def test_glicemia_so_pre_diabetes_impresso():
+    assert _glic("GLICEMIA DE JEJUM ENTRE 100 MG/DL E 125 MG/DL CONDICAO ANTERIORMENTE DENOMINADA GLICEMIA DE "
+                 "JEJUM ALTERADA, HOJE PRE-DIABETES.") == (None, 100.0, True)
+
+
+def test_glicemia_adulto_e_acima_de_60():
+    tabela = ("CRIANCA 60,0 A 100,0\nADULTO 70,0 A 105,0\n> 60 ANOS 80,0 A 115,0\n> 70 ANOS 83,0 A 110,0\n"
+              "COMENTARIO SEGUNDO OS CRITERIOS")
+    assert _glic(tabela, 40)[:2] == (70.0, 105.0)
+    assert _glic(tabela, 64)[:2] == (80.0, 115.0)
+    assert _glic(tabela, 75)[:2] == (83.0, 110.0)
+
+
+def test_glicemia_idade_em_meses():
+    assert _glic("VALORES DE REFERENCIA SUPERIOR A 1 MES 70 A 99 MG/DL RESULTADOS ANTERIORES 93 MG/DL")[:2] == (70.0, 99.0)

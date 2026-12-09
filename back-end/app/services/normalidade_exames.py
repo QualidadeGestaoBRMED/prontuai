@@ -512,9 +512,11 @@ _RX_MILHAR_COM_ESPACO = re.compile(r"(?<![A-Z\d.,/])([1-9]\d{0,2}) (\d{3})(?![\d
 # Também a tabela só por idade ("DE 18 A 59 ANOS: 74 A 100 MG/DL ACIMA DE 60 ANOS: 75 A 121"), que ficava sem faixa.
 _RX_ROTULO_IDADE = re.compile(
     r"(?:\b(?P<sexo>HOMEM|HOMENS|MASCULINO|MULHER|MULHERES|FEMININO)\b\s*[:\-]?\s*)?"
-    r"(?:\bDE\s+)?(?:(?<![\d,.])(?P<de>\d{1,3})\s*(?:A|ATE)\s*(?P<ate>\d{1,3})\s*ANOS"
-    r"|\b(?:ATE|ABAIXO DE|MENOR(?:ES)? (?:DE|QUE))\s*(?P<teto>\d{1,3})\s*ANOS"
-    r"|(?:\b(?:ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE))|>\s?=?)\s*(?P<piso>\d{1,3})\s*ANOS)"
+    r"(?:\bDE\s+)?(?:(?<![\d,.])(?P<de>\d{1,3})\s*(?:A|ATE)\s*(?P<ate>\d{1,3})\s*(?P<u1>ANOS|MES(?:ES)?)"
+    r"|\b(?:ATE|ABAIXO DE|MENOR(?:ES)? (?:DE|QUE))\s*(?P<teto>\d{1,3})\s*(?P<u2>ANOS|MES(?:ES)?)"
+    r"|(?:\b(?:ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE))|>\s?=?)\s*(?P<piso>\d{1,3})\s*(?P<u3>ANOS|MES(?:ES)?)"
+    r"|(?<![\d,.])(?P<desde>\d{1,3})\s*(?P<u4>ANOS|MES(?:ES)?) (?:E|OU) (?:ACIMA|MAIS)"
+    r"|\b(?P<adulto>ADULTOS?)(?!\s*\(?\s*(?:HOMENS?|MULHER(?:ES)?|MASCULINO|FEMININO)))"
     r"\b(?:\s+DE\s+IDADE)?\s*[:\-]?\s*")
 _RX_FAIXA_DA_LINHA = re.compile(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
 
@@ -531,29 +533,81 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
     if idade is None:
         return None
     linhas = [(m, r) for m in _RX_ROTULO_IDADE.finditer(texto) if (r := _RX_FAIXA_DA_LINHA.match(texto, m.end()))]
+    # Só "ADULTO", sem nenhuma linha com idade: não é tabela por idade, e a leitura de sempre trata.
+    linhas = [(m, r) for m, r in linhas if not m.group("adulto")] if all(m.group("adulto") for m, _ in linhas) else linhas
     if not linhas:
         return None
-    com_sexo = [bool(m.group("sexo")) for m, _ in linhas]
+    com_sexo = [bool(m.group("sexo")) for m, _ in linhas if not m.group("adulto")]
     if any(com_sexo) and not all(com_sexo):
         return None
     if not any(com_sexo) and (_RX_HOMEM.search(texto) or _RX_MULHER.search(texto)):
         return None  # "MASCULINO 15 a 16 anos ... > 19 anos": a idade é de um bloco de sexo, leitura de sempre
     if any(com_sexo) and sexo is None:
         return None
-    faixas = set()
+    # Linhas que valem para o paciente, pela idade em que começam: "ADULTO 70 A 105 > 60 ANOS 80 A 115" dá as duas a
+    # quem tem 64, e vale a mais específica (> 60). Empate com faixas diferentes é dúvida: None.
+    validas: dict[float, set] = {}
     for m, r in linhas:
         if m.group("sexo") and ("F" if m.group("sexo").startswith(("MUL", "FEM")) else "M") != sexo:
             continue
-        if m.group("de"):
-            dentro = int(m.group("de")) <= idade <= int(m.group("ate"))
+        unidade = m.group("u1") or m.group("u2") or m.group("u3") or m.group("u4") or "ANOS"
+        divisor = 12 if unidade.startswith("MES") else 1
+        if m.group("adulto"):
+            dentro, desde = idade >= 18, 18
+        elif m.group("de"):
+            desde = int(m.group("de")) / divisor
+            dentro = desde <= idade <= int(m.group("ate")) / divisor
         elif m.group("teto"):
-            dentro = idade <= int(m.group("teto"))
+            dentro, desde = idade <= int(m.group("teto")) / divisor, 0
+        elif m.group("desde"):
+            desde = int(m.group("desde")) / divisor
+            dentro = idade >= desde
         else:
-            dentro = idade > int(m.group("piso"))
+            desde = int(m.group("piso")) / divisor
+            dentro = idade > desde
         faixa = _intervalo(p, r) if dentro else None
         if faixa is not None:
-            faixas.add(faixa)
+            validas.setdefault(desde, set()).add(faixa)
+    if not validas:
+        return None
+    faixas = validas[max(validas)]
     return faixas.pop() if len(faixas) == 1 else None
+
+
+# Glicemia sem a faixa normal escrita do jeito de sempre (09/12/2026: 772 de 3.410 glicemias lidas ficavam sem
+# referência, entre elas 175 e 259 mg/dL). Só quando nada mais foi lido; cada forma é a impressa pelo laboratório:
+#   "EM JEJUM 65 A 99 MG/DL SEM JEJUM 70 A 140"          → a de jejum (o ASO colhe em jejum);
+#   "NORMAL 70 A 99 MG/DL" / "NORMAL INFERIOR A 100"      → a linha do normal na tabela de diagnóstico;
+#   "70,0 A 99 MG/DL 100 A 126 MG/DL" (sem rótulo)       → duas classes encostadas: a primeira é a normal;
+#   "ENTRE 100 MG/DL E 125 MG/DL ... PRE-DIABETES"        → só o pré-diabetes impresso: normal é abaixo de 100.
+_RX_GLIC_JEJUM = re.compile(rf"(?<!SEM )\b(?:EM|COM) JEJUM\W{{0,4}}{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
+_RX_GLIC_NORMAL = re.compile(rf"\bNORMAL\W{{0,4}}(?:DE\s+)?{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
+_RX_GLIC_NORMAL_TETO = re.compile(rf"\bNORMAL\W{{0,4}}(?:INFERIOR A|MENOR (?:QUE|DE)|ABAIXO DE|<)\s*{_NUM_REF}(?![\d])")
+_RX_GLIC_CLASSES = re.compile(rf"^\W*(?:MG\s?/\s?DL\W*)?{_NUM_REF}\s*(?:A|-)\s*{_NUM_REF}\s*MG\s?/\s?DL\W*(?:NORMAL\W*)?"
+                              rf"{_NUM_REF}\s*(?:A|-)\s*\d")
+_RX_GLIC_PRE_DIABETES = re.compile(r"(?:ENTRE\s*)?\b100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b.{0,160}?PRE-?\s?DIABET"
+                                   r"|PRE-?\s?DIABET\w*\W{0,25}100\s*(?:MG\s?/\s?DL)?\s*(?:E|A|-|ATE)\s*12[56]\b")
+
+
+# "65,0 A 99,0 MG/DL NORMAL 100,0 A 125,0 MG/DL ALTERADO": o rótulo vem DEPOIS da faixa, e "NORMAL 100 A 125" lido
+# pela frente dava o pré-diabetes como normal (18 glicemias normais saíam abaixo na medição de 09/12).
+_RX_GLIC_NORMAL_DEPOIS = re.compile(rf"{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}\s*(?:MG\s?/\s?DL)?\W{{0,3}}NORMAL\b")
+
+
+def _faixa_glicemia(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
+    for rx in (_RX_GLIC_NORMAL_DEPOIS, _RX_GLIC_JEJUM, _RX_GLIC_NORMAL):
+        m = rx.search(texto)
+        if m and (faixa := _intervalo(p, m)) is not None:
+            return faixa
+    m = _RX_GLIC_NORMAL_TETO.search(texto)
+    if m and _no_lugar_certo(p, None, _numero(m.group(1))):
+        return FaixaLaudo(None, _numero(m.group(1)), True)
+    m = _RX_GLIC_CLASSES.match(texto)
+    if m and 0 <= _numero(m.group(3)) - _numero(m.group(2)) <= 2 and (faixa := _intervalo(p, m)) is not None:
+        return faixa
+    if _RX_GLIC_PRE_DIABETES.search(texto):
+        return FaixaLaudo(None, 100.0, True)
+    return None
 
 
 def _faixa_no_texto(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
@@ -796,6 +850,8 @@ def _ler(markdown: str, idade_paciente: Optional[float] = None,
                                                      idade_paciente)
                 if pela_idade is not None:
                     faixa = pela_idade
+                if faixa is None and chave == "glicemia":
+                    faixa = _faixa_glicemia(p, norm[fim_valor:min(outro, fim_valor + 700)])
                 leituras[chave] = Leitura(chave, p.nome, p.unidade, valor, texto, m.span(), (ini + a, fim_valor), faixa)
                 break
     return leituras, norm, inicios
