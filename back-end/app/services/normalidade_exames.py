@@ -41,8 +41,11 @@ import os
 import re
 import unicodedata
 from bisect import bisect_right
+from datetime import date
 from dataclasses import dataclass
 from typing import Any, Iterable, NamedTuple, Optional
+
+from app.services.conduta.leitores import paciente as _paciente
 
 from app.services import layout_ocr
 
@@ -502,6 +505,57 @@ def _intervalo(p: Parametro, m: re.Match) -> Optional[FaixaLaudo]:
 _RX_MILHAR_COM_ESPACO = re.compile(r"(?<![A-Z\d.,/])([1-9]\d{0,2}) (\d{3})(?![\d.,])")
 
 
+# Tabela em que cada linha diz o sexo e a idade, embaralhada pelo OCR (09/12/2026, creatinina de um laudo da Modec):
+# "MULHERES : 0,66 A 1,09 ... HOMENS ATE 50 ANOS 0,84 A 1,25 MG/DL MULHERES MAIORES DE 18 ANOS: 51 ML/MIN ...
+# HOMENS ACIMA DE 50 ANOS 0,81 A 1,44". A leitura pelo "adulto" pegava o "maiores de 18 anos" das mulheres e caía na
+# faixa de acima de 50 para um homem de 43: 1,32 saía normal e a regra da empresa para creatinina acima não disparava.
+# Também a tabela só por idade ("DE 18 A 59 ANOS: 74 A 100 MG/DL ACIMA DE 60 ANOS: 75 A 121"), que ficava sem faixa.
+_RX_ROTULO_IDADE = re.compile(
+    r"(?:\b(?P<sexo>HOMEM|HOMENS|MASCULINO|MULHER|MULHERES|FEMININO)\b\s*[:\-]?\s*)?"
+    r"(?:\bDE\s+)?(?:(?<![\d,.])(?P<de>\d{1,3})\s*(?:A|ATE)\s*(?P<ate>\d{1,3})\s*ANOS"
+    r"|\b(?:ATE|ABAIXO DE|MENOR(?:ES)? (?:DE|QUE))\s*(?P<teto>\d{1,3})\s*ANOS"
+    r"|(?:\b(?:ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE))|>\s?=?)\s*(?P<piso>\d{1,3})\s*ANOS)"
+    r"\b(?:\s+DE\s+IDADE)?\s*[:\-]?\s*")
+_RX_FAIXA_DA_LINHA = re.compile(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])")
+
+
+def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
+                            idade: Optional[float]) -> Optional[FaixaLaudo]:
+    """
+    Numa tabela em que cada linha traz o rótulo da idade (e às vezes o do sexo)
+    seguido da faixa, a faixa da linha que bate com o paciente. Toda dúvida vira
+    None e a leitura de sempre decide: sem idade do paciente, linhas com e sem
+    sexo misturadas, tabela só por idade dentro de um bloco de sexo, ou duas
+    linhas que batem com faixas diferentes.
+    """
+    if idade is None:
+        return None
+    linhas = [(m, r) for m in _RX_ROTULO_IDADE.finditer(texto) if (r := _RX_FAIXA_DA_LINHA.match(texto, m.end()))]
+    if not linhas:
+        return None
+    com_sexo = [bool(m.group("sexo")) for m, _ in linhas]
+    if any(com_sexo) and not all(com_sexo):
+        return None
+    if not any(com_sexo) and (_RX_HOMEM.search(texto) or _RX_MULHER.search(texto)):
+        return None  # "MASCULINO 15 a 16 anos ... > 19 anos": a idade é de um bloco de sexo, leitura de sempre
+    if any(com_sexo) and sexo is None:
+        return None
+    faixas = set()
+    for m, r in linhas:
+        if m.group("sexo") and ("F" if m.group("sexo").startswith(("MUL", "FEM")) else "M") != sexo:
+            continue
+        if m.group("de"):
+            dentro = int(m.group("de")) <= idade <= int(m.group("ate"))
+        elif m.group("teto"):
+            dentro = idade <= int(m.group("teto"))
+        else:
+            dentro = idade > int(m.group("piso"))
+        faixa = _intervalo(p, r) if dentro else None
+        if faixa is not None:
+            faixas.add(faixa)
+    return faixas.pop() if len(faixas) == 1 else None
+
+
 def _faixa_no_texto(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
     """
     A faixa de adulto impressa logo depois do resultado, ou None. Errar aqui marca
@@ -695,7 +749,12 @@ def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
     return " ".join(partes), inicios
 
 
-def _ler(markdown: str) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
+def _ler(markdown: str, idade_paciente: Optional[float] = None,
+         data_documento: Optional[str] = None) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
+    # A idade escolhe a faixa nas tabelas por idade (_faixa_por_sexo_e_idade). Sem ela, a do próprio documento:
+    # nascimento contra a data do documento (ou hoje), senão a idade impressa.
+    if idade_paciente is None:
+        idade_paciente = _paciente.idade(markdown or "", data_documento or date.today().isoformat())[0]
     norm, inicios = _texto_normalizado(markdown)
     fronteiras = [m.start() for m in _RX_FRONTEIRA.finditer(norm)]
     sexo = _sexo_do_documento(norm)
@@ -730,14 +789,22 @@ def _ler(markdown: str) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]
                     )
                     if estendida != seguinte:
                         faixa = _faixa_do_laudo(p, norm[fim_valor:estendida], sexo)
+                # A linha da tabela com o sexo e a idade do paciente vale mais que a faixa lida acima (que pega o
+                # primeiro "adulto" ou "maiores de 18"). Até o próximo parâmetro de outro nome, no máximo 700 letras.
+                outro = next((f for f in fronteiras if f >= fim_valor and not _RX_NOME[chave].match(norm, f)), len(norm))
+                pela_idade = _faixa_por_sexo_e_idade(p, norm[fim_valor:min(outro, fim_valor + 700)], sexo,
+                                                     idade_paciente)
+                if pela_idade is not None:
+                    faixa = pela_idade
                 leituras[chave] = Leitura(chave, p.nome, p.unidade, valor, texto, m.span(), (ini + a, fim_valor), faixa)
                 break
     return leituras, norm, inicios
 
 
-def ler_valores(markdown: str) -> dict[str, Leitura]:
+def ler_valores(markdown: str, idade_paciente: Optional[float] = None,
+                data_documento: Optional[str] = None) -> dict[str, Leitura]:
     """O primeiro resultado legível de cada parâmetro no documento."""
-    return _ler(markdown)[0]
+    return _ler(markdown, idade_paciente, data_documento)[0]
 
 
 # ---------------------------------------------------------------------------
