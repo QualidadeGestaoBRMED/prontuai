@@ -1079,7 +1079,7 @@ class PostgresUserDatabase:
             existing = session.query(UserModel).filter(UserModel.email == email).first()
             if existing:
                 if existing.is_active:
-                    raise ValueError(f"User with email {email} already exists")
+                    raise ValueError(f"Usuário com o e-mail {email} já existe")
                 # Reativa usuário inativo
                 existing.name = name
                 existing.role = role
