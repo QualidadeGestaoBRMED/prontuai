@@ -56,6 +56,12 @@ function normalizar(texto: string): string {
   return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
+const ATIVIDADE: Record<string, string> = {
+  nr_10: "NR-10", nr_30: "NR-30", nr_33: "NR-33", nr_35: "NR-35", nr_37: "NR-37",
+  condutor_ab: "condutor A/B", condutor_cde: "condutor C/D/E", operador_equipamento_pesado: "equipamento pesado",
+};
+const rotuloAtividade = (a: string) => ATIVIDADE[a] ?? a;
+
 export default function RegrasCondutaPage() {
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
@@ -142,7 +148,7 @@ export default function RegrasCondutaPage() {
       // Regra sem tipo (nulo) vale para todos, então aparece em qualquer filtro.
       if (tipo !== TODOS && r.tipos_exame !== null && !r.tipos_exame.includes(tipo as TipoExame)) return false;
       if (!termo) return true;
-      return normalizar(`${r.exame} ${r.alteracao} ${r.referencia ?? ""} ${r.observacao ?? ""}`).includes(termo);
+      return normalizar(`${r.exame} ${r.alteracao} ${r.referencia_gerada ?? r.referencia ?? ""} ${r.observacao ?? ""}`).includes(termo);
     });
   }, [detalhe, busca, tipo, mostrarDesativadas]);
 
@@ -408,9 +414,21 @@ export default function RegrasCondutaPage() {
                           </td>
                           <td className="px-4 py-3 min-w-[140px] text-gray-700">
                             {r.tipos_exame ? r.tipos_exame.join(", ") : <span className="text-gray-400">Todos</span>}
+                            {r.atividades && (
+                              <div className="mt-1 text-xs text-gray-500">Só {r.atividades.map(rotuloAtividade).join(", ")}</div>
+                            )}
                           </td>
                           <td className="px-4 py-3 min-w-[220px] max-w-[360px] text-gray-700">
-                            {r.referencia && <div className="font-medium">{r.referencia}</div>}
+                            {r.pendente ? (
+                              <Badge variant="secondary" className="mb-1 bg-red-50 text-red-800">Pendente: sem critério</Badge>
+                            ) : (
+                              r.modo === "manual" && (
+                                <Badge variant="secondary" className="mb-1 bg-amber-50 text-amber-900">Manual: o médico confere</Badge>
+                              )
+                            )}
+                            {(r.referencia_gerada ?? r.referencia) && (
+                              <div className="font-medium">{r.referencia_gerada ?? r.referencia}</div>
+                            )}
                             {r.observacao && <div className="text-xs text-gray-500 mt-0.5">{r.observacao}</div>}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap text-right">

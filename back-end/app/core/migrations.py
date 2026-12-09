@@ -274,6 +274,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 024 necessária: tabela documento_alteracoes não existe")
             migrations_needed.append("024_add_documento_alteracoes.sql")
 
+        # Verificar migration 025: achado da regra manual (critério estruturado nas regras de conduta, 09/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='conduta_regras_empresa' AND column_name='campos_manuais'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 025 necessária: coluna campos_manuais das regras de conduta não existe")
+            migrations_needed.append("025_add_campos_manuais_regras.sql")
+
         cursor.close()
         conn.close()
 

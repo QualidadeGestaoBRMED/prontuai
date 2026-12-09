@@ -43,11 +43,17 @@ const BOOLEANOS = new Set(["reter_aso", "encaminhar", "comunicado", "avaliar_ind
 function formatar(valor: unknown, campo?: string): string {
   if (valor === null || valor === undefined || valor === "") {
     if (campo === "tipos_exame") return "Todos";
+    if (campo === "atividades") return "Qualquer";
+    if (campo === "condicao") return "sem critério (manual)";
+    if (campo === "campos_manuais") return "pelo nome do exame";
     if (campo && BOOLEANOS.has(campo)) return "Não define";
     return "vazio";
   }
+  // O critério muda junto com a referência gerada dele, que aparece na linha "Referência".
+  if (campo === "condicao") return "critério estruturado (ver Referência)";
   if (valor === true) return "Sim";
   if (valor === false) return "Não";
+  if (Array.isArray(valor) && !valor.length && campo === "campos_manuais") return "só alerta, sem campo";
   if (Array.isArray(valor)) return valor.join(", ");
   if (typeof valor === "number") return valor.toLocaleString("pt-BR");
   return String(valor);

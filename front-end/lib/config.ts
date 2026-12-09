@@ -74,6 +74,7 @@ export const API_ENDPOINTS = {
 
   // Regras de conduta por empresa (Administração › Regras de Conduta)
   CONDUTA_REGRAS_EMPRESAS: `${API_PROXY_BASE}/v1/conduta-regras/empresas`,
+  CONDUTA_REGRAS_CRITERIO_CATALOGO: `${API_PROXY_BASE}/v1/conduta-regras/criterio/catalogo`,
   CONDUTA_REGRAS_EMPRESA: (id: string) => `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}`,
   CONDUTA_REGRAS_EMPRESA_ATIVO: (id: string) =>
     `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}/ativo`,

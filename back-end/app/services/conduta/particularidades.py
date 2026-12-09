@@ -187,6 +187,15 @@ class RegraCondicao:
     tipos_exame: tuple[str, ...]
     atividades: tuple[str, ...]
     condicao: Any
+    # Regra manual: o achado que ela cobre, gravado na tela (migration 025); None = pelo nome do exame.
+    campos_manuais: Optional[tuple[str, ...]] = None
+
+    @property
+    def campos_do_achado(self) -> list[str]:
+        """Features da regra manual (contrato v6, regras_manuais[].campos): as da tela, senão pelo nome do exame."""
+        if self.campos_manuais is not None:
+            return list(self.campos_manuais)
+        return campos_da_regra_manual(self.exame, self.alteracao)
 
     @property
     def texto(self) -> str:
@@ -231,6 +240,7 @@ def carregar(session: Session) -> Regras:
             referencia=r.referencia, observacao=r.observacao, reter_aso=r.reter_aso, encaminhar=r.encaminhar,
             comunicado=r.comunicado, avaliar_individualmente=r.avaliar_individualmente,
             tipos_exame=tuple(r.tipos_exame or ()), atividades=tuple(r.atividades or ()), condicao=r.condicao,
+            campos_manuais=tuple(r.campos_manuais) if r.campos_manuais is not None else None,
         ))
     empresas = tuple(
         EmpresaConduta(
@@ -253,7 +263,7 @@ def versao(limites: Mapping[str, float], desligados, empresas) -> str:
              "regras": [[r.ordem, r.acoes, list(r.tipos_exame), list(r.atividades), r.condicao] for r in e.regras],
              # Regra manual: o que vai no caso (texto e campos, que dependem do mapa de exames) também versiona.
              "manuais": [[r.id, r.exame, r.acoes, list(r.tipos_exame), list(r.atividades), r.texto,
-                          campos_da_regra_manual(r.exame, r.alteracao)] for r in e.regras_manuais]}
+                          r.campos_do_achado] for r in e.regras_manuais]}
             for e in empresas
         ],
     }, sort_keys=True, ensure_ascii=False, default=str)
@@ -333,7 +343,7 @@ def regras_manuais(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[dict]:
     ela só aparece no alerta para o médico."""
     return [
         {"regra_id": f"empresa.{r.empresa_id}.{r.id}", "exame": r.exame,
-         "campos": campos_da_regra_manual(r.exame, r.alteracao), "acoes": r.acoes, "texto": r.texto}
+         "campos": r.campos_do_achado, "acoes": r.acoes, "texto": r.texto}
         for r in empresa.regras_manuais if r.acoes and _regra_vale(r, f, [])
     ]
 
@@ -359,7 +369,7 @@ def referencias_cliente(empresa: EmpresaConduta, f: Mapping[str, Any]) -> list[d
                     condicao_regra.avaliar(r.condicao, f) is True)
         for r in empresa.regras if _regra_vale(r, f, [])
     ]
-    saida += [_referencia(r, campos_da_regra_manual(r.exame, r.alteracao), None)
+    saida += [_referencia(r, r.campos_do_achado, None)
               for r in empresa.regras_manuais if _regra_vale(r, f, [])]
     return saida
 
