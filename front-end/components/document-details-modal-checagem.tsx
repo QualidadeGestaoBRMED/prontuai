@@ -28,6 +28,7 @@ import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoe
 import { cn } from "@/lib/utils"
 import { AvisoDeReenvio, EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { TagReenvio } from "@/components/tag-reenvio"
+import { centralizarDepoisDoPdf } from "@/lib/rolagem"
 
 // O que o destaque no PDF aponta: um exame (previsto no BRNET ou além do
 // previsto) ou um campo da Checklist de Campos.
@@ -51,10 +52,14 @@ function ItemChecklist({
   onLocalizar: () => void
 }) {
   // Como a lista de exames: ao passar de campo em campo pelo botão do PDF, a
-  // checklist rola até o campo em foco.
+  // checklist rola até o campo em foco; o clique no próprio campo não rola.
   const botao = useRef<HTMLButtonElement>(null)
+  const clicado = useRef(false)
   useEffect(() => {
-    if (selecionado) botao.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    const doClique = clicado.current
+    clicado.current = false
+    if (!selecionado || doClique) return
+    centralizarDepoisDoPdf(() => botao.current)
   }, [selecionado])
   if (!localizavel) {
     return <div className="flex items-center justify-between gap-2 rounded border px-3 py-2">{children}</div>
@@ -63,7 +68,10 @@ function ItemChecklist({
     <button
       ref={botao}
       type="button"
-      onClick={onLocalizar}
+      onClick={() => {
+        clicado.current = true
+        onLocalizar()
+      }}
       aria-pressed={selecionado}
       title="Ver no documento"
       className={cn(

@@ -18,6 +18,7 @@ import {
 import { DataAntiga, PessoaNoLaudo, TabelaComparacaoItem } from "@/types/process"
 import { ParametroLido, SituacaoParametro } from "@/types/normalidade"
 import { cn } from "@/lib/utils"
+import { centralizarDepoisDoPdf } from "@/lib/rolagem"
 
 // Define as props do componente, que agora recebe a tabela de comparação
 export interface ExamesComparativoTableProps {
@@ -340,14 +341,17 @@ export default function ExamesComparativoTable({
   const sortedExames = ordenarComparativo(tabela, mostrarEvidencia, normalidade?.porExame);
 
   // Quem passa de exame em exame pelo botão do PDF não está olhando a lista: ela
-  // rola junto, para a linha do exame em foco ficar à vista.
+  // rola junto, com a linha do exame em foco no meio. O clique na própria linha
+  // (ou no valor lido) não rola: ela já está à vista, e a lista sairia de baixo
+  // do cursor.
   const corpo = useRef<HTMLTableSectionElement>(null);
+  const clicado = useRef<string | null>(null);
   const exameAtivo = localizar?.ativo?.exame;
   useEffect(() => {
-    if (!exameAtivo) return;
-    corpo.current
-      ?.querySelector('tr[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const daLista = clicado.current === exameAtivo;
+    clicado.current = null;
+    if (!exameAtivo || daLista) return;
+    centralizarDepoisDoPdf(() => corpo.current?.querySelector('tr[aria-selected="true"]'));
   }, [exameAtivo]);
 
   return (
@@ -379,7 +383,14 @@ export default function ExamesComparativoTable({
             return (
               <TableRow
                 key={`${item.exame}-${index}`}
-                onClick={localizavel ? () => localizar?.onLocalizar(item.exame) : undefined}
+                onClick={
+                  localizavel
+                    ? () => {
+                        clicado.current = item.exame;
+                        localizar?.onLocalizar(item.exame);
+                      }
+                    : undefined
+                }
                 aria-selected={localizavel ? selecionado : undefined}
                 className={cn(
                   localizavel && "cursor-pointer",
@@ -412,7 +423,10 @@ export default function ExamesComparativoTable({
                       carregando={normalidade.carregando}
                       onLocalizar={
                         localizar?.onLocalizarValor
-                          ? (p) => localizar.onLocalizarValor?.(item.exame, p)
+                          ? (p) => {
+                              clicado.current = item.exame;
+                              localizar.onLocalizarValor?.(item.exame, p);
+                            }
                           : undefined
                       }
                       ativo={localizar?.ativo?.exame === item.exame ? localizar.ativo.parametro : null}
