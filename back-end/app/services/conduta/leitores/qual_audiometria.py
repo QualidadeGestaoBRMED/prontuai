@@ -69,6 +69,9 @@ _FIM_JANELA = re.compile(
     r"EXAME CLINICO|ELETROENCEFALO|TOXICOLOG|PRONTUARIO|DECLARACAO|TERMO DE|ENCAMINHAMENTO|"
     r"RESULTADO DE EXAMES|ORIENTACOES DE PREPARO|LAUDO DE (?!AUDIO)|FICHA MEDICA|LABORATORIO|ANALISES CLINICAS"
     r"|ESCLARECIMENTO|GLICEMIA|PSICO|EMOCIONA"
+    # Exame de equilíbrio (Romberg) logo depois do campo "Audiometria:" da anamnese (Modec, 09/12/2026): as opções
+    # de grau dele ("Alterações: ( Leve ( ) Moderado") viravam a conclusão da audiometria.
+    r"|EQUILIBRIO ESTATICO|PROVA DE ROMBERG"
 )
 _MARCADOR_LAUDO = re.compile(
     r"AUDIOMETRO|LIMIAR|\bDB\b|\bHZ\b|KHZ|ORELHA|OUVIDO|\bOD\b|\bOE\b|\bVA\b|\bVO\b|MEATOSCOPIA|FONOAUD"
@@ -91,6 +94,8 @@ _ROTULO_VAZIO = re.compile(r"\b[A-Z]+:\s*[\(\[\{]\s*[\)\]\}]")  # "Alterações:
 _CAIXA_VAZIA = re.compile(r"[\(\[\{]\s*[\)\]\}]\s*[A-Z][A-Z ./]{0,80}")  # "{)" = "( )" no OCR (23/11)
 # Rótulo de formulário sem valor ("PERDA AUDITIVA DE GRAU:", "CONCLUSÃO:"): não é resultado.
 _ROTULO_SEM_VALOR = re.compile(r"^[A-Z][A-Z .()/-]{0,40}:\s*$")
+# Linha de opções de grau com caixa ("Alterações: ( Leve ( ) Moderado ( ) Severo"): o OCR perde a marca; ilegível.
+_OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\s*MODERAD\w*\b.{0,12}\(\s*\)?\s*SEVER")
 _OPCAO = re.compile(
     r"(?:NORMAL|ALTERAD[OA]S?|ESTAVEL|AGRAVAMENTO|DESENCADEAMENTO|PIORA|MELHORA|REFERENCIAL|SEQUENCIAL"
     r"|(?:LIMIARES )?ACEITAVEIS|(?:NAO )?SUGESTIV[OA]S? DE (?:PAIR|PAINPSE|PERDA[A-Z ]*)|CONDUTIVA|NEUROSSENSORIAL"
@@ -174,7 +179,7 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
             for m in range(k, min(len(seg), k + 4)):
                 fora[m] = True
         elif (_FAIXA_DB.search(n) or _PERGUNTA.search(n) or _MEATO_ITEM.search(n) or n.count(";") >= 2
-              or _ROTULO_SEM_VALOR.match(n)):
+              or _ROTULO_SEM_VALOR.match(n) or _OPCOES_GRAU.search(n)):
             # n.count(";"): linha de opções "do tipo: ( ) neurossensorial; ( ) condutiva; ( ) mista;"
             # em que o OCR some com a caixa marcada e às vezes com a vazia -> ilegível, sai inteira.
             fora[k] = True

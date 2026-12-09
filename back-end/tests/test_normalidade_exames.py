@@ -88,9 +88,11 @@ def test_hemoglobina_nao_pega_glicada_nem_chcm():
 
 
 def test_numero_colado_em_unidade_nao_e_resultado():
-    # Tabela embaralhada: o "3" de "MILHOES/MM3" vinha seguido do "G/DL".
+    # Tabela embaralhada: o "3" de "MILHOES/MM3" vinha seguido do "G/DL". O 14,2 logo depois do nome é a
+    # hemoglobina (leitor unificado com o do treino, 09/12/2026); a faixa colada nele é a dos eritrócitos e não vale.
     md = "HEMOGLOBINA 14,2 4,70 A 6,00 MILHOES/MM3 G/DL HEMATOCRITO 42,8 %"
-    assert lido(md, "hemoglobina") is None
+    assert lido(md, "hemoglobina") == 14.2
+    assert ne.ler_valores(md)["hemoglobina"].faixa is None
 
 
 def test_plaquetas_formatos():

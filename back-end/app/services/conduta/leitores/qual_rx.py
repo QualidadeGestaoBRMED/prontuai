@@ -104,6 +104,21 @@ def _afirmado(frase: str, inicio: int) -> bool:
     return bool(_QUEBRA_NEGA.search(antes[nega[-1].end():]))
 
 
+# Rótulo que só nega, sozinho antes dos dois-pontos ("Ausência: De imagens sugestivas de listese ou espondilólise",
+# laudo da Modec, 09/12/2026): a frase seguinte herda a negação, senão a listese negada vira achado e retém o ASO.
+_SO_NEGA = re.compile(r"^\W*(?:AUSENCIA(?: DE)?|SEM|NAO HA|NAO SE OBSERVA\w*|NEGATIVO(?: PARA)?|INEXISTENCIA(?: DE)?)\W*$")
+
+
+def _frases(texto: str, separador: str = r"[.;:]\s") -> list[str]:
+    frases: list[str] = []
+    for frase in re.split(separador, texto):
+        if frases and _SO_NEGA.match(frases[-1]):
+            frases[-1] = f"{frases[-1]} {frase}"
+        else:
+            frases.append(frase)
+    return frases
+
+
 def _janelas(linhas: list[str], exame: str) -> list[list[str]]:
     out = []
     i = 0
@@ -153,7 +168,7 @@ _OIT_COMENTARIO = re.compile(r"\b4C\W{0,4}COMENTARIOS?\W{0,3}(.{0,400}?)(?=DATA 
 
 def _achados_afirmados(texto: str, exame: str = "rx_torax") -> set[str]:
     achados: set[str] = set()
-    for frase in re.split(r"[.;:/]\s", texto):
+    for frase in _frases(texto, r"[.;:/]\s"):
         for nome, rx in _ACHADOS[exame].items():
             for m in rx.finditer(frase):
                 if _afirmado(frase, m.start()):
@@ -209,7 +224,7 @@ def _ler_exame(linhas: list[str], exame: str) -> dict:
         if not _CORPO[exame].search(texto):
             continue
         laudo = "descritivo"
-        for frase in re.split(r"[.;:]\s", texto):
+        for frase in _frases(texto):
             for nome, rx in _ACHADOS[exame].items():
                 for m in rx.finditer(frase):
                     if _afirmado(frase, m.start()):

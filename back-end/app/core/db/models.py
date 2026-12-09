@@ -480,7 +480,10 @@ class CondutaSugestaoModel(Base):
     versao_features = Column(String, nullable=False)
     versao_modelo = Column(String, nullable=True)
     features = Column(JSONB, nullable=False)
-    resposta = Column(JSONB, nullable=True)
+    # none_as_null: a falha grava NULL do banco, não o `null` do JSON. Com o `null` do JSON, o filtro "tem
+    # resposta" (IS NOT NULL) deixava a falha passar como resposta guardada e o documento nunca mais chamava o
+    # ml-exams (10 casos na staging, 09/12/2026).
+    resposta = Column(JSONB(none_as_null=True), nullable=True)
     status_http = Column(Integer, nullable=True)
     erro = Column(String, nullable=True)
     duracao_ms = Column(Integer, nullable=True)

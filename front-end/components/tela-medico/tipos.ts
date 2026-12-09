@@ -18,7 +18,12 @@ export type TipoExame =
   | "MUDANCA_DE_RISCO"
   | "DEMISSIONAL"
 
-export type MotivoSemSugestao = "CONFIANCA_BAIXA" | "FORA_DO_PROTOCOLO" | "FALHA_NA_LEITURA" | "PEDIDO_DIVERGENTE"
+export type MotivoSemSugestao =
+  | "CONFIANCA_BAIXA"
+  | "FORA_DO_PROTOCOLO"
+  | "FALHA_NA_LEITURA"
+  | "PEDIDO_DIVERGENTE"
+  | "APTO_COM_RESTRICAO"
 
 export type Classificacao = "normal" | "alterado" | "inconclusivo"
 
@@ -167,6 +172,8 @@ export interface Analise {
   regras_disparadas?: RegraDisparada[]
   especialidades_sugeridas?: EspecialidadeSugerida[]
   regras_manuais_do_caso?: RegrasManuaisExame[]
+  /** O trecho em que o examinador registra "apto com restrições"; o ProntuAI não libera sozinho. */
+  restricao_examinador?: string | null
   /**
    * false enquanto riscos, atividade crítica e ficha médica não chegam ao
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).
