@@ -93,6 +93,8 @@ interface ListaAnalisesProps {
   paginacao: { page: number; totalPages: number; onPageChange: (page: number) => void }
   /** Quantas linhas cabem no bloco da tabela sem rolagem; a página usa como tamanho da página. */
   onLinhasPorPagina?: (linhas: number) => void
+  /** A ordem dos documentos na tela (já com busca e filtros): as setas da Revisão do ASO andam por ela. */
+  onOrdemVisivel?: (ids: string[]) => void
 }
 
 /**
@@ -112,6 +114,7 @@ export function ListaAnalises({
   clinica,
   paginacao,
   onLinhasPorPagina,
+  onOrdemVisivel,
 }: ListaAnalisesProps) {
   const [paciente, setPaciente] = useState("")
   const [cpf, setCpf] = useState("")
@@ -163,6 +166,14 @@ export function ListaAnalises({
     if (situacao === "registrado") return registrada
     return true
   })
+  // A ordem que o médico vê, para as setas do modal. A chave evita avisar de novo quando a lista só foi
+  // redesenhada, sem mudar de ordem.
+  const chaveOrdem = visiveis.map((d) => d.documento_id).join(",")
+  const onOrdemVisivelRef = useRef(onOrdemVisivel)
+  onOrdemVisivelRef.current = onOrdemVisivel
+  useEffect(() => {
+    onOrdemVisivelRef.current?.(chaveOrdem ? chaveOrdem.split(",") : [])
+  }, [chaveOrdem])
   const filtrando = !!(paciente.trim() || cpf.trim() || situacao !== "all" || data.value || clinica.value !== "all")
 
   return (

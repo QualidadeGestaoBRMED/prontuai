@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Loader2 } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { ChevronLeftIcon, ChevronRightIcon, Loader2 } from "lucide-react"
 import { useNormalidade, type EstadoNormalidade } from "@/components/comparacao-detalhada"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogPortal, DialogTitle } from "@/components/ui/dialog"
 import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -117,9 +118,19 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
   return sugestao
 }
 
+/** Anterior e próximo na ordem da lista; `onAnterior`/`onProximo` ausentes = ponta da lista. */
+export interface EntreDocumentos {
+  posicao: number
+  total: number
+  onAnterior?: () => void
+  onProximo?: () => void
+}
+
 interface ModalRevisaoAsoProps {
   documento: DocumentoAprovado | null
   onOpenChange: (open: boolean) => void
+  /** Setas para o documento anterior e o próximo da lista. Sem isto (aberto por link), não aparecem. */
+  entreDocumentos?: EntreDocumentos
   decisaoRegistrada?: SituacaoAso | null
   onRegistrar?: (decisao: DecisaoMedico) => void
 }
@@ -162,8 +173,37 @@ function usePdf(documentoId: string | null): PdfDocumento | null {
  * normalidade pela faixa do laudo, a posição dos exames no PDF e a conduta
  * sugerida pelo modelo.
  */
-export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, onRegistrar }: ModalRevisaoAsoProps) {
+export function ModalRevisaoAso({
+  documento,
+  onOpenChange,
+  entreDocumentos,
+  decisaoRegistrada,
+  onRegistrar,
+}: ModalRevisaoAsoProps) {
   const id = documento?.documento_id ?? null
+  const aberto = !!documento
+
+  // ← e → vão ao documento anterior e ao próximo, como na Checagem. Não valem enquanto o médico digita ou escolhe
+  // a conduta (as setas andam entre as opções), com outro diálogo aberto ou com tecla de apoio.
+  const entreDocumentosRef = useRef(entreDocumentos)
+  entreDocumentosRef.current = entreDocumentos
+  useEffect(() => {
+    if (!aberto) return
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+      const alvo = e.target as HTMLElement | null
+      if (alvo?.closest("input, textarea, select, [contenteditable='true'], [role='slider']")) return
+      if (document.querySelectorAll("[role='dialog']").length > 1) return
+      const nav = entreDocumentosRef.current
+      const ir = e.key === "ArrowLeft" ? nav?.onAnterior : nav?.onProximo
+      if (!ir) return
+      e.preventDefault()
+      ir()
+    }
+    window.addEventListener("keydown", aoTeclar)
+    return () => window.removeEventListener("keydown", aoTeclar)
+  }, [aberto])
   // A leitura que a lista já trouxe abre o modal na hora; sem ela (link direto), a rota.
   const lida = id ? normalidadeJaLida(id) : undefined
   const normalidadeDaRota = useNormalidade(lida === undefined ? id : null)
@@ -219,6 +259,10 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
       <DialogContent
         aria-describedby={undefined}
         className="block !w-screen !h-svh !max-w-none !max-h-none p-0 gap-0 border-0 rounded-none bg-transparent shadow-none overflow-hidden [&>button:last-child]:hidden"
+        // As setas ficam fora do conteúdo, por cima da margem escura: clicar nelas não fecha a revisão.
+        onInteractOutside={(e) => {
+          if ((e.target as HTMLElement | null)?.closest?.("[data-nav-documento]")) e.preventDefault()
+        }}
       >
         {documento && analise ? (
           <TelaMedico
@@ -228,6 +272,7 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
             pdf={pdf}
             onFechar={() => onOpenChange(false)}
             decisaoRegistrada={decisaoRegistrada ?? sugestao.decisao_registrada ?? null}
+            posicaoNaLista={entreDocumentos ? `${entreDocumentos.posicao} de ${entreDocumentos.total}` : undefined}
             condutaCarregando={condutaCarregando}
             onRegistrar={registrar}
           />
@@ -249,6 +294,32 @@ export function ModalRevisaoAso({ documento, onOpenChange, decisaoRegistrada, on
           </div>
         )}
       </DialogContent>
+      {documento && entreDocumentos && (
+        <DialogPortal>
+          {/* Fora do conteúdo, na faixa dos lados. Em tela estreita (até 1100 px) o cartão ocupa tudo: ficam só as
+              teclas ← e →. O `pointer-events-auto` porque o Radix desliga o clique no <body> com o modal aberto. */}
+          {[
+            { lado: "left" as const, Icone: ChevronLeftIcon, acao: entreDocumentos.onAnterior, rotulo: "Documento anterior", dica: "Documento anterior (←)" },
+            { lado: "right" as const, Icone: ChevronRightIcon, acao: entreDocumentos.onProximo, rotulo: "Próximo documento", dica: "Próximo documento (→)" },
+          ].map(({ lado, Icone, acao, rotulo, dica }) => (
+            <Button
+              key={lado}
+              data-nav-documento
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="pointer-events-auto fixed top-1/2 z-[60] size-11 -translate-y-1/2 rounded-full shadow-lg disabled:opacity-30 max-[1100px]:!hidden"
+              style={{ [lado]: "max(18px, calc((100vw - 1432px) / 2 + 18px))" }}
+              disabled={!acao}
+              onClick={acao}
+              aria-label={rotulo}
+              title={dica}
+            >
+              <Icone className="size-6" />
+            </Button>
+          ))}
+        </DialogPortal>
+      )}
     </Dialog>
   )
 }

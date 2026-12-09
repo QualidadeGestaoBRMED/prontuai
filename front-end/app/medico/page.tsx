@@ -64,6 +64,23 @@ export default function Page() {
   const fila = useDocumentsPaged({ queue: "medico", pageSize: linhasPorPagina })
   const clinicas = useClinicOptions()
   const documentos = useMemo(() => fila.documents.map(paraDocumentoAprovado), [fila.documents])
+  // Anterior e próximo na ordem da lista (a página carregada, com busca e filtros), como na Checagem. Aberto por
+  // link, fora da lista, o documento fica sem setas.
+  const [ordemVisivel, setOrdemVisivel] = useState<string[]>([])
+  const indiceAtual = selecionada ? ordemVisivel.indexOf(selecionada.documento_id) : -1
+  const irPara = (indice: number) => {
+    const doc = documentos.find((d) => d.documento_id === ordemVisivel[indice])
+    if (doc) setSelecionada(doc)
+  }
+  const entreDocumentos =
+    indiceAtual >= 0
+      ? {
+          posicao: indiceAtual + 1,
+          total: ordemVisivel.length,
+          onAnterior: indiceAtual > 0 ? () => irPara(indiceAtual - 1) : undefined,
+          onProximo: indiceAtual < ordemVisivel.length - 1 ? () => irPara(indiceAtual + 1) : undefined,
+        }
+      : undefined
 
   return (
     <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
@@ -102,6 +119,7 @@ export default function Page() {
                 }}
                 paginacao={{ page: fila.page, totalPages: fila.totalPages, onPageChange: fila.setPage }}
                 onLinhasPorPagina={setLinhasPorPagina}
+                onOrdemVisivel={setOrdemVisivel}
               />
             </div>
           </div>
@@ -118,6 +136,7 @@ export default function Page() {
           if (!open) setSelecionada(null)
         }}
         decisaoRegistrada={selecionada ? decisoes[selecionada.documento_id] : null}
+        entreDocumentos={entreDocumentos}
         onRegistrar={(decisao) => {
           const id = selecionada?.documento_id
           const conduta = decisao.conduta_final.situacao_aso

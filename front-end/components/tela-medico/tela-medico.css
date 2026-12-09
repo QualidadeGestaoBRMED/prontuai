@@ -58,6 +58,10 @@
 /* Dialog */
 .tm .shell { max-width: 1320px; margin: 0 auto; padding: 20px; height: 100%; transition: max-width .25s ease; }
 .tm .shell.doc-open { max-width: 1840px; }
+/* Com as setas de documento: uma faixa de 56 px de cada lado, fora do cartão, para elas. */
+.tm.com-setas .shell { padding-inline: 76px; max-width: calc(1320px + 112px); }
+.tm.com-setas .shell.doc-open { max-width: calc(1840px + 112px); }
+.tm .title-row .pos { color: var(--muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tm .modal { position: relative; background: var(--surface); height: 100%; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px -10px rgb(25 59 79 / .18); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
 
 /* Cabeçalho */
@@ -209,7 +213,7 @@
 
 @media (max-width: 1100px) {
   .tm { overflow-y: auto; }
-  .tm .shell, .tm .shell.doc-open { height: auto; padding: 0; max-width: none; }
+  .tm .shell, .tm .shell.doc-open, .tm.com-setas .shell { height: auto; padding: 0; max-width: none; }
   .tm .modal { height: auto; border-radius: 0; border: 0; overflow: visible; }
   .tm .body, .tm .doc-open .body { grid-template-columns: minmax(0, 1fr); }
   .tm .review, .tm .side-scroll { overflow: visible; }

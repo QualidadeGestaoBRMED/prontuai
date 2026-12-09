@@ -162,6 +162,8 @@ interface TelaMedicoProps {
    * regra pode exigir uma conduta.
    */
   condutaCarregando?: boolean
+  /** "3 de 12": o documento na lista, quando a revisão tem setas para o anterior e o próximo. */
+  posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
 }
@@ -173,6 +175,7 @@ export function TelaMedico({
   onFechar,
   decisaoRegistrada = null,
   condutaCarregando = false,
+  posicaoNaLista,
   onRegistrar,
 }: TelaMedicoProps) {
   const ctx = analise.contexto
@@ -495,7 +498,7 @@ export function TelaMedico({
     // O espaço em volta do cartão (a margem do `.shell` e a faixa fora dele, em
     // tela larga) faz o papel do fundo do modal: clicar nele fecha.
     <div
-      className="tm tm-modal"
+      className={posicaoNaLista ? "tm tm-modal com-setas" : "tm tm-modal"}
       onClick={(e) => {
         const alvo = e.target as HTMLElement
         if (alvo === e.currentTarget || alvo.classList.contains("shell")) onFechar()
@@ -511,6 +514,7 @@ export function TelaMedico({
                 <DialogPrimitive.Title asChild>
                   <h1>Revisão do ASO</h1>
                 </DialogPrimitive.Title>
+                {posicaoNaLista && <span className="pos" aria-live="polite">{posicaoNaLista}</span>}
                 {registrado ? (
                   <span className="badge ok"><Icone nome="check" />Registrado: {CONDUTA[registrado]}</span>
                 ) : (
