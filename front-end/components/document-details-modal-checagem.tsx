@@ -3,15 +3,17 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogPortal,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
@@ -151,6 +153,11 @@ interface DocumentDetailsModalChecagemProps {
    */
   onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
   onViewDocument?: () => void
+  /**
+   * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
+   * da lista) as setas não aparecem. `onAnterior`/`onProximo` ausentes = ponta da lista.
+   */
+  entreDocumentos?: { posicao: number; total: number; onAnterior?: () => void; onProximo?: () => void }
   documentUrl?: string | null
   /**
    * O PDF já baixado. O visualizador lê os bytes daqui; a URL fica para o
@@ -180,6 +187,7 @@ export function DocumentDetailsModalChecagem({
   result,
   onSolicitarDecisao,
   onViewDocument,
+  entreDocumentos,
   documentUrl,
   documentBlob,
   onAbrirPdfExterno,
@@ -196,6 +204,50 @@ export function DocumentDetailsModalChecagem({
     (Destaque & { alvo: Alvo; indice: number; parametro?: string }) | null
   >(null)
   useEffect(() => setDestaque(null), [result?.id])
+
+  // Ao passar de um documento para outro (setas), mostra um esqueleto por um instante: a
+  // troca é imediata e, sem sinal, a revisora não percebe que a página mudou. O tempo é
+  // curto de propósito: o esqueleto avisa a troca, não espera nenhum carregamento real.
+  const [trocando, setTrocando] = useState(false)
+  const idAnterior = useRef<string | undefined>(undefined)
+  const conteudoRef = useRef<HTMLDivElement | null>(null)
+  const idAtual = result?.id
+  useEffect(() => {
+    if (!open) {
+      idAnterior.current = undefined
+      setTrocando(false)
+      return
+    }
+    const anterior = idAnterior.current
+    idAnterior.current = idAtual
+    if (!anterior || !idAtual || anterior === idAtual) return
+    conteudoRef.current?.scrollTo({ top: 0 })
+    setTrocando(true)
+    const t = window.setTimeout(() => setTrocando(false), TROCA_MS)
+    return () => window.clearTimeout(t)
+  }, [open, idAtual])
+
+  // Setas do teclado vão ao documento anterior e ao próximo. Não valem enquanto o
+  // revisor digita, com outro diálogo aberto (decisão, parecer) ou com tecla de apoio.
+  const entreDocumentosRef = useRef(entreDocumentos)
+  entreDocumentosRef.current = entreDocumentos
+  useEffect(() => {
+    if (!open) return
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+      const alvo = e.target as HTMLElement | null
+      if (alvo?.closest("input, textarea, select, [contenteditable='true'], [role='slider']")) return
+      if (document.querySelectorAll("[role='dialog']").length > 1) return
+      const nav = entreDocumentosRef.current
+      const ir = e.key === "ArrowLeft" ? nav?.onAnterior : nav?.onProximo
+      if (!ir) return
+      e.preventDefault()
+      ir()
+    }
+    window.addEventListener("keydown", aoTeclar)
+    return () => window.removeEventListener("keydown", aoTeclar)
+  }, [open])
 
   if (!result) return null
   const showPreview = Boolean(documentUrl || documentLoading)
@@ -371,13 +423,25 @@ export function DocumentDetailsModalChecagem({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
+          ref={conteudoRef}
+          aria-busy={trocando}
           className={cn(
             "p-4",
+            // Com as setas, sobra sempre uma faixa livre de 4rem de cada lado (no escuro) para elas.
+            // O `sm:max-w-[1600px]` do DialogContent vence o `max-w-4xl`, daí o `sm:!`.
             showPreview
-              ? "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl"
-              : "max-h-[90vh] max-w-4xl"
+              ? entreDocumentos
+                ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
+                : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl"
+              : cn("max-h-[90vh] max-w-4xl", entreDocumentos && "sm:!max-w-[min(1600px,calc(100vw-8rem))]")
           )}
+          // As setas ficam FORA do modal, no escuro dos lados: clicar nelas conta como clicar
+          // fora e fecharia o diálogo, então este caso é barrado aqui.
+          onInteractOutside={(e) => {
+            if ((e.target as HTMLElement | null)?.closest?.("[data-nav-documento]")) e.preventDefault()
+          }}
         >
+          {trocando && <EsqueletoDeTroca />}
           <DialogHeader className="pr-8">
             <div className="space-y-1">
               <DialogTitle className="text-2xl">
@@ -386,6 +450,11 @@ export function DocumentDetailsModalChecagem({
               <DialogDescription>{result.filename}</DialogDescription>
             </div>
             <div className="absolute top-4 right-12 flex items-center gap-2">
+              {entreDocumentos && (
+                <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                  {entreDocumentos.posicao} de {entreDocumentos.total}
+                </span>
+              )}
               <BotaoCopiarLink documentoId={result.id} />
               <TagReenvio reenvio={result.result.reenvio} />
               {getStatusBadge(result)}
@@ -843,6 +912,37 @@ export function DocumentDetailsModalChecagem({
             </div>
           </div>
         </DialogContent>
+      {open && entreDocumentos && (
+        <DialogPortal>
+          {/* Fora do conteúdo do diálogo, no escuro dos lados. O `pointer-events-auto` é
+              necessário porque o Radix desliga o clique no <body> enquanto o modal está aberto. */}
+          {[
+            { lado: "esquerda" as const, Icone: ChevronLeftIcon, acao: entreDocumentos.onAnterior, rotulo: "Documento anterior", dica: "Documento anterior (←)" },
+            { lado: "direita" as const, Icone: ChevronRightIcon, acao: entreDocumentos.onProximo, rotulo: "Próximo documento", dica: "Próximo documento (→)" },
+          ].map(({ lado, Icone, acao, rotulo, dica }) => (
+            <Button
+              key={lado}
+              data-nav-documento
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="pointer-events-auto fixed top-1/2 z-[60] size-11 -translate-y-1/2 rounded-full shadow-lg disabled:opacity-30"
+              style={{
+                // Meio da faixa livre: 4rem de cada lado, ou mais quando a tela passa de 1600px.
+                [lado === "esquerda" ? "left" : "right"]: showPreview
+                  ? "0.625rem"
+                  : "calc(max(4rem, (100vw - 1600px) / 2) / 2 - 1.375rem)",
+              }}
+              disabled={!acao}
+              onClick={acao}
+              aria-label={rotulo}
+              title={dica}
+            >
+              <Icone className="size-6" />
+            </Button>
+          ))}
+        </DialogPortal>
+      )}
       </Dialog>
 
     </>
@@ -885,6 +985,43 @@ function EvidenciasExames({ tabela }: { tabela?: TabelaComparacaoItem[] }) {
           ),
         )}
       </ul>
+    </div>
+  )
+}
+
+/** Quanto o esqueleto fica na tela ao trocar de documento. */
+const TROCA_MS = 450
+
+/** Esqueleto do modal, no lugar do conteúdo durante a troca de documento. */
+function EsqueletoDeTroca() {
+  return (
+    <div
+      role="status"
+      aria-label="Carregando documento"
+      className="absolute inset-0 z-20 grid content-start gap-6 rounded-[inherit] bg-background p-4"
+    >
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <Skeleton className="h-20" />
+        <Skeleton className="h-20" />
+        <Skeleton className="h-20" />
+      </div>
+      <Skeleton className="h-24" />
+      <div className="grid grid-cols-2 gap-3">
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+      </div>
     </div>
   )
 }
