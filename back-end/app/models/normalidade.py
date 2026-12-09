@@ -55,6 +55,12 @@ class NormalidadeItem(BaseModel):
     parametros: List[ParametroLido]
 
 
+# De onde vêm os exames lidos: da Comparação Detalhada (exames do BRNET) ou, sem
+# ela, dos exames que o OCR achou no próprio PDF.
+OrigemNormalidade = Literal["brnet", "documento"]
+
+
 class NormalidadeDocumento(BaseModel):
     habilitada: bool
     itens: List[NormalidadeItem] = []
+    origem: OrigemNormalidade = "brnet"

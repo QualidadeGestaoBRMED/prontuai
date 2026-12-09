@@ -197,6 +197,31 @@ def test_avaliar_documento():
     assert hemo["plaquetas"]["situacao"] == ne.SEM_RESULTADO
 
 
+def test_sem_brnet_le_pelos_exames_do_pdf():
+    # Expedição fechada: sem Comparação Detalhada, os exames vêm do OCR.
+    exames_ocr = ["GLICEMIA DE JEJUM", "GLICOSE", "HEMOGRAMA", "AUDIOMETRIA TONAL", "CID"]
+    itens = ne.avaliar_pelo_documento(LAUDO, exames_ocr)
+    # GLICOSE repete a glicemia e não vira item; audiometria e CID não têm valor.
+    assert [i["exame"] for i in itens] == ["GLICEMIA DE JEJUM", "HEMOGRAMA"]
+    glic = itens[0]["parametros"][0]
+    assert (glic["valor"], glic["situacao"]) == (182, ne.ACIMA)
+    hemo = {p["chave"]: p["situacao"] for p in itens[1]["parametros"]}
+    assert hemo == {"hemoglobina": ne.ABAIXO, "leucocitos": ne.NORMAL, "plaquetas": ne.SEM_RESULTADO}
+
+
+def test_sem_brnet_valor_lido_fora_da_lista_do_ocr_nao_se_perde():
+    # O OCR não listou exame nenhum, mas os valores estão no laudo.
+    itens = ne.avaliar_pelo_documento(LAUDO, [])
+    por_exame = {i["exame"]: i["parametros"] for i in itens}
+    assert set(por_exame) == {"Glicose em jejum", "Hemoglobina", "Leucócitos"}
+    assert por_exame["Glicose em jejum"][0]["situacao"] == ne.ACIMA
+    assert por_exame["Hemoglobina"][0]["situacao"] == ne.ABAIXO
+
+
+def test_sem_brnet_e_sem_valor_lido_fica_vazio():
+    assert ne.avaliar_pelo_documento("## AUDIOMETRIA TONAL\nSem alterações", ["AUDIOMETRIA TONAL"]) == []
+
+
 def test_texto_faixa():
     assert ne.texto_faixa("hba1c", ne.FaixaLaudo(None, 5.6)) == "até 5,6 %"
     assert ne.texto_faixa("colesterol", ne.FaixaLaudo(None, 190, True)) == "abaixo de 190 mg/dL"
@@ -540,6 +565,28 @@ def test_normalidade_do_documento(monkeypatch):
     assert resposta.itens[0].parametros[0].situacao == "acima"
     assert resposta.itens[0].parametros[0].referencia == "70 a 99 mg/dL"
     assert resposta.itens[1].parametros[0].situacao == "abaixo"
+
+
+def test_normalidade_do_documento_sem_expedicao_em_aberto(monkeypatch):
+    # Rejeitado por "Expedição em aberto não encontrada": tabela vazia no payload.
+    banco = BancoFalso()
+    banco.documento = types.SimpleNamespace(
+        ocr_markdown=LAUDO,
+        exams_ocr=["GLICEMIA DE JEJUM", "HEMOGRAMA"],
+        result_payload={"error_code": "NO_OPEN_EXAM_ORDER", "tabela_comparacao": []},
+    )
+    rota = carregar(monkeypatch, banco)
+    resposta = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER))
+    assert resposta.origem == "documento"
+    assert [i.exame for i in resposta.itens] == ["GLICEMIA DE JEJUM", "HEMOGRAMA"]
+    assert resposta.itens[0].parametros[0].situacao == "acima"
+
+
+def test_normalidade_do_documento_com_brnet_diz_a_origem(monkeypatch):
+    banco = BancoFalso()
+    banco.documento = types.SimpleNamespace(ocr_markdown=LAUDO, result_payload={"tabela_comparacao": TABELA})
+    rota = carregar(monkeypatch, banco)
+    assert rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER)).origem == "brnet"
 
 
 def test_sender_nao_le_normalidade(monkeypatch):
