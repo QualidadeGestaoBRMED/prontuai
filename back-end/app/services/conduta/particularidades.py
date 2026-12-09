@@ -372,6 +372,11 @@ def _ordenar(partes: list[dict]) -> list[dict]:
     return partes[:MAXIMO]
 
 
+def fonte_regras(empresa_id: Optional[str]) -> str:
+    """`fonte_regras` do contrato v6: as regras da empresa identificada ou, sem ela, o Protocolo BR MED."""
+    return "empresa" if empresa_id else "protocolo_brmed"
+
+
 def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> dict[str, Any]:
     """{empresa_id, empresa_nome, empresa_fonte, fonte_regras, particularidades, campos_regulados,
     particularidades_versao} de um documento. `fonte_regras` vai sempre, mesmo sem particularidade: com a lista
@@ -392,7 +397,7 @@ def do_documento(features: Mapping[str, Any], markdown: str, regras: Regras) -> 
         "empresa_id": empresa.id if empresa else None,
         "empresa_nome": empresa.nome if empresa else None,
         "empresa_fonte": ident.fonte,
-        "fonte_regras": "empresa" if empresa else "protocolo_brmed",
+        "fonte_regras": fonte_regras(empresa.id if empresa else None),
         "particularidades": _ordenar(partes),
         "campos_regulados": campos_regulados(empresa, features) if empresa else None,
         "regras_manuais": regras_manuais(empresa, features) if empresa else None,

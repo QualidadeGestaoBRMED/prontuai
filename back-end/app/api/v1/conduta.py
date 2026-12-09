@@ -99,6 +99,8 @@ async def detalhes_da_sugestao(
         "duracao_ms": (chamada or {}).get("duracao_ms"),
         "status_http": (chamada or {}).get("status_http"),
         "erro": (chamada or {}).get("erro"),
+        # O corpo do POST /prever como foi enviado (sem o token, que vai no header).
+        "requisicao": cs.requisicao_guardada(chamada),
         "features": (chamada or {}).get("features"),
         # Contrato v2: o que foi mandado como particularidade e de qual empresa (None = Protocolo BR MED).
         "particularidades": (chamada or {}).get("particularidades"),

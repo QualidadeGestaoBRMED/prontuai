@@ -312,6 +312,44 @@ def _saude() -> str:
         return f"sem resposta ({type(exc).__name__})"
 
 
+def corpo_prever(casos: list[dict], particularidades_versao: Optional[str] = None,
+                 versao_features: Optional[str] = None) -> dict:
+    """O corpo do POST /prever. Mesma função no envio e na tela "Ver o que foi enviado ao modelo"
+    (`requisicao_guardada`), para a tela nunca mostrar outra coisa que não o que foi mandado."""
+    return {"versao_features": versao_features or VERSAO_FEATURES, "casos": casos,
+            **({"particularidades_versao": particularidades_versao} if particularidades_versao else {})}
+
+
+def caso_prever(caso_id: Optional[str], features: dict, info: Optional[dict]) -> dict:
+    """Um caso do POST /prever. Contrato v6: fonte_regras e particularidades vão sempre juntas, mesmo com a lista
+    vazia; campos_regulados e regras_manuais só no documento de empresa. O serviço antigo (v13) ignora os campos que
+    não conhece."""
+    return {"caso_id": caso_id, "features": features,
+            **({"fonte_regras": info["fonte_regras"], "particularidades": info["particularidades"]}
+               if info else {}),
+            **({k: info[k] for k in ("campos_regulados", "regras_manuais") if info.get(k) is not None}
+               if info else {})}
+
+
+def requisicao_guardada(chamada: Optional[dict]) -> Optional[dict]:
+    """O corpo do POST /prever de uma chamada guardada em `conduta_sugestoes`, remontado pelos mesmos `caso_prever` e
+    `corpo_prever` do envio. O caso_id é o que o ml-exams devolveu (ele ecoa o enviado); numa chamada que falhou não
+    há resposta, e ele sai None. O token de acesso não entra: vai no header, não no corpo."""
+    if not chamada or chamada.get("features") is None:
+        return None
+    resultado = ((chamada.get("resposta") or {}).get("resultados") or [{}])[0]
+    info = None
+    if chamada.get("particularidades_versao"):
+        # Linha com particularidades = chamada do contrato v2 em diante. Só fonte_regras não é guardada: sai da
+        # empresa identificada, pela mesma regra de `particularidades.do_documento`.
+        info = {"fonte_regras": _part.fonte_regras(chamada.get("empresa_id")),
+                "particularidades": chamada.get("particularidades") or [],
+                "campos_regulados": chamada.get("campos_regulados"),
+                "regras_manuais": chamada.get("regras_manuais")}
+    return corpo_prever([caso_prever(resultado.get("caso_id"), chamada["features"], info)],
+                        chamada.get("particularidades_versao"), chamada.get("versao_features"))
+
+
 def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None,
                    particularidades_versao: Optional[str] = None) -> dict:
     """POST /prever do contrato v2: {versao_features, particularidades_versao?, casos: [{caso_id, features,
@@ -325,9 +363,7 @@ def _chamar_modelo(casos: list[dict], request_id: Optional[str] = None,
     if request_id:
         headers["X-Request-Id"] = request_id
     with httpx.Client(timeout=ML_TIMEOUT) as cli:
-        corpo = {"versao_features": VERSAO_FEATURES, "casos": casos,
-                 **({"particularidades_versao": particularidades_versao} if particularidades_versao else {})}
-        r = cli.post(f"{ML_SERVICE_URL}/prever", json=corpo, headers=headers)
+        r = cli.post(f"{ML_SERVICE_URL}/prever", json=corpo_prever(casos, particularidades_versao), headers=headers)
         r.raise_for_status()
         return r.json()
 
@@ -448,13 +484,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     else:
         # caso_id: o id da chamada no ml-exams (aparece na tela para achar o caso no log do serviço).
         request_id, caso_id, inicio = uuid.uuid4().hex, uuid.uuid4().hex, time.monotonic()
-        # Contrato v6: fonte_regras e particularidades vão sempre juntas, mesmo com a lista vazia; campos_regulados
-        # e regras_manuais só no documento de empresa. O serviço antigo (v13) ignora os campos que não conhece.
-        caso = {"caso_id": caso_id, "features": features,
-                **({"fonte_regras": info["fonte_regras"], "particularidades": info["particularidades"]}
-                   if info else {}),
-                **({k: info[k] for k in ("campos_regulados", "regras_manuais") if info.get(k) is not None}
-                   if info else {})}
+        caso = caso_prever(caso_id, features, info)
         try:
             resp = _chamar_modelo([caso], request_id, info["particularidades_versao"] if info else None)
             status_http, erro = 200, None

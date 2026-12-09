@@ -30,6 +30,7 @@ class Memoria:
     def gravar(self, features_hash, features, versao_modelo, resposta, status_http, erro, duracao_ms, request_id,
                **particularidades):
         self.linhas.append({"id": len(self.linhas) + 1, "features_hash": features_hash, "versao_modelo": versao_modelo,
+                            "features": features, "versao_features": cs.VERSAO_FEATURES,
                             "resposta": resposta, "status_http": status_http, "erro": erro, "duracao_ms": duracao_ms,
                             "request_id": request_id, "criado_em": "2026-11-25T00:00:00", **particularidades})
         return len(self.linhas)
@@ -479,3 +480,57 @@ def test_regras_manuais_vao_so_no_caso_de_empresa_e_entram_no_hash(enviados):
     f, v = {"pa_sistolica": 120}, _regras().versao
     assert (cs.hash_features(f, [], v, "empresa", [], caso["regras_manuais"])
             != cs.hash_features(f, [], v, "empresa", [], []))
+
+
+# ---------------------------------------------------------------------------
+# "Ver o que foi enviado ao modelo": a requisição guardada é a que foi mandada
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def corpos_http(monkeypatch):
+    """O POST /prever de verdade até o httpx, com um ml-exams falso que ecoa o caso_id, como o serviço."""
+    corpos = []
+
+    class Cliente:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, json, headers):
+            corpos.append(json)
+            resultado = {**RESPOSTA["resultados"][0], "caso_id": json["casos"][0]["caso_id"]}
+            return httpx.Response(200, json={**RESPOSTA, "resultados": [resultado]},
+                                  request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(cs, "ML_SERVICE_URL", "http://ml")
+    monkeypatch.setattr(cs.httpx, "Client", Cliente)
+    return corpos
+
+
+def test_requisicao_guardada_e_o_corpo_enviado_no_protocolo(corpos_http):
+    m = Memoria()
+    cs.sugerir(MD_PA, "2026-11-25", [], [], [], m, regras=_regras())
+    assert cs.requisicao_guardada(m.linhas[-1]) == corpos_http[0]
+    assert corpos_http[0]["casos"][0]["fonte_regras"] == "protocolo_brmed"
+
+
+def test_requisicao_guardada_e_o_corpo_enviado_na_empresa(corpos_http):
+    m = Memoria()
+    cs.sugerir(MD_PA_MODEC, "2026-11-25", [], [], [], m, regras=_regras_modec())
+    enviado = corpos_http[0]
+    assert enviado["casos"][0]["fonte_regras"] == "empresa" and "campos_regulados" in enviado["casos"][0]
+    assert cs.requisicao_guardada(m.linhas[-1]) == enviado
+
+
+def test_requisicao_guardada_sem_regras_e_sem_chamada():
+    linha = {"features": {"pa_sistolica": 120}, "versao_features": "v.antiga", "resposta": None,
+             "particularidades_versao": None}
+    assert cs.requisicao_guardada(linha) == {"versao_features": "v.antiga",
+                                             "casos": [{"caso_id": None, "features": {"pa_sistolica": 120}}]}
+    assert cs.requisicao_guardada(None) is None
+    assert cs.requisicao_guardada({"features": None}) is None
