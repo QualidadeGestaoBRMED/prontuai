@@ -124,3 +124,25 @@ def test_leucocitos_logo_depois_do_rotulo_sem_unidade_continua_lido():
 def test_faixa_sem_o_a_nao_vira_valor():
     md = "Leucograma\nValores de Referência\n:\n7.460 /mm³\n4.000 10.000 /mm³\nLeucócitos\nBlastos\n:\n0%\n"
     assert ne.ler_valores(md)["leucocitos"].valor == 7460
+
+
+# --- 6. Pontos de atenção: exame de laudo alterado e regra ligada ao exame --------------------------------------------
+
+def test_exame_de_laudo_alterado_vai_para_os_pontos_de_atencao():
+    f = {"audiometria__conclusao": "alterado", "audiometria__tipo": "neurossensorial_outra", "audiometria__grau": "severa",
+         "audiometria__lado": "bilateral", "ecg__conclusao": "normal", "ecg_achado_repolarizacao": "sim",
+         "rx_coluna__conclusao": "normal", "espirometria__conclusao": "normal"}
+    saida = {a["chave"]: a for a in cs.alteracoes_laudo(f, ["AUDIOMETRIA TONAL OCUPACIONAL", "ELETROCARDIOGRAMA"], [])}
+    assert set(saida) == {"audiometria", "ecg"}
+    assert saida["audiometria"]["texto"] == "perda neurossensorial, grau severo, bilateral"
+    assert saida["audiometria"]["nomes"] == ["AUDIOMETRIA TONAL OCUPACIONAL"]
+    assert saida["ecg"]["aviso"] == "o laudo conclui normal: conferir o laudo"
+
+
+def test_regra_disparada_diz_quais_exames_le():
+    partes = [{"regra_id": "empresa.modec.157", "origem": "empresa", "exame": "TRIGLICERÍDEOS", "motivo": "m",
+               "acoes": ["reter_aso"], "campos": ["triglic__valor"]},
+              {"regra_id": "empresa.modec.51", "origem": "empresa", "exame": "CLÍNICO OCUPACIONAL", "motivo": "m",
+               "acoes": ["reter_aso"], "campos": ["ficha_pa_sistolica", "ficha_pa_diastolica"]}]
+    chaves = [d["chaves"] for d in cs._regras_disparadas(partes, {"triglic__valor": 542})]
+    assert chaves == [["triglic"], ["ficha_pa_sistolica", "ficha_pa_diastolica"]]

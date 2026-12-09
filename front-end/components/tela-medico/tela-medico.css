@@ -188,6 +188,28 @@
 .tm .sugg.regras .eyebrow { color: var(--foreground); }
 .tm .sugg.regras .eyebrow svg.i { fill: none; stroke: currentColor; color: var(--warn-icon); }
 .tm .sugg.regras details.more ul { margin-top: 2px; }
+/* O que as regras pedem: cada seção e cada exame da regra manual abrem no clique (09/12/2026). */
+.tm details.secao { border-top: 1px solid var(--line); }
+.tm details.secao:first-of-type { margin-top: 8px; }
+.tm details.secao > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 9px 0;
+  font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+.tm details.secao > summary::-webkit-details-marker { display: none; }
+.tm details.secao > summary:hover { color: var(--foreground); }
+.tm details.secao > summary .qtd { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--line);
+  color: var(--foreground); font-size: 11px; line-height: 18px; text-align: center; }
+.tm details.secao > .secao-corpo { padding: 0 0 10px 20px; }
+.tm details.secao > .secao-corpo > ul { margin-top: 0; }
+.tm details.item-regra > summary { list-style: none; cursor: pointer; display: flex; align-items: flex-start; gap: 6px; }
+.tm details.item-regra > summary::-webkit-details-marker { display: none; }
+.tm details.item-regra > summary svg.i { flex: none; margin-top: 3px; }
+.tm details.secao > summary svg.i,
+.tm details.item-regra > summary svg.i { width: 14px; height: 14px; transition: transform .15s; }
+.tm details.secao[open] > summary svg.i,
+.tm details.item-regra[open] > summary svg.i { transform: rotate(90deg); }
+.tm details.item-regra .regra-aviso { margin-left: 20px; }
+.tm details.item-regra ul.regra-manual { margin: 4px 0 0 20px; padding-left: 16px; list-style: circle; }
+.tm details.item-regra ul.regra-manual li + li { margin-top: 4px; }
+.tm .regras-lista > li:has(> details.item-regra) { list-style: none; margin-left: -18px; }
 
 .tm .decide { padding: 18px 24px 20px; }
 .tm .decide h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }

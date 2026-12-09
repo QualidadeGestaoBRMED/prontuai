@@ -113,6 +113,19 @@ export interface RegraDisparada {
   aviso: string | null
   acoes: string[]
   especialidades: string[]
+  /** Exames que a regra lê (`triglic`, `ecg`, `ficha_pa_sistolica`): liga a regra à linha dos Pontos de atenção. */
+  chaves?: string[]
+}
+
+/** Exame de laudo (sem valor de laboratório) com conclusão ou achado alterado, como a fila do médico o conta. */
+export interface AlteracaoLaudo {
+  chave: string
+  exame: string
+  /** "perda neurossensorial, grau severo, bilateral", "achado: alteração da repolarização". */
+  texto: string
+  aviso: string | null
+  /** Os exames do documento que são esse exame, para achar a linha dele nos Pontos de atenção. */
+  nomes: string[]
 }
 
 export interface EspecialidadeSugerida {
@@ -174,6 +187,8 @@ export interface Analise {
   regras_manuais_do_caso?: RegrasManuaisExame[]
   /** O trecho em que o examinador registra "apto com restrições"; o ProntuAI não libera sozinho. */
   restricao_examinador?: string | null
+  /** Exames de laudo alterados (audiometria, ECG, RX...): entram nos Pontos de atenção. */
+  alteracoes_laudo?: AlteracaoLaudo[]
   /**
    * false enquanto riscos, atividade crítica e ficha médica não chegam ao
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).

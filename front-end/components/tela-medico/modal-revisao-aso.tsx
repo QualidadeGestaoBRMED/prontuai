@@ -33,6 +33,7 @@ type Sugestao = Pick<
   | "especialidades_sugeridas"
   | "regras_manuais_do_caso"
   | "restricao_examinador"
+  | "alteracoes_laudo"
 > & {
   /** A exibição registrada no back-end: a decisão aponta para ela (o que o médico viu). */
   exibicao_id: number | null
@@ -86,6 +87,7 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   especialidades_sugeridas: [],
   regras_manuais_do_caso: [],
   restricao_examinador: null,
+  alteracoes_laudo: [],
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -123,6 +125,7 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
           especialidades_sugeridas: Array.isArray(dados.especialidades_sugeridas) ? dados.especialidades_sugeridas : [],
           regras_manuais_do_caso: Array.isArray(dados.regras_manuais_do_caso) ? dados.regras_manuais_do_caso : [],
           restricao_examinador: typeof dados.restricao_examinador === "string" ? dados.restricao_examinador : null,
+          alteracoes_laudo: Array.isArray(dados.alteracoes_laudo) ? dados.alteracoes_laudo : [],
         })
       })
       .catch(() => {
@@ -263,6 +266,7 @@ export function ModalRevisaoAso({
       especialidades_sugeridas: sugestao.especialidades_sugeridas,
       regras_manuais_do_caso: sugestao.regras_manuais_do_caso,
       restricao_examinador: sugestao.restricao_examinador,
+      alteracoes_laudo: sugestao.alteracoes_laudo,
       versao_modelo: sugestao.versao_modelo,
       confianca_calibrada: sugestao.confianca_calibrada,
       prob_encaminhamento: sugestao.prob_encaminhamento,
