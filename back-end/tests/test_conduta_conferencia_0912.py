@@ -213,3 +213,21 @@ def test_regra_que_exige_reter_leva_o_documento_ao_medico(monkeypatch):
     # O texto do protocolo não leva a PA lida; "comunicado" sozinho não leva o documento ao médico.
     assert not any("145" in s for s in saida)
     assert alteracao.alteracoes_das_regras("texto", None, [], [], None) == []
+
+
+# --- 8. Trabalhador e ficha médica na tela do médico ------------------------------------------------------------------
+
+def test_contexto_do_trabalhador_vem_das_features_em_texto():
+    f = {"funcao": "OPERADOR DE SALA DE CONTROLE (CCR)", "tipo_exame": "periodico", "atividade_nr_35": "sim",
+         "atividade_nr_33": "nao", "risco_ruido": "sim", "risco_altura": "nao", "ficha_pa_sistolica": 150.0,
+         "ficha_pa_diastolica": 90.0, "ficha_peso": 112.0, "ficha_altura": 174.0, "ficha_doenca_hipertensao": "sim",
+         "ficha_doenca_diabetes": "nao", "ficha_medicamento_anti_hipertensivo": "sim", "ficha_tabagismo": "ex",
+         "ficha_afastamento_inss": "sim"}
+    c = cs.contexto_do_trabalhador(f)
+    assert c["funcao"] == "Operador de sala de controle (CCR)" and c["tipo_exame"] == "Periódico"
+    assert c["atividades_criticas"] == ["NR-35 (altura)"] and c["riscos"] == ["ruído"]
+    ficha = {x["campo"]: x["valor"] for x in c["ficha_medica"]}
+    assert ficha["PA"] == "150x90 mmHg" and ficha["IMC"] == "37,0" and ficha["Tabagismo"] == "ex-fumante"
+    assert ficha["Hipertensão"] == ficha["Usa anti-hipertensivo"] == ficha["Afastamento pelo INSS"] == "sim"
+    assert "Diabetes" not in ficha  # o "não" fica de fora
+    assert cs.contexto_do_trabalhador(None) is None
