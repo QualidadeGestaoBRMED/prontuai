@@ -29,7 +29,17 @@ export type Classificacao = "normal" | "alterado" | "inconclusivo"
 
 export interface CampoFicha {
   campo: string
-  valor: "sim" | "nao" | "nao_informado"
+  /** "sim", "nao", "nao_informado" ou já em texto ("120x59 mmHg", "3x ou mais por semana"). */
+  valor: string
+}
+
+/** Trabalhador e ficha médica como a conduta lê do documento (conduta_sugerida.contexto_do_trabalhador). */
+export interface ContextoTrabalhador {
+  funcao: string | null
+  tipo_exame: string | null
+  atividades_criticas: string[]
+  riscos: string[]
+  ficha_medica: CampoFicha[]
 }
 
 export interface ContextoAnalise {

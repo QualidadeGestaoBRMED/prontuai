@@ -1357,6 +1357,10 @@ class Leitura:
 _SIGLA_PONTUADA = re.compile(r"(?<![A-Z0-9.])(?:[A-Z]\.){2,}[A-Z]?\.?(?![A-Z0-9])")
 
 
+_RX_ANTERIORES = re.compile(r"(?i)resultados?\s+anteriores?")
+_RX_RESULTADO_DATADO = re.compile(r"(?i)\bresultado\s*:?\s*[<>]?\s*\d[\d.,]*.{0,25}?\bdata\s*:?\s*\d{1,2}/\d{1,2}/\d{2,4}")
+
+
 def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
     """
     O markdown normalizado numa linha só, como a leitura procura, e onde cada
@@ -1368,7 +1372,22 @@ def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
     que linha veio cada posição. É o que liga a leitura à caixa da linha no PDF.
     """
     linhas: list[tuple[str, int]] = []
-    for indice, linha in enumerate((markdown or "").split("\n")):
+    anteriores_ate = -1
+    brutas = (markdown or "").split("\n")
+    for indice, linha in enumerate(brutas):
+        # "Resultados Anteriores" com "Resultado: 101 mg/dL Data: 19/12/2025" antes do "RESULTADO: 95 mg/dL" atual
+        # (vistoria de 09/12/2026): o valor antigo era lido como o do exame (glicemia 101 com atual 95, GGT 75 com
+        # atual 139). A linha do resultado anterior sai da leitura; as outras mantêm o índice.
+        if _RX_ANTERIORES.search(linha):
+            anteriores_ate = indice + 15
+            # Só o título, com "Resultado: X Data: ..." logo abaixo: deixá-lo faria o "RESULTADO" atual parecer do
+            # histórico. Em outro formato ("Resultados Anteriores:" seguido só dos números) o título fica: é ele que
+            # separa o resultado atual, que vem antes, dos antigos.
+            if (re.fullmatch(r"[\s#*:]*resultados?\s+anteriores?[\s#*:]*", linha, re.I)
+                    and any(_RX_RESULTADO_DATADO.search(x) for x in brutas[indice + 1:indice + 7])):
+                continue
+        elif indice <= anteriores_ate and _RX_RESULTADO_DATADO.search(linha):
+            continue
         # Rótulo com pontilhado ("HEMOGLOBINA..... 13,2", "V.C.M...... 94,4"): sem isto o valor não é lido
         # (619 documentos do Unicodoc, laboratório Qualimetra; 23/11).
         trecho = re.sub(r" {2,}", " ", re.sub(r"(?:\s*\.){2,}\s*:?", " ", _DATA.sub(" ", normalizar(_HORA.sub(" ", linha))))).strip()

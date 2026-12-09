@@ -45,6 +45,12 @@ def main() -> int:
     print(f"{len(ids)} documento(s) aprovado(s) a calcular | versão {alteracao.VERSAO} | "
           f"{'GRAVANDO' if args.aplicar else 'DRY-RUN (use --aplicar)'}")
 
+    # Regras da empresa e do protocolo (que retém, encaminha...) lidas uma vez para o lote.
+    from app.services.conduta.fila_aprovacao import regras_atuais
+
+    regras = regras_atuais()
+    if regras is None:
+        print("  AVISO: regras de conduta não carregadas; a fila sai só por laboratório e laudo")
     contagem, por_exame, falhas = Counter(), Counter(), 0
     inicio = time.monotonic()
     for i, document_id in enumerate(ids, 1):
@@ -52,7 +58,7 @@ def main() -> int:
             document = user_db.get_document_by_id(document_id)
             if document is None:
                 continue
-            lista = alteracao.alteracoes_do_documento(document)
+            lista = alteracao.alteracoes_do_documento(document, regras)
             if args.aplicar:
                 user_db.registrar_alteracoes_documento(document_id, lista, alteracao.VERSAO)
         except Exception as e:  # noqa: BLE001 — só o tipo: a mensagem pode carregar trecho do laudo

@@ -14,6 +14,7 @@ import { normalidadeJaLida } from "./use-normalidades-da-pagina"
 import type {
   AcaoObrigatoria,
   Analise,
+  ContextoTrabalhador,
   DecisaoMedico,
   DocumentoAprovado,
   ReferenciasCliente,
@@ -35,6 +36,8 @@ type Sugestao = Pick<
   | "restricao_examinador"
   | "alteracoes_laudo"
 > & {
+  /** Trabalhador e ficha médica lidos pela conduta; null sem a resposta. */
+  contexto_trabalhador: ContextoTrabalhador | null
   /** A exibição registrada no back-end: a decisão aponta para ela (o que o médico viu). */
   exibicao_id: number | null
   /** A última decisão gravada para o documento, para reabrir com o selo "Registrado". */
@@ -88,6 +91,7 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   regras_manuais_do_caso: [],
   restricao_examinador: null,
   alteracoes_laudo: [],
+  contexto_trabalhador: null,
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -126,6 +130,9 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
           regras_manuais_do_caso: Array.isArray(dados.regras_manuais_do_caso) ? dados.regras_manuais_do_caso : [],
           restricao_examinador: typeof dados.restricao_examinador === "string" ? dados.restricao_examinador : null,
           alteracoes_laudo: Array.isArray(dados.alteracoes_laudo) ? dados.alteracoes_laudo : [],
+          contexto_trabalhador: dados.contexto && Array.isArray(dados.contexto.ficha_medica)
+            ? (dados.contexto as ContextoTrabalhador)
+            : null,
         })
       })
       .catch(() => {
@@ -257,7 +264,18 @@ export function ModalRevisaoAso({
         ...base.contexto,
         empresa: base.contexto.empresa ?? sugestao.empresa,
         particularidades: sugestao.particularidades,
+        // Trabalhador e ficha médica: lidos pela conduta no próprio documento (09/12/2026).
+        ...(sugestao.contexto_trabalhador
+          ? {
+              funcao: base.contexto.funcao ?? sugestao.contexto_trabalhador.funcao,
+              tipo_exame: base.contexto.tipo_exame ?? sugestao.contexto_trabalhador.tipo_exame,
+              atividades_criticas: sugestao.contexto_trabalhador.atividades_criticas,
+              riscos: sugestao.contexto_trabalhador.riscos,
+              ficha_medica: sugestao.contexto_trabalhador.ficha_medica,
+            }
+          : {}),
       },
+      contexto_disponivel: sugestao.contexto_trabalhador ? true : base.contexto_disponivel,
       conduta_sugerida: sugestao.conduta_sugerida,
       motivo_sem_sugestao: sugestao.motivo_sem_sugestao,
       acao_obrigatoria: sugestao.acao_obrigatoria,

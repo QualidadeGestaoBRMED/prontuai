@@ -146,3 +146,88 @@ def test_regra_disparada_diz_quais_exames_le():
                "acoes": ["reter_aso"], "campos": ["ficha_pa_sistolica", "ficha_pa_diastolica"]}]
     chaves = [d["chaves"] for d in cs._regras_disparadas(partes, {"triglic__valor": 542})]
     assert chaves == [["triglic"], ["ficha_pa_sistolica", "ficha_pa_diastolica"]]
+
+
+# --- 7. Vistoria de 09/12: fila do médico, legenda da audiometria e resultados anteriores -----------------------------
+
+from app.services.conduta import alteracao  # noqa: E402
+from app.services.conduta import particularidades as part  # noqa: E402
+
+
+def test_legenda_dos_criterios_nao_vira_perda_auditiva():
+    md = ("RESULTADOS DE EXAMES -AUDIOMETRIA TONAL LIMIAR\n## RESULTADO:\nLiquare audition normais\n"
+          "(TIPO PERDA AUDITIVA:SILMAN E SILVERMANN, 1997/GRAU PERDA AUDITIVA:LLOYD E KAPLAN,1978/CONFIGURAÇÃO DE CAHART,1945)\n"
+          "Fonoaudióloga\n")
+    assert qual_audiometria.ler(md)["audiometria"] == "normal"
+
+
+def test_conclusao_que_cita_os_autores_continua_alterada():
+    md = ("AUDIOMETRIA TONAL\n## PARECER AUDIOLÓGICO\nOD: Perda sensorioneural em 4k A 8k (Silman e Silverman, 1997) e "
+          "configuração descendente\nOE: limiares auditivos dentro dos padrões de normalidade\n")
+    assert qual_audiometria.ler(md)["audiometria"] == "alterado"
+
+
+def test_resultado_anterior_datado_nao_e_o_valor_do_exame():
+    md = ("## GAMA-GLUTAMIL TRANSFERASE GAMA GT\nMulheres\nHomens\n## 5-39 U/L\n## 7-58 U/L\nMaterial: Soro\n"
+          "Resultados Anteriores\nResultado: 152 U/L Data: 19/12/2025 Hora: 07:07:29\n"
+          "Resultado: 75 U/L Data: 04/02/2025 Hora: 15:47:57\n## RESULTADO:\n## 139 U/L\n## GLICOSE\nmg/dL\n"
+          "Resultados Anteriores\nResultado: 101 mg/dL Data: 19/12/2025 Hora: 07:07:31\nCrianças e Adultos\n65 a 99\n"
+          "Resultado: 93 mg/dL Data: 04/02/2025 Hora: 15:47:59\n## RESULTADO:\n95 mg/dL\n")
+    v = ne.ler_valores(md, sexo_paciente="M")
+    assert v["ggt"].valor == 139 and v["glicemia"].valor == 95
+
+
+def test_resultados_anteriores_so_com_numeros_nao_tiram_o_atual():
+    md = ("## HEMOGLOBINA GLICOSILADA -HBA1C\nMetodologia: HPLC\n**Resultado\n5,5 %\nResultados Anteriores:\n5,8%\n6,1%\n"
+          "03/12/2025\n01/07/2025\nVALORES DE REFERÊNCIA: MENOR QUE 5,7%\n")
+    assert ne.ler_valores(md)["hba1c"].valor == 5.5
+
+
+def _regras_cmat() -> part.Regras:
+    regra = part.RegraCondicao(
+        id=365, empresa_id="cmat", ordem=1, exame="PRESSÃO ARTERIAL", alteracao="PA acima de 160x100",
+        referencia="ACIMA DE 160X100 mmHg", observacao=None, reter_aso=True, encaminhar=None, comunicado=None,
+        avaliar_individualmente=None, tipos_exame=(), atividades=(),
+        condicao={"qualquer": [{"campo": "ficha_pa_sistolica", "op": ">", "valor": 160},
+                               {"campo": "ficha_pa_diastolica", "op": ">", "valor": 100}]})
+    empresa = part.EmpresaConduta(id="cmat", nome="Concremat", cnpj_raizes=("30744416",), nomes_documento=(),
+                                  regras=(regra,), regras_manuais=())
+    return part.Regras(limites=part.fluxos.limites_padrao(), desligados=(), empresas=(empresa,), versao="teste")
+
+
+def test_regra_que_exige_reter_leva_o_documento_ao_medico(monkeypatch):
+    """Vistoria de 09/12: PA 145x102 na CMAT retém o ASO, mas o documento não tinha laboratório nem laudo alterado e
+    ficava fora da tela do médico."""
+    linha = {"ficha_pa_sistolica": 145.0, "ficha_pa_diastolica": 102.0, "tipo_exame": "demissional"}
+    monkeypatch.setattr(cs, "features_do_documento", lambda *a, **k: dict(linha))
+    monkeypatch.setattr(part, "do_documento", lambda f, md, regras: {"particularidades": [
+        {"origem": "empresa", "regra_id": "empresa.cmat.365", "exame": "PRESSÃO ARTERIAL",
+         "motivo": "PA acima de 160x100 (ACIMA DE 160X100 mmHg)", "acoes": ["reter_aso"]},
+        {"origem": "protocolo_brmed", "regra_id": "protocolo.pa", "exame": "Pressão arterial",
+         "motivo": "PA 145x102 mmHg (< 180x110)", "acoes": ["encaminhar"]},
+        {"origem": "empresa", "regra_id": "empresa.cmat.367", "exame": "PESO E IMC", "motivo": "Peso",
+         "acoes": ["comunicado"]}]})
+    saida = alteracao.alteracoes_das_regras("texto", None, [], [], _regras_cmat())
+    assert saida == ["PRESSÃO ARTERIAL: regra da empresa (PA acima de 160x100 (ACIMA DE 160X100 mmHg))",
+                     "Pressão arterial: protocolo BR MED (encaminhar)"]
+    # O texto do protocolo não leva a PA lida; "comunicado" sozinho não leva o documento ao médico.
+    assert not any("145" in s for s in saida)
+    assert alteracao.alteracoes_das_regras("texto", None, [], [], None) == []
+
+
+# --- 8. Trabalhador e ficha médica na tela do médico ------------------------------------------------------------------
+
+def test_contexto_do_trabalhador_vem_das_features_em_texto():
+    f = {"funcao": "OPERADOR DE SALA DE CONTROLE (CCR)", "tipo_exame": "periodico", "atividade_nr_35": "sim",
+         "atividade_nr_33": "nao", "risco_ruido": "sim", "risco_altura": "nao", "ficha_pa_sistolica": 150.0,
+         "ficha_pa_diastolica": 90.0, "ficha_peso": 112.0, "ficha_altura": 174.0, "ficha_doenca_hipertensao": "sim",
+         "ficha_doenca_diabetes": "nao", "ficha_medicamento_anti_hipertensivo": "sim", "ficha_tabagismo": "ex",
+         "ficha_afastamento_inss": "sim"}
+    c = cs.contexto_do_trabalhador(f)
+    assert c["funcao"] == "Operador de sala de controle (CCR)" and c["tipo_exame"] == "Periódico"
+    assert c["atividades_criticas"] == ["NR-35 (altura)"] and c["riscos"] == ["ruído"]
+    ficha = {x["campo"]: x["valor"] for x in c["ficha_medica"]}
+    assert ficha["PA"] == "150x90 mmHg" and ficha["IMC"] == "37,0" and ficha["Tabagismo"] == "ex-fumante"
+    assert ficha["Hipertensão"] == ficha["Usa anti-hipertensivo"] == ficha["Afastamento pelo INSS"] == "sim"
+    assert "Diabetes" not in ficha  # o "não" fica de fora
+    assert cs.contexto_do_trabalhador(None) is None

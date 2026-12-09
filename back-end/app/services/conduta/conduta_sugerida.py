@@ -193,9 +193,11 @@ def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optio
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
 
-def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela."""
-    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), CONDUTA_FICHA_LLM))
+def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None) -> dict[str, Any]:
+    """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela.
+    `usar_llm=False`: só regras (a fila do médico decide sem 4o mini)."""
+    llm = CONDUTA_FICHA_LLM if usar_llm is None else usar_llm
+    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
 
 
 @functools.lru_cache(maxsize=512)
@@ -246,13 +248,14 @@ def _travas_da_ficha(linha: dict[str, Any]) -> None:
 
 def features_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                           exames_brnet: Optional[list[str]] = None,
-                          valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
+                          valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None) -> dict[str, Any]:
     """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento."""
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
            "exams_brnet": list(exames_brnet or [])}
     caso, _ = _ec.extrair_caso(doc, markdown)
     entrada, _ = _ec.separar_rotulo(markdown)
-    caso["ficha"] = _ficha_plana(entrada, valores_conhecidos)
+    caso["ficha"] = (_ficha_plana(entrada, valores_conhecidos) if usar_llm is None
+                     else _ficha_plana(entrada, valores_conhecidos, usar_llm))
     llm_falhou = caso["ficha"].pop("llm_falhou", False)
     linha = _mf.montar_features(caso)
     # Features 2026-12-01.19: laboratório feito sem valor lido diz por quê (nao_lido / nao_anexado).
@@ -471,7 +474,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                     (e.nome for e in regras.empresas if e.id == calculo["empresa_id"]), None)}
             out = _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
-            return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet)}
+            return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet),
+                    "contexto": contexto_do_trabalhador(calculo.get("features"))}
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos)
     except Exception as exc:  # noqa: BLE001
@@ -532,6 +536,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                     "regras_disparadas": disparadas, "especialidades_sugeridas": _especialidades_sugeridas({}, partes),
                     "regras_manuais_do_caso": _regras_manuais_do_caso((info or {}).get("regras_manuais"), features),
                     "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
+                    "contexto": contexto_do_trabalhador(features),
                     **_info_para_saida(info)}
     if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
         try:
@@ -540,7 +545,91 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
     out = _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
                               features)
-    return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet)}
+    return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
+            "contexto": contexto_do_trabalhador(features)}
+
+
+# Trabalhador e ficha médica na tela do médico (09/12/2026): a extração já lia função, atividades críticas, riscos e a
+# ficha, mas o bloco da tela mostrava "ainda não chegam ao ProntuAI". Vai já em texto; da ficha, os sinais vitais e só
+# o que está marcado (os "não" não ajudam a decidir e poluem). Nada identifica o paciente: função é cargo.
+_TIPO_EXAME = {"admissional": "Admissional", "periodico": "Periódico", "demissional": "Demissional",
+               "retorno_trabalho": "Retorno ao trabalho", "retorno_ao_trabalho": "Retorno ao trabalho",
+               "mudanca_risco": "Mudança de risco"}
+_RISCOS = {"acidente": "acidente", "altura": "altura", "biologico": "biológico", "calor": "calor",
+           "eletricidade": "eletricidade", "ergonomico": "ergonômico", "espaco_confinado": "espaço confinado",
+           "frio": "frio", "quimico": "químico", "radiacao": "radiação", "ruido": "ruído", "vibracao": "vibração"}
+_FICHA_TEXTO = {
+    "ficha_tabagismo": ("Tabagismo", {"sim": "sim", "ex": "ex-fumante"}),
+    "ficha_etilismo": ("Etilismo", {"sim": "sim", "eventual": "eventual"}),
+    "ficha_atividade_fisica": ("Atividade física", {"sedentario": "sedentário", "ate_2x_semana": "até 2x por semana",
+                                                   "3x_ou_mais_semana": "3x ou mais por semana"}),
+}
+_FICHA_SIM = {
+    "ficha_afastamento_inss": "Afastamento pelo INSS", "ficha_acidente_trabalho": "Acidente de trabalho",
+    "ficha_internacao": "Internação", "ficha_cirurgia_previa": "Cirurgia prévia",
+    "ficha_cirurgia_ha_menos_de_4_meses": "Cirurgia há menos de 4 meses", "ficha_alergia": "Alergia",
+    "ficha_queixa_atual": "Queixa atual", "ficha_usa_medicamento": "Usa medicamento", "ficha_uso_drogas": "Uso de drogas",
+    "ficha_exame_romberg_positivo": "Romberg positivo", "ficha_exame_sinais_uso_substancia": "Sinais de uso de substância",
+    "ficha_familiar_cancer": "Família: câncer", "ficha_familiar_cardiopatia": "Família: cardiopatia",
+    "ficha_familiar_diabetes": "Família: diabetes", "ficha_familiar_hipertensao": "Família: hipertensão",
+}
+
+
+def _float(v: Any) -> Optional[float]:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if n != n else n  # NaN
+
+
+def _num_br(v: Any, casas: int = 0) -> Optional[str]:
+    n = _float(v)
+    if not n:
+        return None
+    return f"{n:.{casas}f}".replace(".", ",") if casas else str(int(round(n)))
+
+
+def contexto_do_trabalhador(features: Optional[dict]) -> Optional[dict]:
+    """{funcao, tipo_exame, atividades_criticas, riscos, ficha_medica: [{campo, valor}]} para o bloco "Trabalhador e
+    ficha médica"; None sem features."""
+    if not features:
+        return None
+    from app.services.conduta.criterio_regra import ATIVIDADES, POR_ID
+
+    f = features
+    ficha: list[dict] = []
+    s, d = _num_br(f.get("ficha_pa_sistolica")), _num_br(f.get("ficha_pa_diastolica"))
+    if s and d:
+        ficha.append({"campo": "PA", "valor": f"{s}x{d} mmHg"})
+    for col, nome, un, casas in (("ficha_freq_cardiaca", "Pulso", "bpm", 0), ("ficha_peso", "Peso", "kg", 0),
+                                 ("ficha_altura", "Altura", "cm", 0), ("ficha_circ_abdominal", "Circunferência abdominal", "cm", 0)):
+        v = _num_br(f.get(col), casas)
+        if v:
+            ficha.append({"campo": nome, "valor": f"{v} {un}"})
+    peso, alt = _float(f.get("ficha_peso")), _float(f.get("ficha_altura"))
+    imc = round(peso / (alt / 100) ** 2, 1) if peso and alt else _float(f.get("ficha_imc"))
+    if imc:
+        ficha.append({"campo": "IMC", "valor": f"{imc:.1f}".replace(".", ",")})
+    for col, (nome, valores) in _FICHA_TEXTO.items():
+        if f.get(col) in valores:
+            ficha.append({"campo": nome, "valor": valores[f[col]]})
+    marcados = [POR_ID[k]["nome"].removeprefix("Ficha: ") for k in POR_ID
+                if k.startswith(("ficha_doenca_", "ficha_medicamento_")) and f.get(k) == "sim"]
+    marcados += [nome for col, nome in _FICHA_SIM.items() if f.get(col) == "sim"]
+    ficha += [{"campo": m[:1].upper() + m[1:], "valor": "sim"} for m in dict.fromkeys(marcados)]
+    funcao = f.get("funcao")
+    return {
+        # "OPERADOR DE SALA DE CONTROLE (CCR)" → "Operador de sala de controle (CCR)": a sigla entre parênteses fica.
+        "funcao": re.sub(r"\((\w{1,6})\)", lambda m: f"({m.group(1).upper()})", funcao.strip().capitalize())
+        if isinstance(funcao, str) and funcao.strip() else None,
+        "tipo_exame": _TIPO_EXAME.get(str(f.get("tipo_exame") or "")),
+        "atividades_criticas": [nome for k, nome in ATIVIDADES if f.get(f"atividade_{k}") == "sim"],
+        "riscos": [nome for k, nome in _RISCOS.items() if f.get(f"risco_{k}") == "sim"],
+        "ficha_medica": ficha,
+    }
 
 
 # Exames de laudo (sem valor de laboratório) que a tela do médico mostra nos Pontos de atenção quando alterados
