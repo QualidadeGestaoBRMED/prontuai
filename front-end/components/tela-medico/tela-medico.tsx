@@ -166,6 +166,8 @@ interface TelaMedicoProps {
   posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
+  /** Avisa quando o documento abre ou fecha: a tela alarga, e as setas de fora acompanham a borda. */
+  onDocumentoAberto?: (aberto: boolean) => void
 }
 
 export function TelaMedico({
@@ -177,6 +179,7 @@ export function TelaMedico({
   condutaCarregando = false,
   posicaoNaLista,
   onRegistrar,
+  onDocumentoAberto,
 }: TelaMedicoProps) {
   const ctx = analise.contexto
   const sug = analise.conduta_sugerida
@@ -198,6 +201,9 @@ export function TelaMedico({
 
   // Documento, recolhido por padrão
   const [docAberto, setDocAberto] = useState(false)
+  useEffect(() => {
+    onDocumentoAberto?.(docAberto)
+  }, [docAberto, onDocumentoAberto])
   // O exame da última ida pela "Pág. N". `chave` muda a cada clique, para o
   // visualizador rolar e marcar de novo.
   const [destaque, setDestaque] = useState<(Destaque & { exame: string; indice: number }) | null>(null)
