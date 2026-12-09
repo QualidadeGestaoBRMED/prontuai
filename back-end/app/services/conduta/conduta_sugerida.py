@@ -193,9 +193,11 @@ def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optio
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
 
-def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela."""
-    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), CONDUTA_FICHA_LLM))
+def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None) -> dict[str, Any]:
+    """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela.
+    `usar_llm=False`: só regras (a fila do médico decide sem 4o mini)."""
+    llm = CONDUTA_FICHA_LLM if usar_llm is None else usar_llm
+    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
 
 
 @functools.lru_cache(maxsize=512)
@@ -246,13 +248,14 @@ def _travas_da_ficha(linha: dict[str, Any]) -> None:
 
 def features_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                           exames_brnet: Optional[list[str]] = None,
-                          valores_conhecidos: tuple[str, ...] = ()) -> dict[str, Any]:
+                          valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None) -> dict[str, Any]:
     """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento."""
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
            "exams_brnet": list(exames_brnet or [])}
     caso, _ = _ec.extrair_caso(doc, markdown)
     entrada, _ = _ec.separar_rotulo(markdown)
-    caso["ficha"] = _ficha_plana(entrada, valores_conhecidos)
+    caso["ficha"] = (_ficha_plana(entrada, valores_conhecidos) if usar_llm is None
+                     else _ficha_plana(entrada, valores_conhecidos, usar_llm))
     llm_falhou = caso["ficha"].pop("llm_falhou", False)
     linha = _mf.montar_features(caso)
     # Features 2026-12-01.19: laboratório feito sem valor lido diz por quê (nao_lido / nao_anexado).

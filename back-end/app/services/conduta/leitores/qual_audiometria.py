@@ -94,6 +94,12 @@ _ROTULO_VAZIO = re.compile(r"\b[A-Z]+:\s*[\(\[\{]\s*[\)\]\}]")  # "Alterações:
 _CAIXA_VAZIA = re.compile(r"[\(\[\{]\s*[\)\]\}]\s*[A-Z][A-Z ./]{0,80}")  # "{)" = "( )" no OCR (23/11)
 # Rótulo de formulário sem valor ("PERDA AUDITIVA DE GRAU:", "CONCLUSÃO:"): não é resultado.
 _ROTULO_SEM_VALOR = re.compile(r"^[A-Z][A-Z .()/-]{0,40}:\s*$")
+# Legenda dos critérios logo abaixo do resultado (vistoria de 09/12/2026): "(TIPO PERDA AUDITIVA:SILMAN E SILVERMANN,
+# 1997/GRAU PERDA AUDITIVA:LLOYD E KAPLAN,1978/CONFIGURAÇÃO DE CAHART…)". O "perda auditiva" dela virava "alterado" em
+# laudo de limiares normais. Só o rótulo "tipo/grau (de) perda auditiva:" marca a legenda: a conclusão que cita os
+# autores ("OD: Perda sensorioneural em 4k a 8k (Silman e Silverman, 1997)") continua valendo, e o campo de formulário
+# com valor ("Tipo de perda auditiva: neurossensorial") também: a legenda precisa citar o autor do critério.
+_LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:")
 # Linha de opções de grau com caixa ("Alterações: ( Leve ( ) Moderado ( ) Severo"): o OCR perde a marca; ilegível.
 _OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\s*MODERAD\w*\b.{0,12}\(\s*\)?\s*SEVER")
 _OPCAO = re.compile(
@@ -125,6 +131,7 @@ _NORMAL = re.compile(
     # OCR torto (23/11): "DENTRO ADROES DA NORMALIDADE", "DENTRODOS PADROES", "OENTRO DOS", "FADROES DE NORMALDADE"
     r"|[DO]ENTRO\W?\s?(?:D[OA]S?)?\W?\s?\w{0,2}ADR\w{1,3}\b|\bDA ?NORMAL\w*DADE|NORMALDADE|DANORMALIDADE"
     r"|\b\w{0,2}IMIA\w{1,4} (?:\w+ )?NORM\w*"  # OCR torto: "LIMIARES TONAIN NORMAIN"
+    r"|\bAUDI\w{0,5} NORMA\w*"  # OCR torto: "LIQUARE AUDITION NORMAIS" (vistoria de 09/12/2026)
 )
 _CIENCIA_ALTERACAO = re.compile(
     r"DECLARACAO DE CIENCIA DE ALTERACAO AUDITIVA|CIENTE DE APRESENTAR ALTERACAO AUDITIVA"
@@ -179,7 +186,8 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
             for m in range(k, min(len(seg), k + 4)):
                 fora[m] = True
         elif (_FAIXA_DB.search(n) or _PERGUNTA.search(n) or _MEATO_ITEM.search(n) or n.count(";") >= 2
-              or _ROTULO_SEM_VALOR.match(n) or _OPCOES_GRAU.search(n)):
+              or _ROTULO_SEM_VALOR.match(n) or _OPCOES_GRAU.search(n)
+              or (_LEGENDA_CRITERIO.search(n) and _CITACAO.search(n))):
             # n.count(";"): linha de opções "do tipo: ( ) neurossensorial; ( ) condutiva; ( ) mista;"
             # em que o OCR some com a caixa marcada e às vezes com a vazia -> ilegível, sai inteira.
             fora[k] = True
