@@ -16,6 +16,7 @@ import type {
   MotivoSemSugestao,
   NormalidadeExame,
   ReferenciaCliente,
+  RegraDisparada,
   SituacaoAso,
   TipoExame,
 } from "./tipos"
@@ -62,6 +63,38 @@ const SEM_SUGESTAO: Record<MotivoSemSugestao, string> = {
   FALHA_NA_LEITURA: "Não foi possível ler a ficha médica ou buscar os dados do pedido.",
   PEDIDO_DIVERGENTE: "O pedido informado não bate com o documento. Confira a identificação antes de decidir.",
 }
+// A exigência como ação ("Reter o ASO"), não como situação: é o que o médico precisa fazer.
+const ACAO_EXIGIDA: Record<string, string> = { reter_aso: "Reter o ASO", inapto: "Inapto" }
+// Acima disso, as regras manuais de um exame ficam recolhidas (o ECG da Modec tem 16).
+const REGRAS_MANUAIS_ABERTAS = 4
+
+// Palavras curtas que não são sigla: "TESTE ERGOMÉTRICO E ELETROCARDIOGRAMA", "RADIOGRAFIA DE COLUNA".
+const CONECTIVOS = new Set(["A", "AO", "AS", "O", "OS", "E", "DE", "DA", "DO", "DAS", "DOS", "EM", "NA", "NO", "COM", "POR"])
+
+/** "TRIGLICERÍDEOS" → "Triglicerídeos"; siglas curtas ("AP/PERFIL", "ECG", "PSA") ficam como vêm. */
+function nomeExame(nome: string): string {
+  const baixo = nome
+    .split(/(\s+|\/)/)
+    .map((p) => (/^[A-ZÀ-Ý0-9-]{1,3}$/.test(p) && !CONECTIVOS.has(p) ? p : p.toLowerCase()))
+    .join("")
+  return baixo.charAt(0).toUpperCase() + baixo.slice(1)
+}
+
+/** Uma regra que disparou: exame, o que foi lido e o texto da regra. */
+function ItemRegra({ d, comAcoes }: { d: RegraDisparada; comAcoes?: boolean }) {
+  return (
+    <li>
+      <b>{nomeExame(d.exame)}</b>
+      {d.lido ? `: ${d.lido}` : ""}
+      <span className="eff">
+        {" "}· regra: {d.motivo}
+        {comAcoes && d.acoes.length > 0 ? ` (${d.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")})` : ""}
+      </span>
+      {d.aviso && <span className="regra-aviso">{d.aviso}</span>}
+    </li>
+  )
+}
+
 // Enquanto a API de conduta não existe, toda análise cai aqui.
 const SUGESTAO_INDISPONIVEL =
   "A sugestão de conduta do ProntuAI ainda não está disponível. Decida a partir dos exames e do documento."
@@ -489,11 +522,34 @@ export function TelaMedico({
   // Sugestão
   // A probabilidade de encaminhamento do modelo, não a confiança do lado sugerido: 0,06 aparece como 6%.
   const pct = sug ? Math.round((analise.prob_encaminhamento ?? sug.confianca) * 100) : 0
+  const medidor = (
+    <div className="conf">
+      <span className="meter" role="img" aria-label={`Probabilidade de encaminhamento ${pct}%`}>
+        <span style={{ width: `${pct}%` }} />
+      </span>
+      <span>
+        Probabilidade de encaminhamento <b>{pct}%</b>
+        {analise.confianca_calibrada ? "" : " · não calibrada"}
+      </span>
+    </div>
+  )
 
   // Decisão
   const libera = escolha === "LIBERADO" || escolha === "LIBERADO_COM_ENCAMINHAMENTO"
   // Exigência de regra (contrato v3.1): outra conduta, inclusive mais rígida, só com justificativa.
   const exigencia = analise.acao_obrigatoria ?? null
+  // O que as regras pedem (contrato v6): as que exigem a conduta vão no bloco da exigência; as demais, no resumo.
+  const disparadas = analise.regras_disparadas ?? []
+  const exigiram = exigencia ? disparadas.filter((d) => exigencia.origem.includes(d.regra_id)) : []
+  const outrasRegras = disparadas.filter((d) => !exigiram.includes(d))
+  // Na sugestão, só as regras do cliente que não estão já na exigência (senão a mesma regra aparece duas vezes).
+  const regrasCliente = (sug?.regras_cliente ?? []).filter((r) => !disparadas.some((d) => d.regra_id === r.exame_id))
+  // A sugestão é a própria exigência da regra (como no artifact das regras por empresa): "Reter o ASO".
+  const sugestaoExigida = !!exigencia && !!sug && sug.situacao_aso === exigencia.situacao_aso
+  const comunicar = Array.from(new Set(disparadas.filter((d) => d.acoes.includes("comunicado")).map((d) => d.exame)))
+  const especialidades = analise.especialidades_sugeridas ?? []
+  const manuais = (analise.regras_manuais_do_caso ?? []).filter((g) => g.avaliavel)
+  const manuaisSemAvaliacao = (analise.regras_manuais_do_caso ?? []).filter((g) => !g.avaliavel)
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
   const footHint = condutaCarregando
@@ -697,14 +753,24 @@ export function TelaMedico({
             {/* Decisão */}
             <aside className="side" aria-label="Conduta">
               <div className="side-scroll">
-                {exigencia && (
+                {/* Sem a sugestão (modelo fora do ar), a exigência aparece sozinha. Com ela, vai dentro da sugestão. */}
+                {exigencia && !sug && (
                   <div className="exig" role="note">
                     <h2 className="eyebrow"><Icone nome="alert" />Exigência da regra</h2>
-                    <div className={`sugg-val ${exigencia.situacao_aso}`}>{CONDUTA[exigencia.situacao_aso]}</div>
-                    {exigencia.motivo && <p className="sugg-expl">{exigencia.motivo}</p>}
+                    <div className={`sugg-val ${exigencia.situacao_aso}`}>
+                      {ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[exigencia.situacao_aso]}
+                    </div>
+                    {exigiram.length > 0 ? (
+                      <ul className="regras-lista">
+                        {exigiram.map((d) => <ItemRegra key={d.regra_id} d={d} />)}
+                      </ul>
+                    ) : (
+                      exigencia.motivo && <p className="sugg-expl">{exigencia.motivo}</p>
+                    )}
                     <p className="exig-hint">Para registrar outra conduta, a justificativa é obrigatória.</p>
                   </div>
                 )}
+                {(sug || !exigencia) && (
                 <div className="sugg">
                   <h2 className="eyebrow"><Icone nome="spark" />Sugestão do ProntuAI</h2>
                   {condutaCarregando ? (
@@ -714,17 +780,41 @@ export function TelaMedico({
                     </p>
                   ) : sug ? (
                     <>
-                      <div className={`sugg-val ${sug.situacao_aso}`}>{CONDUTA[sug.situacao_aso]}</div>
-                      <div className="conf">
-                        <span className="meter" role="img" aria-label={`Probabilidade de encaminhamento ${pct}%`}>
-                          <span style={{ width: `${pct}%` }} />
-                        </span>
-                        <span>
-                          Probabilidade de encaminhamento <b>{pct}%</b>
-                          {analise.confianca_calibrada ? "" : " · não calibrada"}
-                        </span>
+                      <div className={`sugg-val ${sug.situacao_aso}`}>
+                        {sugestaoExigida ? ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[sug.situacao_aso] : CONDUTA[sug.situacao_aso]}
                       </div>
-                      <p className="sugg-expl">{sug.explicacao}</p>
+                      {sugestaoExigida && (
+                        <p className="exig-hint">
+                          Exigida pela regra do cliente: para registrar outra conduta, a justificativa é obrigatória.
+                        </p>
+                      )}
+                      {!sugestaoExigida && medidor}
+                      {disparadas.length > 0 && (
+                        <>
+                          <h3>Alterações</h3>
+                          <ul className="regras-lista">
+                            {disparadas.map((d) => <ItemRegra key={d.regra_id} d={d} comAcoes />)}
+                          </ul>
+                        </>
+                      )}
+                      {sug.explicacao && (
+                        <>
+                          {disparadas.length > 0 && <h3>Encaminhamento a especialista</h3>}
+                          <p className={disparadas.length > 0 ? "sugg-expl junto" : "sugg-expl"}>{sug.explicacao}</p>
+                        </>
+                      )}
+                      {comunicar.length > 0 && (
+                        <>
+                          <h3>Comunicado de alteração</h3>
+                          <p className="sugg-expl junto">Enviar à empresa: {comunicar.map(nomeExame).join(", ")}</p>
+                        </>
+                      )}
+                      {sugestaoExigida && (
+                        <>
+                          <h3>Modelo</h3>
+                          {medidor}
+                        </>
+                      )}
                       <h3>O que pesou</h3>
                       <ul>
                         {sug.fatores.map((f) => <li key={f}>{f}</li>)}
@@ -737,11 +827,11 @@ export function TelaMedico({
                           </ul>
                         </>
                       )}
-                      {sug.regras_cliente.length > 0 && (
+                      {regrasCliente.length > 0 && (
                         <>
                           <h3>Regra do cliente aplicada</h3>
                           <ul>
-                            {sug.regras_cliente.map((r) => (
+                            {regrasCliente.map((r) => (
                               <li key={`${r.exame_id}-${r.regra}`}>
                                 {r.regra} <span className="eff">→ {CONDUTA[r.efeito] || r.efeito}</span>
                               </li>
@@ -760,6 +850,88 @@ export function TelaMedico({
                     </>
                   )}
                 </div>
+                )}
+                {((!sug && (especialidades.length > 0 || outrasRegras.length > 0 || comunicar.length > 0)) ||
+                  manuais.length > 0 ||
+                  manuaisSemAvaliacao.length > 0) && (
+                  <div className="sugg regras">
+                    <h2 className="eyebrow"><Icone nome="alert" />O que as regras pedem</h2>
+                    {!sug && especialidades.length > 0 && (
+                      <>
+                        <h3>Encaminhar para</h3>
+                        <ul>
+                          {especialidades.map((e) => (
+                            <li key={e.especialidade}>
+                              {e.nome}
+                              <span className="eff">
+                                {e.pela_regra
+                                  ? " · regra"
+                                  : ` · modelo${e.prob_modelo != null ? ` (${Math.round(e.prob_modelo * 100)}%)` : ""}`}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    {!sug && comunicar.length > 0 && (
+                      <>
+                        <h3>Comunicar a empresa</h3>
+                        <ul>
+                          {comunicar.map((e) => <li key={e}>{nomeExame(e)}</li>)}
+                        </ul>
+                      </>
+                    )}
+                    {!sug && outrasRegras.length > 0 && (
+                      <>
+                        <h3>Outras regras que dispararam</h3>
+                        <ul className="regras-lista">
+                          {outrasRegras.map((d) => <ItemRegra key={d.regra_id} d={d} comAcoes />)}
+                        </ul>
+                      </>
+                    )}
+                    {manuais.length > 0 && (
+                      <>
+                        <h3>Regra manual do cliente: conferir no laudo</h3>
+                        <ul className="regras-lista">
+                          {manuais.map((g) => (
+                            <li key={g.exame}>
+                              <b>{nomeExame(g.exame)}</b>
+                              {g.lido ? `: ${g.lido}` : ""}
+                              {g.aviso && <span className="regra-aviso">{g.aviso}</span>}
+                              {g.regras.length <= REGRAS_MANUAIS_ABERTAS ? (
+                                <span className="regra-manual">Regras do cliente: {g.regras.join("; ")}</span>
+                              ) : (
+                                <details className="more">
+                                  <summary>
+                                    <Icone nome="chev" />
+                                    <span>{g.regras.length} regras do cliente para este exame</span>
+                                  </summary>
+                                  <ul>{g.regras.map((r) => <li key={r}>{r}</li>)}</ul>
+                                </details>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    {manuaisSemAvaliacao.length > 0 && (
+                      <details className="more">
+                        <summary>
+                          <Icone nome="chev" />
+                          <span>
+                            {manuaisSemAvaliacao.reduce((n, g) => n + g.regras.length, 0)} regras do cliente sem
+                            avaliação automática
+                          </span>
+                        </summary>
+                        <ul>
+                          {manuaisSemAvaliacao.map((g) => (
+                            <li key={g.exame}>{nomeExame(g.exame)}: {g.regras.join("; ")}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
                 <div className="decide">
                   <h2 id="h-dec">Sua decisão</h2>
                   <div className="opts" role="radiogroup" aria-labelledby="h-dec">

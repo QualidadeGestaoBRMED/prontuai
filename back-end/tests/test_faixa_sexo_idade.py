@@ -178,3 +178,42 @@ def test_linha_de_crianca_nao_atrapalha_tabela_por_sexo():
           "4,1 A 5,6 MILHOES/MM FEMININO 3 A 120 ANOS 3,6 A 5,3 MILHOES/MM")
     lida = leitor.ler_valores(md, idade_paciente=40).get("eritrocitos")
     assert lida and (lida.faixa.minimo, lida.faixa.maximo) == (4.1, 5.6)
+
+
+# Hemoglobina: formatos medidos em 09/12/2026 (216 hemogramas com a hemoglobina no texto e não lida).
+def _hb(md, idade=40):
+    lida = leitor.ler_valores(md, idade_paciente=idade).get("hemoglobina")
+    return (lida.valor, lida.faixa and (lida.faixa.minimo, lida.faixa.maximo)) if lida else None
+
+
+def test_hemoglobina_unidade_antes_e_colunas_do_cabecalho():
+    tabela = ("ERITROGRAMA HOMEM MULHER HEMACIAS EM MILHOES/MM3 4,91 4,5 6,9 3,9 5,8\n"
+              "HEMOGLOBINA EM G/DL 11,40 13,5 17,5 11,9 14,3 13 A 20 10 A 15\nHEMATOCRITO EM % 35,50 39,0 50,0 36,0 44,5")
+    assert _hb("Sexo: Masculino\n" + tabela) == (11.4, (13.5, 17.5))
+    assert _hb("Sexo: Feminino\n" + tabela) == (11.4, (11.9, 14.3))
+    assert _hb(tabela) == (11.4, None)  # sem o sexo, a coluna fica em dúvida
+
+
+def test_hemoglobina_unidade_antes_com_faixa_de_a():
+    assert _hb("HEMOGLOBINA G/DL 15,5 DE 13,0 A 17,0 HEMATOCRITO % 45,2 DE 40,0 A 50,0") == (15.5, (13.0, 17.0))
+
+
+def test_hemoglobina_plural_e_unidade_do_ocr():
+    assert _hb("HEMOGLOBINAS 14,9 G/DL 14,0 A 18,0 G/DL HEMATOCRITO 40,3 %") == (14.9, (14.0, 18.0))
+    assert _hb("Sexo: Masculino\nHEMOGLOBINA 13.7 G G/DL FEM 12.0 A 16.0 MAS 13.5 A 18.0 HEMATOCRITO 39.1 %") \
+        == (13.7, (13.5, 18.0))
+    assert _hb("Sexo: Feminino\nHEMOGLOBINA 14.7 G DL FEM 12.0 A 16.0 MAS 13.5 A 18.0 HEMATOCRITO 41.4 %") \
+        == (14.7, (12.0, 16.0))
+
+
+def test_hemoglobina_crm_entre_o_nome_e_o_valor():
+    assert _hb("HEMOGLOBINA RESPONSAVEL DR. FULANO CRM-SP 161293 16,1G/DL 13,0 A 17,0 G/DL HEMATOCRITO 48 %") \
+        == (16.1, (13.0, 17.0))
+
+
+def test_hemoglobina_depois_de_faixa_deslocada():
+    assert _hb("HEMOGLOBINA 3,80 A 4,80 15.7 G/DL 13,0 A 17,0 HEMATOCRITO 12,0 A 15,0 47.1 %")[0] == 15.7
+
+
+def test_hemoglobina_variante_nao_e_valor():
+    assert _hb("HEMOGLOBINAS VARIANTES INDEPENDENTE DA GLICEMIA 15 G/DL") is None

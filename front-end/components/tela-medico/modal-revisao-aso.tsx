@@ -22,7 +22,16 @@ import type {
 
 type Sugestao = Pick<
   Analise,
-  "conduta_sugerida" | "motivo_sem_sugestao" | "versao_modelo" | "confianca_calibrada" | "prob_encaminhamento" | "caso_id" | "sugestao_id"
+  | "conduta_sugerida"
+  | "motivo_sem_sugestao"
+  | "versao_modelo"
+  | "confianca_calibrada"
+  | "prob_encaminhamento"
+  | "caso_id"
+  | "sugestao_id"
+  | "regras_disparadas"
+  | "especialidades_sugeridas"
+  | "regras_manuais_do_caso"
 > & {
   /** A exibição registrada no back-end: a decisão aponta para ela (o que o médico viu). */
   exibicao_id: number | null
@@ -72,6 +81,9 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   particularidades: [],
   acao_obrigatoria: null,
   referencias_cliente: null,
+  regras_disparadas: [],
+  especialidades_sugeridas: [],
+  regras_manuais_do_caso: [],
 }
 
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
@@ -105,6 +117,9 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
             dados.referencias_cliente?.empresa && Array.isArray(dados.referencias_cliente.regras)
               ? (dados.referencias_cliente as ReferenciasCliente)
               : null,
+          regras_disparadas: Array.isArray(dados.regras_disparadas) ? dados.regras_disparadas : [],
+          especialidades_sugeridas: Array.isArray(dados.especialidades_sugeridas) ? dados.especialidades_sugeridas : [],
+          regras_manuais_do_caso: Array.isArray(dados.regras_manuais_do_caso) ? dados.regras_manuais_do_caso : [],
         })
       })
       .catch(() => {
@@ -241,6 +256,9 @@ export function ModalRevisaoAso({
       motivo_sem_sugestao: sugestao.motivo_sem_sugestao,
       acao_obrigatoria: sugestao.acao_obrigatoria,
       referencias_cliente: sugestao.referencias_cliente,
+      regras_disparadas: sugestao.regras_disparadas,
+      especialidades_sugeridas: sugestao.especialidades_sugeridas,
+      regras_manuais_do_caso: sugestao.regras_manuais_do_caso,
       versao_modelo: sugestao.versao_modelo,
       confianca_calibrada: sugestao.confianca_calibrada,
       prob_encaminhamento: sugestao.prob_encaminhamento,

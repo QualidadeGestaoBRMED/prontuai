@@ -35,7 +35,7 @@ def _norm(t: str) -> str:
 
 
 _TITULO = {
-    "rx_torax": re.compile(r"(?:RADIOGRAF\w*|RAIOS?[ -]?X|\bRX\b|TELE ?RRADIOGRAF\w*|TELERADIOGRAF\w*)\W{0,3}(?:SIMPLES )?"
+    "rx_torax": re.compile(r"(?:RADIOGRAF\w*|RAIOS?[ -]?X|\bRX\b|TELE ?RRADIOGRAF\w*|TELERADIOGRAF\w*)\W{0,6}(?:SIMPLES |DIGITAL )?"
                            r"(?:D[OE] |DO )?TORAX|\bTORAX\b\W{0,3}(?:EM |-)?\s*(?:PA|AP)\b|RX-TORAX"),
     "rx_coluna": re.compile(r"(?:RADIOGRAF\w*|RAIOS?[ -]?X|\bRX\b)\W{0,3}(?:SIMPLES )?(?:D[AE] )?COLUNA"
                             r"|\bCOLUNA (?:CERVICAL|DORSAL|TORACICA|LOMBAR|LOMBO|LOMBOSSACRA|SACRAL|TORACO|DORSO)"),
@@ -50,6 +50,12 @@ _OUTRO_EXAME = re.compile(
 _ASSINATURA = re.compile(r"\bCRM\b|RADIOLOGISTA|LAUDO EMITIDO POR|ASSINADO (?:DIGITALMENTE|ELETRONICAMENTE)|\bDR\.? \[NOME\]|\bDRA\.? \[NOME\]")
 _OIT = re.compile(r"LEITURA OIT|PEQUENAS OPACIDADES|PROFUSAO|QUALIDADE TECNICA|CONSISTENTE COM PNEUMOCONIOSE|GRANDES OPACIDADES")
 JANELA = 45
+# Laudo de RX de outra região que segue o do tórax na mesma linha ("RX DIGITAL DO TORAX ... RX DIGITAL DA COLUNA
+# LOMBOSSACRA ... OSTEOFITOS"): o texto do tórax termina nele.
+_OUTRO_RX = re.compile(
+    r"\b(?:RX|RAIOS?[ -]?X|RADIOGRAF\w*)\W{0,6}(?:DIGITAL\W+|SIMPLES\W+)?(?:D[AEO]S?\s+)?"
+    r"(?:COLUNA|BACIA|JOELHOS?|OMBROS?|MAOS?|PES?|PUNHOS?|COTOVELOS?|CRANIO|SEIOS DA FACE|QUADRIL|TORNOZELOS?|"
+    r"LOMBO\w*|CERVICAL|DORSAL|ABDOME|ANTEBRACO|PERNAS?|COXA|CALCANEO)\b")
 
 _CORPO = {
     "rx_torax": re.compile(r"PARENQUIMA|CAMPOS PULMONARES|SEIOS? COSTOFRENIC|AREA CARDIACA|INDICE CARDIOTORAC|HILOS? PULMONAR"
@@ -123,19 +129,67 @@ def _janelas(linhas: list[str], exame: str) -> list[list[str]]:
     return out
 
 
-_OIT_NORMAL = re.compile(r"RADIOGRAFIA NORMAL[\s:.\-]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
-_MARCA = r"[(\[]\s*X\s*[)\]]"
+_OIT_NORMAL = re.compile(r"RADIOGRAFIA NORMAL[\s:.\-?]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
+# A marca da 1B como o OCR entrega (09/12/2026): "(X) SIM", "[X] SIM", "X ) SIM" (parêntese perdido) e "X SIM
+# (FINALIZAR...)" com o X numa linha e o SIM na seguinte. O X solto só vale colado na opção.
+_MARCA = r"(?:[(\[]\s*X\s*[)\]]?|(?<![A-Z0-9(\[])X\s*[)\]]|(?<![A-Z0-9(\[/])X(?=\s+(?:SIM|NAO)\b))"
+# A conclusão que o radiologista escreve no fim do formulário, depois dos comentários (4C): "COMENTARIOS: NENHUM
+# COMENTARIO ADICIONADO. CONCLUSAO: DENTRO DA NORMALIDADE". Só a normalidade explícita; o resto fica com a marca.
+_OIT_SECAO_4 = re.compile(r"OUTRAS ANORMALIDADES")
+# "SIM X NAO" sem parênteses é ambíguo: há formulário que marca com o X depois da opção ("1X 2 3 4", "SIM NAO X") e
+# formulário que marca antes. Decide pela resposta da 2A do mesmo formulário; sem ela, fica ilegível.
+_OIT_SIM_X_NAO = re.compile(r"^[\s#:]*SIM[\s#]+X[\s#]+NAO\b")
+# Caixa depois da opção, a do NAO vazia: "SIM (X) NAO ( )".
+_OIT_CAIXA_DEPOIS = re.compile(r"^[\s#:]*SIM\s*[(\[]\s*X\s*[)\]]\s*NAO\s*[(\[]\s*[)\]]")
+_OIT_2A = re.compile(r"\b2A\W{0,3}ALGUMA ANORMALIDADE DE PARENQUIM\w*\s+CONSISTENTE COM PNEUMOCONIOSE\W{0,5}(SIM\W+NAO\W+X|SIM\W+X\W+NAO)\b")
+_OIT_CONCLUSAO_NORMAL = re.compile(
+    r"\bCONCLUSAO\W{0,6}(?:RADIOGRAFIA (?:DE TORAX )?)?(?:DENTRO DA NORMALIDADE|NORMAL\b|SEM ALTERACO\w*|NADA DIGNO)")
+# Resumo escrito pelos critérios da OIT: "PARENQUIMA PULMONAR: CATEGORIA 0 ... ALTERACOES DE PLEURA: AUSENTES
+# 4. OUTRAS ALTERACOES: AUSENTES".
+_OIT_RESUMO_NORMAL = re.compile(r"CATEGORIA\s*0\b.{0,120}?PLEURA\W{0,5}(?:-\s*)?AUSENTES?\b.{0,80}?OUTRAS ALTERACOES\W{0,5}AUSENTES?\b")
+# Comentários do radiologista no formulário (4C): até a data, a assinatura ou a conclusão.
+_OIT_COMENTARIO = re.compile(r"\b4C\W{0,4}COMENTARIOS?\W{0,3}(.{0,400}?)(?=DATA DA LEITURA|ASSINATURA|CONCLUSAO|\bDRA?\.? |\bCRM\b|$)")
+
+
+def _achados_afirmados(texto: str, exame: str = "rx_torax") -> set[str]:
+    achados: set[str] = set()
+    for frase in re.split(r"[.;:/]\s", texto):
+        for nome, rx in _ACHADOS[exame].items():
+            for m in rx.finditer(frase):
+                if _afirmado(frase, m.start()):
+                    achados.add(nome)
+                    break
+    return achados
 
 
 def _oit(texto: str) -> Optional[str]:
     if not _OIT.search(texto):
         return None
     for m in _OIT_NORMAL.finditer(texto):
-        resp = m.group(1)
-        if re.search(_MARCA + r"\s*SIM", resp):
+        # Só a resposta da 1B: o "X NAO (PASSE PARA A SECAO 3)" da 2A vem logo depois.
+        resp = re.split(r"\b2A\b|ALGUMA ANORMALIDADE", m.group(1))[0]
+        if _OIT_CAIXA_DEPOIS.search(resp):
             return "normal"
-        if re.search(_MARCA + r"\s*NAO", resp):
+        if _OIT_SIM_X_NAO.search(resp):
+            r2a = _OIT_2A.search(texto, m.start())
+            if r2a:
+                return "normal" if r2a.group(1).endswith("X") else "alterado"
+            continue
+        sim = re.search(_MARCA + r"\s*SIM", resp)
+        nao = re.search(_MARCA + r"\s*NAO", resp)
+        if sim and not nao:
+            return "normal"
+        if nao and not sim:
             return "alterado"
+    # Marca perdida: o que o radiologista escreveu no formulário.
+    for m in _OIT_COMENTARIO.finditer(texto):
+        if _achados_afirmados(m.group(1)):
+            return "alterado"
+    for secao in _OIT_SECAO_4.finditer(texto):
+        if _OIT_CONCLUSAO_NORMAL.search(texto, secao.start(), secao.start() + 900):
+            return "normal"
+    if _OIT_RESUMO_NORMAL.search(texto):
+        return "normal"
     return "ilegivel"
 
 
@@ -144,6 +198,9 @@ def _ler_exame(linhas: list[str], exame: str) -> dict:
     achados: set[str] = set()
     for jan in _janelas(linhas, exame):
         texto = " ".join(jan)
+        outro = _OUTRO_RX.search(texto, 1) if exame == "rx_torax" else None
+        if outro:
+            texto = texto[:outro.start()]
         if _OIT.search(texto):
             laudo = laudo or "so_oit"
             # Descritivo antes do formulário na mesma janela ainda vale.

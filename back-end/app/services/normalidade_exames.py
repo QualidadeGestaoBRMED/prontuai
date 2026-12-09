@@ -149,8 +149,9 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("GAMA GLUTAMIL TRANSFERASE", "GAMA GLUTAMILTRANSFERASE", "GAMA-GT", "GAMA GT", "GGT"),
               (0, 20), (25, 90), unidade_rx=r"U\s?/\s?L", plausivel=(1, 5000)),
     Parametro("hemoglobina", "Hemoglobina", "g/dL",
-              ("HEMOGLOBINA",),
-              (10, 15.5), (14, 19), unidade_rx=r"G\s?/\s?DL|G\s?%", plausivel=(3, 25),
+              ("HEMOGLOBINAS", "HEMOGLOBINA"),
+              (10, 15.5), (14, 19), unidade_rx=r"G\s+G\s?/\s?DL|G\s?/\s?DL|G\s?%|G\s+DL\b|Q\s?/\s?DL|BL\s+DL\b",
+              plausivel=(3, 25),
               exclui=("GLICADA", "CORPUSCULAR", "VARIANTE", "FETAL", "A1C"), exclui_antes=("CONCENTRACAO", "CONC.")),
     Parametro("leucocitos", "Leucócitos", "/mm³",
               ("LEUCOCITOS", "GLOBULOS BRANCOS"),
@@ -382,7 +383,14 @@ def _referencia_antes(jan: str, inicio: int) -> bool:
         return False
     # Número antes ("100 - 200") é faixa; pontuação sozinha não é número: "COLESTEROL TOTAL. 260 mg/dl" (Labore, que
     # imprime o nome seguido de pontilhado) perdia colesterol, HDL e triglicerídeos (unicodoc-8513620, 27/11).
-    if antes in _ANTES_REFERENCIA or (re.fullmatch(r"[\d.,]+", antes) and re.search(r"\d", antes)):
+    if re.fullmatch(r"[\d.,]+", antes) and re.search(r"\d", antes):
+        anteriores = jan[:inicio].split()
+        if len(anteriores) >= 2 and re.match(r"CR[MFB]\b", anteriores[-2]):
+            return False
+        if len(anteriores) >= 3 and anteriores[-2] in ("A", "ATE") and re.fullmatch(r"\d+(?:[.,]\d+)?", anteriores[-3]):
+            return False
+        return True
+    if antes in _ANTES_REFERENCIA:
         return True
     # Pontuação solta logo depois de um número é decimal quebrado pelo OCR: "HB A1C . 4 , 7 %" não é 7.
     if antes and re.fullmatch(r"[.,]+", antes):
@@ -458,8 +466,8 @@ _RX_NAO_ADULTO = re.compile(
     r"\b(?:CRIANCAS?|ADOLESCENTES?|RECEM|NEONATOS?|PREMATUROS?|CORDAO|LACTENTES?|INFANTIL)\b"
     r"|\b\d+\s*(?:ANO|ANOS|MES|MESES|DIA|DIAS)\b|\b\d+[AM]\d+[MD]"
 )
-_RX_HOMEM = re.compile(r"\b(?:HOMEM|HOMENS|MASCULINO)\b")
-_RX_MULHER = re.compile(r"\b(?:MULHER|MULHERES|FEMININO)\b")
+_RX_HOMEM = re.compile(r"\b(?:HOMEM|HOMENS|MASCULINO)\b|\bMASC?\b\.?(?=\s*\d)")
+_RX_MULHER = re.compile(r"\b(?:MULHER|MULHERES|FEMININO)\b|\bFEM\b\.?(?=\s*\d)")
 _RX_SEXO = re.compile(r"\bSEXO\s*(MASCULINO|FEMININO|M|F)\b")
 _RX_ADULTO = re.compile(r"\bADULTOS?\b(?:\s+(?:ACIMA|MAIOR(?:ES)?)\s+DE\s+\d+\s+ANOS)?")
 # Faixa etária de adulto escrita pela idade: "Superior a 19 anos", "Acima de 18
@@ -638,8 +646,14 @@ _RX_GLIC_NORMAL_ANTES = re.compile(rf"\bREFERENCIA\W{{0,4}}NORMAL\W{{0,4}}{_NUM_
 
 
 class _Grupos:
-    def __init__(self, m: re.Match):
-        self._g = [g for g in m.groups() if g is not None]
+    def __init__(self, m: Optional[re.Match] = None):
+        self._g = [g for g in m.groups() if g is not None] if m else []
+
+    @classmethod
+    def de(cls, *grupos: str) -> "_Grupos":
+        g = cls()
+        g._g = list(grupos)
+        return g
 
     def group(self, i: int) -> str:
         return self._g[i - 1]
@@ -847,6 +861,41 @@ def _faixa_do_laudo(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[
     return faixa
 
 
+def _valor_unidade_antes(p: Parametro, jan: str) -> Optional[tuple[float, str, int, int]]:
+    if p.milhar:
+        return None
+    m = re.match(rf"\W*(?:EM\s+)?(?:{p.unidade_rx})\W*{_NUMERO}", jan)
+    # "HEMOGLOBINA G/DL 36,0 A 54,0": a faixa de outra linha, não o resultado.
+    if not m or re.match(r"\s*(?:A|ATE|-)\s*\d", jan[m.end():]):
+        return None
+    valor = _numero(m.group(1))
+    return (valor, m.group(1), m.start(1), m.end(1)) if p.plausivel[0] <= valor <= p.plausivel[1] else None
+
+
+_RX_CABECALHO_SEXO = re.compile(r"\b(?:(?P<hm>HOMEM\s+MULHER|HOMENS\s+MULHERES|MASCULINO\s+FEMININO)"
+                                r"|(?P<mh>MULHER\s+HOMEM|MULHERES\s+HOMENS|FEMININO\s+MASCULINO))\b")
+
+
+def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
+    """Duas faixas sem rótulo logo depois do valor, com o cabeçalho da tabela dizendo a ordem dos sexos."""
+    if sexo is None:
+        return None
+    cab = None
+    for cab in _RX_CABECALHO_SEXO.finditer(antes):
+        pass
+    if cab is None:
+        return None
+    par = rf"{_NUM_REF}(?:\s*(?:A|ATE|-)\s*|\s+){_NUM_REF}"
+    m = re.match(rf"\W*(?:(?:{p.unidade_rx})\W*)?{par}\W*(?:(?:{p.unidade_rx})\W*)?{par}(?![\d])", depois)
+    if not m:
+        return None
+    primeiro = (sexo == "M") == bool(cab.group("hm"))
+    a, b = (m.group(1), m.group(2)) if primeiro else (m.group(3), m.group(4))
+    faixa = _intervalo(p, _Grupos.de(a, b))
+    outra = _intervalo(p, _Grupos.de(*((m.group(3), m.group(4)) if primeiro else (m.group(1), m.group(2)))))
+    return faixa if faixa is not None and outra is not None else None
+
+
 def _valor_qualitativo(jan: str, alcance: Optional[int] = None) -> Optional[tuple[str, int, int]]:
     """(como exibir, início e fim do resultado na janela)."""
     # Quando a janela tem "RESULTADO", a resposta vem depois dele; antes pode
@@ -931,6 +980,8 @@ def _ler(markdown: str, idade_paciente: Optional[float] = None,
             if not achado and chave == "glicemia":
                 jan = norm[ini:min(ini + 400, proxima)]
                 achado = _valor_glicemia_rotulado(p, jan)
+            if not achado:
+                achado = _valor_unidade_antes(p, jan)
             if achado:
                 valor, texto, a, b = achado
                 fim_valor = ini + b
@@ -953,6 +1004,9 @@ def _ler(markdown: str, idade_paciente: Optional[float] = None,
                                                      idade_paciente)
                 if pela_idade is not None:
                     faixa = pela_idade
+                if faixa is None:
+                    faixa = _faixa_colunas_sexo(p, norm[max(0, m.start() - 800):m.start()], norm[fim_valor:seguinte],
+                                                sexo)
                 if faixa is None and chave == "glicemia":
                     faixa = _faixa_glicemia(p, norm[fim_valor:min(outro, fim_valor + 700)])
                 if faixa is None and chave == "glicemia" and a > 0:

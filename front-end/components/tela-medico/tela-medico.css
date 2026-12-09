@@ -176,6 +176,18 @@
 .tm .sugg ul { margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; /* preflight */ }
 .tm .sugg li + li { margin-top: 3px; }
 .tm .sugg .eff { color: var(--muted-fg); }
+/* O que as regras pedem (contrato v6): exame e valor lido de cada regra, encaminhar, comunicar, regras manuais. */
+.tm .regras-lista { margin: 10px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; list-style: disc; }
+.tm .regras-lista li + li { margin-top: 6px; }
+.tm .regras-lista .eff { color: var(--muted-fg); }
+.tm .sugg-expl.junto { margin-top: 0; font-size: 13px; }
+.tm .sugg .exig-hint { margin-top: 4px; }
+.tm .regra-aviso { display: block; margin-top: 2px; font-size: 12px; color: var(--warn-fg); }
+.tm .regra-manual { display: block; margin-top: 2px; color: var(--muted-fg); }
+.tm .sugg.regras { background: transparent; border-bottom: 1px solid var(--line); }
+.tm .sugg.regras .eyebrow { color: var(--foreground); }
+.tm .sugg.regras .eyebrow svg.i { fill: none; stroke: currentColor; color: var(--warn-icon); }
+.tm .sugg.regras details.more ul { margin-top: 2px; }
 
 .tm .decide { padding: 18px 24px 20px; }
 .tm .decide h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
