@@ -27,9 +27,17 @@ export type NormalidadeItem = {
   parametros: ParametroLido[]
 }
 
+/**
+ * De onde vêm os exames lidos: da Comparação Detalhada (exames do BR NET) ou,
+ * quando a consulta ao BR NET não trouxe exames (expedição já fechada, pedido não
+ * encontrado), dos exames achados no próprio PDF.
+ */
+export type OrigemNormalidade = "brnet" | "documento"
+
 export type NormalidadeDocumento = {
   habilitada: boolean
   itens: NormalidadeItem[]
+  origem?: OrigemNormalidade
 }
 
 /** Linha da tela de Normalidade: um parâmetro que o ProntuAI lê nos laudos. */

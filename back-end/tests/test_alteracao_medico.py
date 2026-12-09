@@ -53,6 +53,23 @@ def test_documento_sem_leitura_nao_tem_alteracao():
     assert alt.alteracoes("", []) == []
 
 
+def test_sem_expedicao_em_aberto_le_o_laboratorio_pelos_exames_do_pdf():
+    # Sem Comparação Detalhada (expedição já fechada), a glicemia alta no laudo ainda é alteração:
+    # sem isso, o documento não chegava ao médico.
+    from tests.test_normalidade_exames import LAUDO
+    lista = alt.alteracoes(LAUDO, [], ["GLICEMIA DE JEJUM", "HEMOGRAMA"])
+    assert "GLICEMIA DE JEJUM: Glicose em jejum acima da faixa" in lista
+    assert "HEMOGRAMA: Hemoglobina abaixo da faixa" in lista
+
+
+def test_com_brnet_so_le_os_exames_da_comparacao():
+    from tests.test_normalidade_exames import LAUDO
+    tabela = [{"exame": "HEMOGRAMA", "status": "encontrado"}]
+    lista = alt.alteracoes(LAUDO, tabela, ["GLICEMIA DE JEJUM", "HEMOGRAMA"])
+    assert not any(a.startswith("GLICEMIA") for a in lista)
+    assert "HEMOGRAMA: Hemoglobina abaixo da faixa" in lista
+
+
 class BancoComAlteracao(BancoFalso):
     def __init__(self, sem_alteracao):
         super().__init__()

@@ -5,6 +5,9 @@ Normalidade e alteração de exames.
   Comparação Detalhada, com a situação (normal, acima, abaixo) pela faixa que o
   laboratório imprimiu no laudo. Calculado na hora sobre o `ocr_markdown` gravado:
   melhorar a leitura vale para documentos já processados, sem reprocessar.
+  Não depende do BRNET: sem Comparação Detalhada (expedição já fechada, pedido
+  não encontrado, consulta fora do ar), lê pelos exames achados no próprio PDF
+  e responde `origem="documento"`.
 - `GET /normalidade/parametros`: a tela de Normalidade, só leitura. Decisão da
   Saúde em 28/10/2026: não se cadastra faixa de referência.
 
@@ -69,15 +72,15 @@ def normalidade_do_documento(
     except Exception as e:
         logger.warning(f"[NORMALIDADE] Layout indisponível no documento {document_id}: {type(e).__name__}")
         linhas = None
+    tabela = payload.get("tabela_comparacao") or []
+    origem = "brnet" if tabela else "documento"
     try:
-        itens = ne.avaliar_documento(
-            document.ocr_markdown or "",
-            payload.get("tabela_comparacao") or [],
-            linhas,
+        itens, origem = ne.avaliar(
+            document.ocr_markdown or "", tabela, getattr(document, "exams_ocr", None) or [], linhas
         )
     except Exception as e:
         # Leitura é informativa: falha aqui não pode travar a checagem. Só o tipo
         # do erro vai para o log; a mensagem pode carregar trecho do laudo.
         logger.warning(f"[NORMALIDADE] Leitura falhou no documento {document_id}: {type(e).__name__}")
-        return NormalidadeDocumento(habilitada=True, itens=[])
-    return NormalidadeDocumento(habilitada=True, itens=itens)
+        return NormalidadeDocumento(habilitada=True, itens=[], origem=origem)
+    return NormalidadeDocumento(habilitada=True, itens=itens, origem=origem)

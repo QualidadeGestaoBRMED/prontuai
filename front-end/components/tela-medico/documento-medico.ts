@@ -117,6 +117,9 @@ export function montarAnalise(
   doc.exames.forEach((e) => incluir(e.exame, e.encontrado))
   // Além do previsto, só o que tem valor fora da faixa: o resto não muda a conduta.
   doc.extras.filter((e) => normalidade?.[e]?.some(foraDaFaixa)).forEach((e) => incluir(e, true))
+  // Sem exames do BR NET (expedição já fechada), a leitura vem pelos exames do
+  // próprio PDF: eles entram como encontrados, como na Checagem.
+  if (semBrnet(doc)) Object.keys(normalidade ?? {}).forEach((e) => incluir(e, true))
 
   return {
     analise_id: doc.documento_id,
@@ -144,12 +147,16 @@ export function montarAnalise(
   }
 }
 
+/** Documento sem Comparação Detalhada: a consulta ao BR NET não trouxe exames. */
+const semBrnet = (doc: DocumentoAprovado) => doc.exames.length === 0 && doc.extras.length === 0
+
 /** A mesma conta do "Pontos de atenção" do modal: exame faltante ou com valor fora da faixa. */
 export function contarPontos(doc: DocumentoAprovado, normalidade: NormalidadePorExame | null): number {
   const faltantes = doc.exames.filter((e) => !e.encontrado).length
   if (!normalidade) return faltantes
-  const alterados = [...doc.exames.filter((e) => e.encontrado).map((e) => e.exame), ...doc.extras].filter((e) =>
-    normalidade[e]?.some(foraDaFaixa),
-  ).length
+  const lidos = semBrnet(doc)
+    ? Object.keys(normalidade)
+    : [...doc.exames.filter((e) => e.encontrado).map((e) => e.exame), ...doc.extras]
+  const alterados = lidos.filter((e) => normalidade[e]?.some(foraDaFaixa)).length
   return faltantes + alterados
 }

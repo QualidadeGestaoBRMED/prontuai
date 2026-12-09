@@ -90,15 +90,16 @@ function priorizarParametros(parametros: ParametroLido[]): ParametroLido[] {
   return [...parametros].sort((a, b) => peso(a) - peso(b));
 }
 
-function CelulaNormalidade({ item, parametros, carregando, onLocalizar, ativo }: {
-  item: TabelaComparacaoItem; parametros?: ParametroLido[]; carregando: boolean;
+export function CelulaNormalidade({ faltante = false, parametros, carregando, onLocalizar, ativo }: {
+  /** Exame faltante não tem laudo para ler: a célula fica com "—". */
+  faltante?: boolean; parametros?: ParametroLido[]; carregando: boolean;
   /** Leva ao valor no PDF. Sem ela, ou sem posição do valor, o valor é texto. */
   onLocalizar?: (parametro: ParametroLido) => void;
   /** `chave` do parâmetro destacado no PDF agora. */
   ativo?: string | null;
 }) {
   const [visiveis, setVisiveis] = useState(PASSO_PARAMETROS);
-  if (item.status === "faltante") return <span className="text-muted-foreground">—</span>;
+  if (faltante) return <span className="text-muted-foreground">—</span>;
   if (carregando) return <span className="text-xs text-muted-foreground">Lendo…</span>;
   if (!parametros?.length) return <span className="text-xs text-muted-foreground">Não se aplica</span>;
   const ordenados = priorizarParametros(parametros);
@@ -418,7 +419,7 @@ export default function ExamesComparativoTable({
                 {normalidade && (
                   <TableCell className="align-top whitespace-normal">
                     <CelulaNormalidade
-                      item={item}
+                      faltante={item.status === "faltante"}
                       parametros={normalidade.porExame[item.exame]}
                       carregando={normalidade.carregando}
                       onLocalizar={

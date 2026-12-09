@@ -2,16 +2,21 @@
 
 import { useEffect, useState } from "react"
 
-import ExamesComparativoTable, { ExamesComparativoTableProps, foraDaFaixa } from "@/components/exames-comparativo-table"
+import ExamesComparativoTable, {
+  CelulaNormalidade,
+  ExamesComparativoTableProps,
+  foraDaFaixa,
+} from "@/components/exames-comparativo-table"
 import { TagNovo } from "@/components/tag-novo"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
-import { NormalidadeDocumento, ParametroLido } from "@/types/normalidade"
+import { NormalidadeDocumento, OrigemNormalidade, ParametroLido } from "@/types/normalidade"
 import { TabelaComparacaoItem } from "@/types/process"
 
 export type EstadoNormalidade =
   | { fase: "carregando" }
-  | { fase: "pronta"; porExame: Record<string, ParametroLido[]> }
+  | { fase: "pronta"; porExame: Record<string, ParametroLido[]>; origem?: OrigemNormalidade }
   // Rota desligada, sem permissão ou fora do ar: a tabela fica como era.
   | { fase: "indisponivel" }
 
@@ -39,6 +44,7 @@ export function useNormalidade(documentId?: string | null): EstadoNormalidade {
         setEstado({
           fase: "pronta",
           porExame: Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros])),
+          origem: dados.origem ?? "brnet",
         })
       })
       .catch(() => {
@@ -78,6 +84,102 @@ export function ComparacaoDetalhada({
   estado: EstadoNormalidade
   localizar?: ExamesComparativoTableProps["localizar"]
 }) {
+  // Sem exames do BR NET (expedição já fechada, pedido não encontrado, consulta
+  // fora do ar) não há o que comparar, mas o laudo está no PDF: os valores lidos
+  // aparecem numa lista à parte, pelos exames que o próprio documento traz.
+  if (tabela.length === 0) return <ValoresLidosSemBrnet estado={estado} localizar={localizar} />
+  return <ComparacaoComBrnet tabela={tabela} estado={estado} localizar={localizar} />
+}
+
+function SeloForaDaFaixa({ estado }: { estado: EstadoNormalidade }) {
+  const alterados =
+    estado.fase === "pronta" ? Object.values(estado.porExame).flat().filter(foraDaFaixa).length : 0
+  if (alterados === 0) return null
+  return (
+    <span className="rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+      {alterados} {alterados === 1 ? "valor fora da faixa" : "valores fora da faixa"}
+    </span>
+  )
+}
+
+/**
+ * Os valores lidos no laudo quando o documento não tem Comparação Detalhada. É a
+ * mesma leitura da coluna "Normalidade", com os exames vindos do PDF e não do BR
+ * NET; um valor cujo exame o OCR não listou aparece com o nome do parâmetro.
+ * Continua só informativo: não muda status nem decisão.
+ */
+function ValoresLidosSemBrnet({
+  estado,
+  localizar,
+}: {
+  estado: EstadoNormalidade
+  localizar?: ExamesComparativoTableProps["localizar"]
+}) {
+  const itens = estado.fase === "pronta" ? Object.entries(estado.porExame) : []
+  const comPosicao = itens.some(([, parametros]) => parametros.some((p) => p.localizacao))
+  return (
+    <div>
+      <h4 className="mb-1 flex flex-wrap items-center gap-2 font-semibold">
+        Valores lidos no laudo
+        <SeloForaDaFaixa estado={estado} />
+      </h4>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Sem exames do BR NET para este atendimento (por exemplo, expedição já fechada). Os exames abaixo vêm do
+        próprio PDF.
+        {localizar?.onLocalizarValor && comPosicao && " Clique no valor lido para vê-lo no documento."}
+      </p>
+      {estado.fase === "carregando" && <p className="text-xs text-muted-foreground">Lendo…</p>}
+      {estado.fase === "indisponivel" && (
+        <p className="text-xs text-muted-foreground">Leitura dos valores indisponível no momento.</p>
+      )}
+      {estado.fase === "pronta" && itens.length === 0 && (
+        <p className="text-xs text-muted-foreground">Nenhum valor de exame de laboratório lido no PDF.</p>
+      )}
+      {itens.length > 0 && (
+        <div className="mb-4 overflow-hidden rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[40%]">Exame no prontuário</TableHead>
+                <TableHead className="text-left">Normalidade</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {[...itens]
+                // Os de valor fora da faixa sobem, como na tabela com o BR NET.
+                .sort(([, a], [, b]) => Number(b.some(foraDaFaixa)) - Number(a.some(foraDaFaixa)))
+                .map(([exame, parametros]) => (
+                  <TableRow key={exame}>
+                    <TableCell className="align-top font-medium whitespace-normal">{exame}</TableCell>
+                    <TableCell className="align-top whitespace-normal">
+                      <CelulaNormalidade
+                        parametros={parametros}
+                        carregando={false}
+                        onLocalizar={
+                          localizar?.onLocalizarValor ? (p) => localizar.onLocalizarValor?.(exame, p) : undefined
+                        }
+                        ativo={localizar?.ativo?.exame === exame ? localizar.ativo.parametro : null}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ComparacaoComBrnet({
+  tabela,
+  estado,
+  localizar,
+}: {
+  tabela: TabelaComparacaoItem[]
+  estado: EstadoNormalidade
+  localizar?: ExamesComparativoTableProps["localizar"]
+}) {
   const previstos = tabela.filter((item) => item.status !== "extra_no_ocr")
   const alem = tabela.filter((item) => item.status === "extra_no_ocr")
   const [alemAberto, setAlemAberto] = useState(false)
@@ -92,8 +194,6 @@ export function ComparacaoDetalhada({
     estado.fase === "indisponivel"
       ? undefined
       : { carregando: estado.fase === "carregando", porExame: estado.fase === "pronta" ? estado.porExame : {} }
-  const alterados =
-    estado.fase === "pronta" ? Object.values(estado.porExame).flat().filter(foraDaFaixa).length : 0
   const comPosicao =
     Object.keys(localizar?.porExame ?? {}).length > 0 ||
     (estado.fase === "pronta" && Object.values(estado.porExame).flat().some((p) => p.localizacao))
@@ -102,11 +202,7 @@ export function ComparacaoDetalhada({
     <div>
       <h4 className={`font-semibold flex flex-wrap items-center gap-2 ${localizar && comPosicao ? "mb-1" : "mb-3"}`}>
         Exames previstos no BR NET
-        {alterados > 0 && (
-          <span className="rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-            {alterados} {alterados === 1 ? "valor fora da faixa" : "valores fora da faixa"}
-          </span>
-        )}
+        <SeloForaDaFaixa estado={estado} />
       </h4>
       {localizar && comPosicao && (
         <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">

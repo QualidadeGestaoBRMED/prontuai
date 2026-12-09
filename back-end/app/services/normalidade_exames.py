@@ -894,6 +894,41 @@ def parametros_do_exame(exame: str) -> tuple[str, ...]:
     return ()
 
 
+def _parametros_lidos(
+    chaves: tuple[str, ...],
+    leituras: dict[str, Leitura],
+    norm: str,
+    inicios: list[tuple[int, int]],
+    por_indice: dict[int, layout_ocr.LinhaPosicionada],
+) -> list[dict[str, Any]]:
+    """Os parâmetros de um exame com o valor lido e a situação de cada um."""
+    parametros = []
+    for k in chaves:
+        p = PARAMETROS[k]
+        lida = leituras.get(k)
+        if lida is None and p.opcional:
+            continue
+        parametros.append({
+            "chave": k,
+            "nome": p.nome,
+            "unidade": p.unidade,
+            "valor": lida.valor if lida else None,
+            "valor_texto": lida.valor_texto if lida else None,
+            "referencia": texto_faixa(k, lida.faixa if lida else None),
+            "situacao": classificar(lida) if lida else SEM_RESULTADO,
+            "localizacao": localizar_leitura(lida, norm, inicios, por_indice) if lida and por_indice else None,
+        })
+    if not parametros:
+        # Exame só de opcionais (toxicológico) sem nada lido: uma linha avisando,
+        # para não parecer exame sem resultado a ler ("Não se aplica").
+        p = PARAMETROS[chaves[0]]
+        parametros.append({
+            "chave": f"{chaves[0]}_sem_leitura", "nome": "Resultado", "unidade": "", "valor": None,
+            "valor_texto": None, "referencia": p.normal_texto, "situacao": SEM_RESULTADO, "localizacao": None,
+        })
+    return parametros
+
+
 def avaliar_documento(
     markdown: str,
     tabela_comparacao: Iterable[dict[str, Any]],
@@ -917,29 +952,68 @@ def avaliar_documento(
         chaves = parametros_do_exame(item.get("exame") or "")
         if not chaves:
             continue
-        parametros = []
-        for k in chaves:
-            p = PARAMETROS[k]
-            lida = leituras.get(k)
-            if lida is None and p.opcional:
-                continue
-            parametros.append({
-                "chave": k,
-                "nome": p.nome,
-                "unidade": p.unidade,
-                "valor": lida.valor if lida else None,
-                "valor_texto": lida.valor_texto if lida else None,
-                "referencia": texto_faixa(k, lida.faixa if lida else None),
-                "situacao": classificar(lida) if lida else SEM_RESULTADO,
-                "localizacao": localizar_leitura(lida, norm, inicios, por_indice) if lida and por_indice else None,
-            })
-        if not parametros:
-            # Exame só de opcionais (toxicológico) sem nada lido: uma linha avisando,
-            # para não parecer exame sem resultado a ler ("Não se aplica").
-            p = PARAMETROS[chaves[0]]
-            parametros.append({
-                "chave": f"{chaves[0]}_sem_leitura", "nome": "Resultado", "unidade": "", "valor": None,
-                "valor_texto": None, "referencia": p.normal_texto, "situacao": SEM_RESULTADO, "localizacao": None,
-            })
-        itens.append({"exame": item.get("exame"), "parametros": parametros})
+        itens.append({
+            "exame": item.get("exame"),
+            "parametros": _parametros_lidos(chaves, leituras, norm, inicios, por_indice),
+        })
     return itens
+
+
+def avaliar_pelo_documento(
+    markdown: str,
+    exames_do_pdf: Iterable[str],
+    linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
+) -> list[dict[str, Any]]:
+    """
+    A mesma leitura sem a Comparação Detalhada: para o documento em que a
+    consulta ao BRNET não trouxe exames (expedição já fechada, pedido não
+    encontrado, BRNET fora do ar). Sem isso, o valor alterado estava no PDF e a
+    checagem não mostrava nada.
+
+    Os exames são os que o OCR achou no próprio PDF (`exams_ocr`). Cada
+    parâmetro aparece uma vez só, no primeiro exame que o traz: "GLICEMIA DE
+    JEJUM" e "GLICOSE" no mesmo documento são uma leitura só. Um valor lido
+    cujo exame o OCR não listou entra com o nome do próprio parâmetro, para não
+    se perder. Parâmetro sem valor lido nessa sobra fica de fora: aqui não há
+    exame previsto que justifique o "Não lido".
+    """
+    leituras, norm, inicios = _ler(markdown or "")
+    por_indice = {l.linha_markdown: l for l in linhas or []}
+    itens = []
+    vistos: set[str] = set()
+    for exame in exames_do_pdf or []:
+        if not isinstance(exame, str) or not exame.strip():
+            continue
+        chaves = tuple(k for k in parametros_do_exame(exame) if k not in vistos)
+        if not chaves:
+            continue
+        vistos.update(chaves)
+        itens.append({
+            "exame": exame,
+            "parametros": _parametros_lidos(chaves, leituras, norm, inicios, por_indice),
+        })
+    for k in PARAMETROS:
+        if k in vistos or k not in leituras:
+            continue
+        itens.append({
+            "exame": PARAMETROS[k].nome,
+            "parametros": _parametros_lidos((k,), leituras, norm, inicios, por_indice),
+        })
+    return itens
+
+
+def avaliar(
+    markdown: str,
+    tabela_comparacao: Iterable[dict[str, Any]],
+    exames_do_pdf: Iterable[str],
+    linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """
+    A leitura do documento e de onde vieram os exames: `"brnet"` (Comparação
+    Detalhada) ou, sem ela, `"documento"` (exames achados no próprio PDF). É a
+    regra única para a checagem, a tela do médico e a alteração da conduta.
+    """
+    tabela = list(tabela_comparacao or [])
+    if tabela:
+        return avaliar_documento(markdown, tabela, linhas), "brnet"
+    return avaliar_pelo_documento(markdown, exames_do_pdf, linhas), "documento"

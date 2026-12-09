@@ -3,7 +3,8 @@
 Aprovado na Checagem, o documento só vai para a tela do médico se tiver ao menos uma alteração:
 
 - laboratório: valor fora da faixa impressa no laudo, pela mesma leitura que o modal mostra em vermelho
-  (`normalidade_exames.avaliar_documento`: situação acima, abaixo ou alterado);
+  (`normalidade_exames.avaliar`: situação acima, abaixo ou alterado). Sem Comparação Detalhada (expedição já
+  fechada), lê pelos exames achados no próprio PDF, como o modal;
 - exames qualitativos: conclusão alterada no laudo, pelos leitores da conduta (`leitores/montar_features`):
   acuidade visual, audiometria, ECG, espirometria, RX de tórax (laudo ou OIT) e de coluna, EEG, teste ergométrico,
   urina tipo 1, senso cromático, exame físico, avaliação psicológica (desfavorável) e odontológica (inapto ou com
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 # Muda quando a regra muda; o leitor da conduta entra junto. Linha guardada com outra versão é recalculada pelo
 # scripts/calcular_alteracoes_medico.py.
-VERSAO = f"2026-12-04.1|{_mf.VERSAO}"
+VERSAO = f"2026-12-09.1|{_mf.VERSAO}"
 
 LAB_ALTERADO = {ne.ACIMA: "acima da faixa", ne.ABAIXO: "abaixo da faixa", ne.ALTERADO: "alterado"}
 
@@ -76,7 +77,8 @@ def alteracoes(markdown: str, tabela_comparacao: Iterable[dict[str, Any]], exame
                exames_brnet: list[str] | None = None) -> list[str]:
     """Todas as alterações do documento; lista vazia = sem alteração (inclusive sem leitura)."""
     markdown = markdown or ""
-    lab = alteracoes_do_laboratorio(ne.avaliar_documento(markdown, tabela_comparacao or []))
+    itens, _ = ne.avaliar(markdown, tabela_comparacao or [], exames_ocr or [])
+    lab = alteracoes_do_laboratorio(itens)
     doc = {"document_id": "doc", "data": None, "exams_ocr": list(exames_ocr or []), "exams_brnet": list(exames_brnet or [])}
     caso, _ = _ec.extrair_caso(doc, markdown)
     caso["ficha"] = {}  # a ficha não entra na alteração: nada de LLM aqui
