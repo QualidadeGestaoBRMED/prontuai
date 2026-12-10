@@ -196,9 +196,6 @@ function valorNoExame(p: ParametroLido, exame: string): string {
   return valorParametro(p)
 }
 
-// "Conferir no laudo" vem aberto até este número de exames; com mais, fechado com o alerta.
-const CONFERIR_ABERTO = 2
-
 // Quanto os Pontos de atenção esperam a conduta antes de mostrar a leitura do laudo com aviso.
 const ESPERA_DA_CONDUTA_MS = 8000
 
@@ -1036,9 +1033,9 @@ export function TelaMedico({
                   </div>
                 )}
                 {totalConferir > 0 && (
-                  // Expansivo: aberto com até CONFERIR_ABERTO exames, fechado com mais. Fechado, o alerta lembra que a regra
-                  // manual não foi avaliada pelo ProntuAI e precisa ser conferida antes de decidir.
-                  <details className="grupo grupo-expansivo" open={totalConferir <= CONFERIR_ABERTO}>
+                  // Expansivo e sempre fechado, qualquer que seja a quantidade de exames (10/12/2026). Fechado, o alerta
+                  // lembra que a regra manual não foi avaliada pelo ProntuAI e precisa ser conferida antes de decidir.
+                  <details className="grupo grupo-expansivo">
                     <summary>
                       <h2 className="eyebrow">
                         Conferir no laudo <span className="badge warn">{totalConferir}</span>
