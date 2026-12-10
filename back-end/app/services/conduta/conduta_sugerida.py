@@ -467,7 +467,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
             regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None,
-            qualquer_guardado: bool = False, correcoes: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+            qualquer_guardado: bool = False, correcoes: Optional[dict[str, Any]] = None,
+            so_guardado: bool = False) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -484,6 +485,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     documento, sem recalcular. A conduta é calculada uma vez (na aprovação, pela fila) e a abertura só lê: um deploy
     que mexe no leitor ou uma regra editada não refazem o que já foi calculado (decisão de 10/12/2026). Só o documento
     sem cálculo nenhum calcula na abertura.
+
+    `so_guardado` (prévia da lista do médico): sem cálculo guardado, devolve `guardado` False sem calcular nada.
 
     `_features`: as features da sugestão, para as referências do cliente (`referencias_das_features`); quem responde
     à tela tira a chave antes.
@@ -507,6 +510,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                 calculo = guardada.ler_calculo(None)
             except Exception as exc:  # noqa: BLE001 — sem o guardado, calcula agora
                 logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
+        if so_guardado and not (calculo and isinstance(calculo.get("resposta"), dict)):
+            return {**base, "guardado": False}
         if calculo and isinstance(calculo.get("resposta"), dict):
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(

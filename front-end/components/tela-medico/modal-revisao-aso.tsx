@@ -97,11 +97,84 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
 /** Quanto o médico fica no documento antes de a sugestão ser pedida (passar pelas setas não pede). */
 const ESPERA_ANTES_DA_CONDUTA_MS = 350
 
-/** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
+/**
+ * As condutas já trazidas (prévia da lista ou abertura), para o modal abrir com elas na hora em vez de "Calculando a
+ * sugestão...". Valem enquanto a página está aberta; a abertura ainda pede a atual por trás (10/12/2026).
+ */
+const condutasJaCarregadas = new Map<string, Sugestao>()
+const previasPedidas = new Set<string>()
+// Prévias ao mesmo tempo: a página tem ~10 documentos e cada prévia lê só o que está guardado.
+const PREVIAS_EM_PARALELO = 3
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function paraSugestao(dados: any): Sugestao {
+  return {
+    conduta_sugerida: dados.conduta_sugerida ?? null,
+    motivo_sem_sugestao: dados.motivo_sem_sugestao ?? null,
+    versao_modelo: dados.versao_modelo ?? "",
+    confianca_calibrada: !!dados.confianca_calibrada,
+    prob_encaminhamento: typeof dados.prob_encaminhamento === "number" ? dados.prob_encaminhamento : null,
+    caso_id: typeof dados.caso_id === "string" ? dados.caso_id : null,
+    sugestao_id: typeof dados.sugestao_id === "number" ? dados.sugestao_id : null,
+    exibicao_id: typeof dados.exibicao_id === "number" ? dados.exibicao_id : null,
+    decisao_registrada: dados.decisao_registrada?.situacao_aso ?? null,
+    empresa: dados.empresa?.nome ?? dados.empresa?.id ?? null,
+    particularidades: Array.isArray(dados.particularidades)
+      ? (dados.particularidades as Particularidade[]).map(textoParticularidade)
+      : [],
+    acao_obrigatoria: dados.acao_obrigatoria?.situacao_aso ? (dados.acao_obrigatoria as AcaoObrigatoria) : null,
+    referencias_cliente:
+      dados.referencias_cliente?.empresa && Array.isArray(dados.referencias_cliente.regras)
+        ? (dados.referencias_cliente as ReferenciasCliente)
+        : null,
+    regras_disparadas: Array.isArray(dados.regras_disparadas) ? dados.regras_disparadas : [],
+    especialidades_sugeridas: Array.isArray(dados.especialidades_sugeridas) ? dados.especialidades_sugeridas : [],
+    regras_manuais_do_caso: Array.isArray(dados.regras_manuais_do_caso) ? dados.regras_manuais_do_caso : [],
+    restricao_examinador: typeof dados.restricao_examinador === "string" ? dados.restricao_examinador : null,
+    alteracoes_laudo: Array.isArray(dados.alteracoes_laudo) ? dados.alteracoes_laudo : [],
+    contexto_trabalhador: dados.contexto && Array.isArray(dados.contexto.ficha_medica)
+      ? (dados.contexto as ContextoTrabalhador)
+      : null,
+  }
+}
+
+/**
+ * A lista do médico pede a conduta já guardada dos documentos da página (`?previa=true`): sem calcular nada e sem
+ * registrar exibição. Documento sem cálculo fica de fora e mostra "Calculando" na primeira abertura, como antes.
+ */
+export function preCarregarCondutas(ids: string[]): void {
+  const faltam = ids.filter((id) => !condutasJaCarregadas.has(id) && !previasPedidas.has(id))
+  faltam.forEach((id) => previasPedidas.add(id))
+  let proxima = 0
+  const seguir = (): Promise<void> => {
+    if (proxima >= faltam.length) return Promise.resolve()
+    const id = faltam[proxima++]
+    return authFetch(`${API_ENDPOINTS.DOCUMENT_CONDUTA_SUGERIDA(id)}?previa=true`)
+      .then(async (resposta) => {
+        if (!resposta.ok) return
+        const dados = await resposta.json()
+        // A abertura pode ter chegado antes: a dela é a atual e vale mais que a prévia.
+        if (dados?.guardado !== false && !condutasJaCarregadas.has(id)) condutasJaCarregadas.set(id, paraSugestao(dados))
+      })
+      .catch(() => undefined)
+      .finally(() => previasPedidas.delete(id))
+      .then(seguir)
+  }
+  for (let k = 0; k < PREVIAS_EM_PARALELO; k++) void seguir()
+}
+
+/**
+ * A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`). Com a prévia da lista (ou de uma
+ * abertura anterior), a tela abre com ela na hora; a chamada normal, pedida depois de o médico parar no documento,
+ * registra a exibição e traz a atual. null só quando não há nada guardado ainda.
+ */
 function useCondutaSugerida(documentoId: string | null): Sugestao | null {
-  const [sugestao, setSugestao] = useState<Sugestao | null>(null)
+  const [sugestao, setSugestao] = useState<Sugestao | null>(() =>
+    documentoId ? condutasJaCarregadas.get(documentoId) ?? null : null,
+  )
   useEffect(() => {
-    setSugestao(null)
+    const jaCarregada = documentoId ? condutasJaCarregadas.get(documentoId) ?? null : null
+    setSugestao(jaCarregada)
     if (!documentoId) return
     let ativo = true
     const controle = new AbortController()
@@ -112,38 +185,13 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
         if (!resposta.ok) throw new Error(String(resposta.status))
         const dados = await resposta.json()
         if (!ativo) return
-        setSugestao({
-          conduta_sugerida: dados.conduta_sugerida ?? null,
-          motivo_sem_sugestao: dados.motivo_sem_sugestao ?? null,
-          versao_modelo: dados.versao_modelo ?? "",
-          confianca_calibrada: !!dados.confianca_calibrada,
-          prob_encaminhamento: typeof dados.prob_encaminhamento === "number" ? dados.prob_encaminhamento : null,
-          caso_id: typeof dados.caso_id === "string" ? dados.caso_id : null,
-          sugestao_id: typeof dados.sugestao_id === "number" ? dados.sugestao_id : null,
-          exibicao_id: typeof dados.exibicao_id === "number" ? dados.exibicao_id : null,
-          decisao_registrada: dados.decisao_registrada?.situacao_aso ?? null,
-          empresa: dados.empresa?.nome ?? dados.empresa?.id ?? null,
-          particularidades: Array.isArray(dados.particularidades)
-            ? (dados.particularidades as Particularidade[]).map(textoParticularidade)
-            : [],
-          acao_obrigatoria: dados.acao_obrigatoria?.situacao_aso ? (dados.acao_obrigatoria as AcaoObrigatoria) : null,
-          referencias_cliente:
-            dados.referencias_cliente?.empresa && Array.isArray(dados.referencias_cliente.regras)
-              ? (dados.referencias_cliente as ReferenciasCliente)
-              : null,
-          regras_disparadas: Array.isArray(dados.regras_disparadas) ? dados.regras_disparadas : [],
-          especialidades_sugeridas: Array.isArray(dados.especialidades_sugeridas) ? dados.especialidades_sugeridas : [],
-          regras_manuais_do_caso: Array.isArray(dados.regras_manuais_do_caso) ? dados.regras_manuais_do_caso : [],
-          restricao_examinador: typeof dados.restricao_examinador === "string" ? dados.restricao_examinador : null,
-          alteracoes_laudo: Array.isArray(dados.alteracoes_laudo) ? dados.alteracoes_laudo : [],
-          contexto_trabalhador: dados.contexto && Array.isArray(dados.contexto.ficha_medica)
-            ? (dados.contexto as ContextoTrabalhador)
-            : null,
-        })
+        const atual = paraSugestao(dados)
+        condutasJaCarregadas.set(documentoId, atual)
+        setSugestao(atual)
       })
       .catch(() => {
-        // Rota ou modelo fora do ar: a tela abre sem sugestão, com a mensagem de indisponível.
-        if (ativo) setSugestao(SEM_SUGESTAO_CARREGADA)
+        // Rota ou modelo fora do ar: fica a que já estava na tela; sem ela, a mensagem de indisponível.
+        if (ativo) setSugestao(jaCarregada ?? SEM_SUGESTAO_CARREGADA)
       })
     const espera = window.setTimeout(() => buscar(), ESPERA_ANTES_DA_CONDUTA_MS)
     return () => {

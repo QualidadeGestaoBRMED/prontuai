@@ -718,3 +718,22 @@ def test_banco_so_reaproveita_resposta_que_e_objeto():
     sql = str(dbp._COM_RESPOSTA.compile(dialect=postgresql.dialect()))
     assert "jsonb_typeof" in sql and "IS NOT NULL" in sql
     assert CondutaSugestaoModel.__table__.c.resposta.type.none_as_null
+
+
+# Prévia da lista do médico (10/12/2026): só o que está guardado, sem calcular.
+
+def test_previa_sem_calculo_nao_monta_features_nem_chama_o_modelo(monkeypatch, chamadas):
+    monkeypatch.setattr(cs, "features_do_documento", lambda *a, **k: pytest.fail("a prévia montou as features"))
+    out = cs.sugerir(MD, "2026-11-25", [], [], [], Memoria(), qualquer_guardado=True, so_guardado=True)
+    assert out["guardado"] is False and out["conduta_sugerida"] is None
+    assert chamadas == []
+
+
+def test_previa_com_calculo_devolve_o_guardado(monkeypatch, chamadas):
+    memoria = Memoria()
+    aberta = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    monkeypatch.setattr(cs, "features_do_documento", lambda *a, **k: pytest.fail("a prévia montou as features"))
+    previa = cs.sugerir(MD, "2026-11-25", [], [], [], memoria, qualquer_guardado=True, so_guardado=True)
+    assert previa.get("guardado") is not False
+    assert previa["sugestao_id"] == aberta["sugestao_id"]
+    assert len(chamadas) == 1

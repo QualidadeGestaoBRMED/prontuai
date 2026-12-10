@@ -15,6 +15,7 @@ import type { CampoData, FiltroData, FiltroOrigem, FiltroSituacaoConduta } from 
 import { contarPontos, rotuloTipoExame } from "./documento-medico"
 import { CONDUTA } from "./tela-medico"
 import type { DocumentoAprovado, SituacaoAso } from "./tipos"
+import { preCarregarCondutas } from "./modal-revisao-aso"
 import { useNormalidadesDaPagina } from "./use-normalidades-da-pagina"
 
 // Antes da primeira linha chegar: altura do cabeçalho (h-10) e de uma linha com badge, medidas na tela.
@@ -169,6 +170,11 @@ export function ListaAnalises({
   }, [documentos.length])
 
   const normalidades = useNormalidadesDaPagina(documentos.map((d) => d.documento_id))
+  // A conduta já guardada de cada documento da página, para o modal abrir sem "Calculando a sugestão...".
+  const idsDaPagina = documentos.map((d) => d.documento_id).join(",")
+  useEffect(() => {
+    if (idsDaPagina) preCarregarCondutas(idsDaPagina.split(","))
+  }, [idsDaPagina])
   const visiveis = documentos
   // A ordem que o médico vê, para as setas do modal. A chave evita avisar de novo quando a lista só foi
   // redesenhada, sem mudar de ordem.
