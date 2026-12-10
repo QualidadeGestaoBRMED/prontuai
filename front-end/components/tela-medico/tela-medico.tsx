@@ -197,9 +197,6 @@ function valorNoExame(p: ParametroLido, exame: string): string {
 // "Conferir no laudo" vem aberto até este número de exames; com mais, fechado com o alerta.
 const CONFERIR_ABERTO = 2
 
-// Regras manuais de um exame à vista antes do "mais N".
-const REGRAS_MANUAIS_VISIVEIS = 3
-
 // Nos exames normais, quantos valores aparecem antes do "+N".
 const VALORES_NORMAIS = 3
 
@@ -392,18 +389,6 @@ export function TelaMedico({
   // atenção (09/12/2026) e continua pendência no aviso antes de liberar.
   const atencao = itens.filter((i) => i.tipo === "alterado" || i.tipo === "inconclusivo")
   const acionam = atencao.filter(temRegra)
-  // Todas as regras que dispararam pedem o mesmo (o caso comum: reter, encaminhar, comunicar): diz uma vez no
-  // título do grupo em vez de repetir em cada exame.
-  const acoesDisparadas = [
-    ...(analise.regras_disparadas ?? []).map((d) => d.acoes),
-    ...(refsCliente?.regras ?? []).filter((r) => r.disparou).map((r) => r.acoes),
-  ]
-  const conjuntosDeAcoes = new Set(acoesDisparadas.map((a) => [...a].sort().join("|")))
-  // Na ordem da regra (reter antes de encaminhar), não na alfabética.
-  const acoesDoGrupo =
-    acionam.length > 1 && acoesDisparadas.length > 1 && acoesDisparadas[0].length && conjuntosDeAcoes.size === 1
-      ? acoesDisparadas[0]
-      : null
   const conferir = itens.filter((i) => i.tipo !== "faltante" && !temRegra(i) && !!i.manuais?.length)
   const outrasAlteracoes = atencao.filter((i) => !temRegra(i) && !i.manuais?.length)
   const naoEncontrados = itens.filter((i) => i.tipo === "faltante")
@@ -613,7 +598,7 @@ export function TelaMedico({
     let regrasManuais: ReactNode = null
     if (manuais?.length) {
       // O exame tem regra manual: o que foi lido nele e o que a regra pede, para conferir no laudo. Quando uma regra
-      // automática já disparou no exame, ela decide e as manuais ficam recolhidas (a Modec tem 18 só de ECG).
+      // automática já disparou no exame, ela decide; as manuais ficam sempre recolhidas.
       const lidoManual = manuais.map((g) => normalizarTexto(g.lido)).filter(Boolean).join(" · ")
       manuais.forEach((g) => g.aviso && avisos.add(g.aviso))
       if (tipo === "normal") {
@@ -621,24 +606,15 @@ export function TelaMedico({
         detail = lidoManual ? <span className="val">{lidoManual}</span> : null
       }
       const textos = Array.from(new Set(manuais.flatMap((g) => g.regras.map(normalizarTexto))))
-      const visiveis = temRegra(item) ? 0 : REGRAS_MANUAIS_VISIVEIS
-      regrasManuais = (
-        <>
-          {visiveis > 0 && (
-            <ul className="regras-manuais">{textos.slice(0, visiveis).map((r) => <li key={r}>{r}</li>)}</ul>
-          )}
-          {textos.length > visiveis && (
-            <details className="mais-regras">
-              <summary>
-                <Icone nome="chev" />
-                {visiveis > 0
-                  ? `mais ${textos.length - visiveis} regra${textos.length - visiveis > 1 ? "s" : ""} do cliente`
-                  : `${textos.length} ${textos.length > 1 ? "regras manuais" : "regra manual"} do cliente para este exame`}
-              </summary>
-              <ul className="regras-manuais">{textos.slice(visiveis).map((r) => <li key={r}>{r}</li>)}</ul>
-            </details>
-          )}
-        </>
+      // Regra do cliente nunca vem descrita: só a contagem, e o texto na expansão (pedido de 10/12/2026).
+      regrasManuais = textos.length > 0 && (
+        <details className="mais-regras">
+          <summary>
+            <Icone nome="chev" />
+            {`${textos.length} ${textos.length > 1 ? "regras" : "regra"} do cliente para este exame`}
+          </summary>
+          <ul className="regras-manuais">{textos.map((r) => <li key={r}>{r}</li>)}</ul>
+        </details>
       )
     }
     if (avisos.size || regrasManuais) {
@@ -965,21 +941,12 @@ export function TelaMedico({
             <div className="review">
               <section aria-label="Pontos de atenção">
                 {acionam.length > 0 && (
-                  <div className={acoesDoGrupo ? "grupo acoes-no-titulo" : "grupo"}>
+                  <div className="grupo">
                     <h2 className="eyebrow">
                       Acionam regra <span className="badge bad">{acionam.length}</span>
                       {/* Protocolo BR MED é o padrão: só a regra de empresa ganha o nome no título. */}
                       {refsCliente?.empresa && <span className="eyebrow-sub">Regras de {refsCliente.empresa}</span>}
                     </h2>
-                    {acoesDoGrupo && (
-                      <div className="regra-linha acoes-grupo">
-                        <span className="crit">As {acionam.length} pedem</span>
-                        <Icone nome="arrow" />
-                        {acoesDoGrupo.map((a) => (
-                          <span key={a} className={`chip ${ACAO_CHIP[a]?.tom ?? "neutro"}`}>{ACAO_CHIP[a]?.texto ?? a}</span>
-                        ))}
-                      </div>
-                    )}
                     <ul className="issues">{acionam.map(renderItem)}</ul>
                   </div>
                 )}

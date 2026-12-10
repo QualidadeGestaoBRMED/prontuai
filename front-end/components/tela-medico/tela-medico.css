@@ -355,16 +355,11 @@
 /* Coluna da decisão: o resumo de encaminhamento/comunicado mais leve. */
 .tm .resumo-acoes { gap: 6px; margin-top: 12px; }
 .tm .resumo-acoes dd { font-weight: 500; font-size: 13.5px; }
-/* Ações iguais em todas as regras: ficam só no título do grupo; em cada exame, só o critério. */
-.tm .acoes-grupo { margin: -4px 0 6px; }
-.tm .acoes-no-titulo .issues .regra-linha > svg.i, .tm .acoes-no-titulo .issues .regra-linha > .chip { display: none; }
 /* Divisória reta entre exames (o raio da linha ativa curvava as pontas). */
 .tm .issue { border-radius: 0; }
 /* Referência ao lado do valor: a da empresa quando ela tem limite próprio, senão a do laudo. */
 .tm .issue .ref { color: var(--muted-fg); }
 
-/* Regra só com as ações (o limite já está ao lado do valor): some quando as ações estão no título do grupo. */
-.tm .acoes-no-titulo .issues .regra-linha:not(:has(.crit)) { display: none; }
 /* "Conferir no laudo" expansivo: o título com os nomes dos exames, fechado por padrão. */
 .tm details.grupo-expansivo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; margin: 0 -12px; border-radius: 8px; }
 .tm details.grupo-expansivo > summary::-webkit-details-marker { display: none; }
