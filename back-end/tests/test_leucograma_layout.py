@@ -84,3 +84,13 @@ def test_tabela_que_nao_fecha_fica_com_a_leitura_pelo_texto():
 def test_sem_layout_nada_muda():
     markdown, _ = _documento()
     assert ne.ler_valores(markdown, linhas=None) == ne.ler_valores(markdown)
+
+
+def test_valor_sai_sem_a_unidade_da_celula():
+    # Laboratório que imprime a unidade na célula do percentual ("6 %"): a tela acrescenta a unidade, e o valor
+    # saía "6 % %" (staging bb9cf21a, 10/12/2026).
+    markdown, layout = _documento()
+    markdown = markdown.replace("\n1,50\n", "\n1,50 %\n")
+    leituras = ne.ler_valores(markdown, linhas=layout_ocr.alinhar(markdown, layout))
+    assert leituras["eosinofilos"].valor_texto == "1,50"
+    assert leituras["eosinofilos"].valor == 1.5
