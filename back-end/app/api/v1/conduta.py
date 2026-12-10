@@ -32,17 +32,46 @@ def _iso(valor) -> Optional[str]:
     return valor.isoformat() if hasattr(valor, "isoformat") else valor
 
 
+def _decisao_registrada(document_id: str) -> Optional[dict]:
+    """A última decisão do médico no documento, para a tela reabrir com o selo "Registrado"."""
+    try:
+        decisao = user_db.ultima_conduta_decisao(document_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Falha ao ler a decisão registrada: {type(exc).__name__}")
+        return None
+    if not decisao:
+        return None
+    return {
+        "situacao_aso": decisao["situacao_final"],
+        "decidido_em": _iso(decisao["decidido_em"]),
+        "registrado_em": _iso(decisao["registrado_em"]),
+        "decidido_por": decisao["user_email"],
+    }
+
+
 @router.get("/documents/{document_id}/conduta-sugerida")
 async def conduta_do_documento(
     document_id: str,
+    previa: bool = False,
     current_user: User = Depends(require_conduta),
 ) -> dict:
-    document = await asyncio.to_thread(user_db.get_document_by_id, document_id)
+    """A sugestão de conduta do documento para a tela do médico. Abrir registra a exibição (o que o médico viu).
+
+    `previa=true` (a lista do médico, antes de abrir): só o cálculo já guardado, sem esperar a fila, sem calcular
+    (documento sem cálculo volta `{"guardado": false}`) e sem registrar exibição. O modal abre com ela na hora e
+    a chamada normal, por trás, registra a exibição (10/12/2026)."""
+    document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
+    if previa:
+        out = await asyncio.to_thread(conduta_para_abertura, document, True)
+        if out.get("guardado") is False:
+            return {"guardado": False}
+        out["exibicao_id"] = None
+        out["decisao_registrada"] = await asyncio.to_thread(_decisao_registrada, document_id)
+        return out
     # Aprovado há pouco, o documento pode estar na fila da aprovação: fura a fila (ou espera a fila terminar o que já
-    # está calculando) em vez de chamar o modelo de novo. Com a resposta guardada, a chamada abaixo só remonta as
-    # features (~0,1 s) e acha a resposta pelo hash.
+    # está calculando) em vez de chamar o modelo de novo.
     await fila_conduta.aguardar(document_id)
     # O cálculo guardado do documento, com a referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de
     # 350 mg/dL"; None = Protocolo BR MED). Sem cálculo nenhum, calcula agora.
@@ -58,18 +87,7 @@ async def conduta_do_documento(
         )
     except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
         logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
-    out["decisao_registrada"] = None
-    try:
-        decisao = await asyncio.to_thread(user_db.ultima_conduta_decisao, document_id)
-        if decisao:
-            out["decisao_registrada"] = {
-                "situacao_aso": decisao["situacao_final"],
-                "decidido_em": _iso(decisao["decidido_em"]),
-                "registrado_em": _iso(decisao["registrado_em"]),
-                "decidido_por": decisao["user_email"],
-            }
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(f"[CONDUTA] Falha ao ler a decisão registrada: {type(exc).__name__}")
+    out["decisao_registrada"] = await asyncio.to_thread(_decisao_registrada, document_id)
     return out
 
 

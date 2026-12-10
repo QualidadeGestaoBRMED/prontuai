@@ -71,7 +71,7 @@ class Guardada:
 
 
 def sugerir_para_documento(document, regras: Optional[particularidades.Regras] = None,
-                           qualquer_guardado: bool = False) -> dict[str, Any]:
+                           qualquer_guardado: bool = False, so_guardado: bool = False) -> dict[str, Any]:
     """`cs.sugerir` com o que o documento tem; síncrono (leitura + HTTP). Mesmo caminho na fila e na abertura, para
     as duas montarem as mesmas features e a abertura achar a resposta guardada pelo hash."""
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
@@ -86,15 +86,19 @@ def sugerir_para_documento(document, regras: Optional[particularidades.Regras] =
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
                       document.exams_brnet or [], Guardada(document.id), conhecidos,
                       regras if regras is not None else regras_atuais(), layout_do_documento(document.id),
-                      qualquer_guardado=qualquer_guardado, correcoes=correcoes_do_documento(document.id))
+                      qualquer_guardado=qualquer_guardado, correcoes=correcoes_do_documento(document.id),
+                      so_guardado=so_guardado)
 
 
-def conduta_para_abertura(document) -> dict[str, Any]:
+def conduta_para_abertura(document, so_guardado: bool = False) -> dict[str, Any]:
     """A sugestão e as referências do cliente para a tela do médico, com as regras lidas uma vez. Vale o cálculo
     guardado do documento, qualquer que seja a versão (calculado uma vez); sem nenhum, calcula agora. As referências
-    saem das features guardadas com o cálculo; sem elas (falha na leitura), do documento, como antes."""
+    saem das features guardadas com o cálculo; sem elas (falha na leitura), do documento, como antes.
+    `so_guardado` (prévia da lista): sem cálculo guardado, `guardado` False e nada é calculado."""
     regras = regras_atuais()
-    out = sugerir_para_documento(document, regras, qualquer_guardado=True)
+    out = sugerir_para_documento(document, regras, qualquer_guardado=True, so_guardado=so_guardado)
+    if out.get("guardado") is False:
+        return out
     features = out.pop("_features", None)
     if isinstance(features, dict):
         try:

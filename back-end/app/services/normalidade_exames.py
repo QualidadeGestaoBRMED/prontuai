@@ -1871,7 +1871,9 @@ def _diferencial_pelo_layout(linhas: list, norm: str, inicios: list[tuple[int, i
         def leitura(chave: str, rot, cel, valor: float, faixa: list[float]) -> Optional[Leitura]:
             p = PARAMETROS[chave]
             ok = len(faixa) == 2 and faixa[0] <= faixa[1] and (p.unidade != "%" or faixa[1] <= 100)
-            texto = cel.texto.strip()
+            # Só o número: a célula pode trazer a unidade junto ("6 %"), e a tela acrescenta a unidade (10/12/2026).
+            numero = re.search(r"\d[\d.,]*", cel.texto)
+            texto = numero.group(0).rstrip(".,") if numero else cel.texto.strip()
             return Leitura(chave, p.nome, p.unidade, valor, texto, trecho[rot.linha_markdown],
                            trecho[cel.linha_markdown], FaixaLaudo(faixa[0], faixa[1]) if ok else None)
 
