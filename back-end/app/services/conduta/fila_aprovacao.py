@@ -67,7 +67,17 @@ def sugerir_para_documento(document) -> dict[str, Any]:
     conhecidos = tuple(v for v in (getattr(document, "cpf", None), payload.get("patient_name"),
                                    getattr(document, "patient_name", None)) if v)
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
-                      document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais())
+                      document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais(),
+                      layout_do_documento(document.id))
+
+
+def layout_do_documento(document_id: str) -> Optional[dict]:
+    """O layout do OCR, para o leucograma em tabela sair pela posição. Falhou ou não tem: segue só pelo texto."""
+    try:
+        return user_db.get_document_layout(document_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Layout do documento não lido: {type(exc).__name__}")
+        return None
 
 
 def _parecer(document_id: str):
@@ -85,7 +95,8 @@ def referencias_para_documento(document) -> Optional[dict[str, Any]]:
     try:
         data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
         return cs.referencias_do_documento(document.ocr_markdown or "", data, document.exams_ocr or [],
-                                           document.exams_brnet or [], regras_atuais())
+                                           document.exams_brnet or [], regras_atuais(),
+                                           layout_do_documento(document.id))
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[CONDUTA] Referências do cliente não calculadas: {type(exc).__name__}")
         return None

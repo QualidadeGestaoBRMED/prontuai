@@ -1521,7 +1521,8 @@ _RX_PLAQUETAS_PARTIDA = re.compile(r"\bCONTAGEM DE ((?:0 )?\d{1,3}(?:\.\d{3})+\s
 
 
 def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
-         data_documento: Optional[str] = None) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
+         data_documento: Optional[str] = None, linhas: Optional[list] = None,
+         ) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
     # A idade escolhe a faixa nas tabelas por idade (_faixa_por_sexo_e_idade, _faixa_por_idade). Sem ela, a do próprio
     # documento: nascimento contra a data do documento (ou hoje), senão a idade impressa.
     if idade_paciente is None:
@@ -1687,13 +1688,204 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
                     leituras[chave] = leitura
                 if faixa is not None:
                     break
+    # O leucograma em tabela lido pela posição vale mais que o lido pelo texto (só quando a tabela fecha).
+    for chave, pela_posicao in _diferencial_pelo_layout(linhas or [], norm, inicios).items():
+        pelo_texto = leituras.get(chave)
+        # Mesmo valor e sem faixa pela posição ("Leucócitos 6.400" com a faixa fora da linha da tabela): fica a do texto.
+        if pela_posicao.faixa is None and pelo_texto is not None and pelo_texto.valor == pela_posicao.valor:
+            continue
+        leituras[chave] = pela_posicao
     return leituras, norm, inicios
 
 
+# ---------------------------------------------------------------------------
+# Leucograma pela posição na página (10/12/2026)
+# ---------------------------------------------------------------------------
+# Tabela "% | /mm³ | ref. % | ref. /mm³" levemente inclinada: o Textract despeja as células fora de ordem ("Bastões:"
+# depois dos números dele; "Eosinófilos:" seguido de 81,75 /mm³ e da faixa do percentual, 2-5). A leitura pelo texto
+# casava o eosinófilo absoluto (81,75) com a faixa do percentual e dava "acima" (Modec, staging 73bb7159). Com o layout
+# do OCR, cada célula vai para a linha da tabela pela altura, descontada a inclinação da página, e as colunas saem pela
+# posição. Só vale quando a tabela fecha: a coluna do percentual soma perto de 100 e a do absoluto é proporcional a ela
+# (o total de leucócitos). Senão, fica a leitura pelo texto. Sem layout (treino, OCR local), nada muda.
+_RX_ROTULO_DIFERENCIAL = re.compile(
+    r"^(BASTONETES|BASTOES|NEUTROFILOS EM BASTAO|NEUTROFILOS SEGMENTADOS|SEGMENTADOS|NEUTROFILOS|EOSINOFILOS"
+    r"|BASOFILOS|LINFOCITOS TIPICOS|LINFOCITOS|MONOCITOS)\W*$")
+_CHAVE_DO_ROTULO = {"BASTONETES": "bastonetes", "BASTOES": "bastonetes", "NEUTROFILOS EM BASTAO": "bastonetes",
+                    "NEUTROFILOS SEGMENTADOS": "segmentados", "SEGMENTADOS": "segmentados",
+                    "NEUTROFILOS": "neutrofilos", "EOSINOFILOS": "eosinofilos", "BASOFILOS": "basofilos",
+                    "LINFOCITOS TIPICOS": "linfocitos", "LINFOCITOS": "linfocitos", "MONOCITOS": "monocitos"}
+_RX_ROTULO_LEUCOCITOS = re.compile(r"^(?:LEUCOCITOS|GLOBULOS BRANCOS|LEUCOMETRIA(?: GLOBAL)?)\b(?:[^0-9]|MM3)*$")
+# Célula da tabela: só número, faixa, unidade e separador ("2365,30", "0-400", "0 A 400 /MM3", "3.000", "-", "50.").
+_RX_UNIDADE_CELULA = re.compile(r"/?\s?MM\s?3\b|/\s?UL\b|CELS?\b|%")
+_RX_CELULA = re.compile(r"^[<>]?(?:[\d\s.,\-]|\bA\b|\bATE\b)*\d(?:[\d\s.,\-]|\bA\b|\bATE\b)*$|^[\-,.]$")
+_RX_CELULA_ADULTO = re.compile(r"^ADU[LI]TOS?\W+(.*\d.*)$")
+
+
+def _numeros_da_celula(texto: str) -> list[float]:
+    """"3.000" é milhar; "2365,30" e "0,10" são decimais; "50." é o 50 com o traço lido como ponto."""
+    out = []
+    for t in re.findall(r"\d[\d.,]*", _RX_UNIDADE_CELULA.sub(" ", texto)):
+        t = t.rstrip(".,")
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", t):
+            t = t.replace(".", "").replace(",", ".")
+        else:
+            t = t.replace(",", ".")
+            if t.count(".") > 1:
+                return []
+        out.append(float(t))
+    return out
+
+
+def _diferencial_pelo_layout(linhas: list, norm: str, inicios: list[tuple[int, int]]) -> dict[str, "Leitura"]:
+    if not linhas:
+        return {}
+    # Onde cada linha do markdown está no texto normalizado (o nome e o valor, para a localização no PDF).
+    ordenados = sorted(inicios)
+    trecho: dict[int, tuple[int, int]] = {}
+    for k, (ini, indice) in enumerate(ordenados):
+        fim = ordenados[k + 1][0] - 1 if k + 1 < len(ordenados) else len(norm)
+        trecho[indice] = (ini, fim)
+    por_pagina: dict[int, list] = {}
+    for l in linhas:
+        if getattr(l, "linha_markdown", -1) in trecho:
+            por_pagina.setdefault(l.pagina, []).append(l)
+    for pagina, todas in por_pagina.items():
+        rotulos = []
+        for l in todas:
+            m = _RX_ROTULO_DIFERENCIAL.match(normalizar(l.texto).strip())
+            if m:
+                rotulos.append((_CHAVE_DO_ROTULO[m.group(1)], l))
+        if len({c for c, _ in rotulos}) < 4:
+            continue
+        rotulos.sort(key=lambda r: r[1].caixa[1])
+        centros = [l.caixa[1] + l.caixa[3] / 2 for _, l in rotulos]
+        passos = sorted(b - a for a, b in zip(centros, centros[1:]))
+        passo = passos[len(passos) // 2]
+        if passo <= 0 or passos[-1] > 3 * passo:
+            continue  # rótulos espalhados: não é uma tabela
+        leuco = next((l for l in todas if _RX_ROTULO_LEUCOCITOS.match(normalizar(l.texto).strip())
+                      and centros[0] - 6 * passo <= l.caixa[1] + l.caixa[3] / 2 < centros[0]), None)
+        linhas_tab = rotulos + ([("leucocitos", leuco)] if leuco else [])
+        y_rot = [l.caixa[1] + l.caixa[3] / 2 for _, l in linhas_tab]
+        x0 = sorted(l.caixa[0] + l.caixa[2] / 2 for _, l in rotulos)[len(rotulos) // 2]
+        borda = max(l.caixa[0] + l.caixa[2] for _, l in linhas_tab)
+        celulas = []
+        for l in todas:
+            t = normalizar(l.texto).strip()
+            adulto = _RX_CELULA_ADULTO.match(t)
+            if not (_RX_CELULA.match(_RX_UNIDADE_CELULA.sub(" ", t).strip()) or adulto) or l.caixa[0] < borda:
+                continue
+            yc = l.caixa[1] + l.caixa[3] / 2
+            if min(y_rot) - passo <= yc <= max(y_rot) + passo:
+                celulas.append((l, t, adulto))
+        if not celulas:
+            continue
+        # Duas faixas por linha (adulto e criança): vale a do título "Adultos", pela posição dele.
+        titulos = [(normalizar(l.texto), l.caixa[0]) for l in todas if min(y_rot) - 6 * passo <= l.caixa[1] < min(y_rot)]
+        x_adulto = min((x for t, x in titulos if re.search(r"\bADU[LI]TOS?\b", t)), default=None)
+        x_crianca = min((x for t, x in titulos if re.search(r"\bCRIANCAS?\b|\bINFANT", t)), default=None)
+        adulto_primeiro = None if x_adulto is None or x_crianca is None else x_adulto < x_crianca
+
+        def custo(incl: float) -> float:
+            return sum(min(min(abs(l.caixa[1] + l.caixa[3] / 2 - incl * (l.caixa[0] + l.caixa[2] / 2 - x0) - y)
+                               for y in y_rot), passo / 2) for l, _, _ in celulas)
+        inclinacao = min((k / 2000 for k in range(-60, 61)), key=lambda i: (custo(i), abs(i)))
+        por_linha: dict[int, list] = {}
+        for l, t, adulto in celulas:
+            y = l.caixa[1] + l.caixa[3] / 2 - inclinacao * (l.caixa[0] + l.caixa[2] / 2 - x0)
+            j = min(range(len(y_rot)), key=lambda k: abs(y - y_rot[k]))
+            if abs(y - y_rot[j]) < 0.35 * passo:
+                por_linha.setdefault(j, []).append((l, t, adulto))
+        # Cada linha: os dois primeiros números são os valores (na ordem das colunas); os quatro seguintes, as faixas.
+        tabela: dict[str, dict] = {}
+        for j, (chave, rot) in enumerate(linhas_tab):
+            cel = sorted(por_linha.get(j, []), key=lambda c: c[0].caixa[0])
+            if chave == "leucocitos":
+                valor = next((c for c in cel if not c[2] and len(_numeros_da_celula(c[1])) == 1), None)
+                faixa = next((_numeros_da_celula(c[2].group(1)) for c in cel if c[2]), [])
+                if not faixa:
+                    # Sem "Adultos:" na célula: a faixa da contagem ("3.600 a 11.000"), a de adulto quando há duas.
+                    pares = [n for c in cel if not c[2] and len(n := _numeros_da_celula(c[1])) == 2 and n[1] > 100]
+                    if len(pares) == 1 or (len(pares) == 2 and adulto_primeiro is not None):
+                        faixa = pares[0] if len(pares) == 1 or adulto_primeiro else pares[1]
+                if valor:
+                    tabela[chave] = {"rot": rot, "cel": [valor[0]], "valores": _numeros_da_celula(valor[1]),
+                                     "faixas": [faixa] if len(faixa) == 2 else []}
+                continue
+            if any(c[2] for c in cel):
+                continue
+            nums = [(c[0], n) for c in cel for n in _numeros_da_celula(c[1])]
+            # Valor é a célula com um número só; a faixa pode vir partida em células ("3.000" "-" "5.800").
+            valores = [(c[0], _numeros_da_celula(c[1])[0]) for c in cel if len(_numeros_da_celula(c[1])) == 1][:2]
+            if len(valores) < 2:
+                continue
+            usadas = {id(v[0]) for v in valores}
+            resto = [n for c, n in nums if id(c) not in usadas]
+            if len(resto) == 8 and adulto_primeiro is not None:
+                resto = resto[:4] if adulto_primeiro else resto[4:]
+            elif len(resto) != 4:
+                continue
+            tabela[chave] = {"rot": rot, "cel": [v[0] for v in valores], "valores": [v[1] for v in valores],
+                             "faixas": [resto[:2], resto[2:]]}
+        dif = {k: v for k, v in tabela.items() if k != "leucocitos"}
+        if len(dif) < 4:
+            continue
+        # O neutrófilo total é bastão + segmentado: com os três, fica fora da soma.
+        soma_de = [k for k in dif if not (k == "neutrofilos" and {"bastonetes", "segmentados"} & dif.keys())]
+        col_pct = next((c for c in (0, 1) if 97 <= sum(dif[k]["valores"][c] for k in soma_de) <= 103), None)
+        if col_pct is None:
+            continue
+        col_abs = 1 - col_pct
+        razoes = sorted(dif[k]["valores"][col_abs] / dif[k]["valores"][col_pct]
+                        for k in soma_de if dif[k]["valores"][col_pct] >= 1)
+        if not razoes:
+            continue
+        razao = razoes[len(razoes) // 2]
+        if any(abs(r - razao) > 0.15 * razao for r in razoes):
+            continue
+        if razao * 100 < 500:
+            # Total de leucócitos abaixo de 500 não existe: é o milhar com vírgula ("4,130" = 4.130, "0,000"). Só
+            # quando todas as contagens têm esse formato; senão a tabela não é lida pela posição.
+            if not all(re.fullmatch(r"\d{1,3}[.,]\d{3}", d["cel"][col_abs].texto.strip()) for d in dif.values()):
+                continue
+            for d in dif.values():
+                d["valores"][col_abs] = round(d["valores"][col_abs] * 1000)
+            if "leucocitos" in tabela and re.fullmatch(r"\d{1,3}[.,]\d{3}", tabela["leucocitos"]["cel"][0].texto.strip()):
+                tabela["leucocitos"]["valores"][0] = round(tabela["leucocitos"]["valores"][0] * 1000)
+            razao *= 1000
+        # Ordem das faixas: a do percentual cabe em 100 e a da contagem passa dele. Decide pela tabela toda (o
+        # basófilo "0-1 | 0-100" não diz sozinho); há laboratório com a da contagem primeiro.
+        votos = [(f[0][1] <= 100 < f[1][1]) - (f[1][1] <= 100 < f[0][1]) for f in (d["faixas"] for d in dif.values()) if f]
+        if sum(votos) == 0:
+            continue
+        faixa_pct = 0 if sum(votos) > 0 else 1
+        out: dict[str, Leitura] = {}
+
+        def leitura(chave: str, rot, cel, valor: float, faixa: list[float]) -> Optional[Leitura]:
+            p = PARAMETROS[chave]
+            ok = len(faixa) == 2 and faixa[0] <= faixa[1] and (p.unidade != "%" or faixa[1] <= 100)
+            texto = cel.texto.strip()
+            return Leitura(chave, p.nome, p.unidade, valor, texto, trecho[rot.linha_markdown],
+                           trecho[cel.linha_markdown], FaixaLaudo(faixa[0], faixa[1]) if ok else None)
+
+        for chave, d in dif.items():
+            faixas = d["faixas"]
+            out[chave] = leitura(chave, d["rot"], d["cel"][col_pct], d["valores"][col_pct], faixas[faixa_pct])
+            out[f"{chave}_abs"] = leitura(f"{chave}_abs", d["rot"], d["cel"][col_abs], d["valores"][col_abs],
+                                          faixas[1 - faixa_pct])
+        total = tabela.get("leucocitos")
+        if total and abs(total["valores"][0] - razao * 100) <= 0.03 * razao * 100:
+            out["leucocitos"] = leitura("leucocitos", total["rot"], total["cel"][0], total["valores"][0],
+                                        total["faixas"][0] if total["faixas"] else [])
+        return out
+    return {}
+
+
 def ler_valores(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
-                data_documento: Optional[str] = None) -> dict[str, Leitura]:
-    """O primeiro resultado legível de cada parâmetro no documento."""
-    return _ler(markdown, sexo_paciente, idade_paciente, data_documento)[0]
+                data_documento: Optional[str] = None, linhas: Optional[list] = None) -> dict[str, Leitura]:
+    """O primeiro resultado legível de cada parâmetro no documento. Com `linhas` (layout do OCR pareado com este
+    markdown, `layout_ocr.alinhar`), o leucograma em tabela é lido pela posição."""
+    return _ler(markdown, sexo_paciente, idade_paciente, data_documento, linhas)[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1899,7 +2091,7 @@ def avaliar_documento(
     cada valor lido leva também `localizacao`: a página e as caixas do valor e
     do nome do parâmetro, para a checagem levar até ele no PDF.
     """
-    leituras, norm, inicios = _ler(markdown or "")
+    leituras, norm, inicios = _ler(markdown or "", linhas=linhas)
     por_indice = {l.linha_markdown: l for l in linhas or []}
     itens = []
     for item in tabela_comparacao or []:
@@ -1929,7 +2121,7 @@ def avaliar_faltantes(
                  if isinstance(i, dict) and i.get("status") == "faltante" and i.get("exame")]
     if not faltantes:
         return []
-    leituras, norm, inicios = _ler(markdown or "")
+    leituras, norm, inicios = _ler(markdown or "", linhas=linhas)
     por_indice = {l.linha_markdown: l for l in linhas or []}
     itens = []
     for exame in faltantes:
@@ -1957,7 +2149,7 @@ def avaliar_pelo_documento(
     se perder. Parâmetro sem valor lido nessa sobra fica de fora: aqui não há
     exame previsto que justifique o "Não lido".
     """
-    leituras, norm, inicios = _ler(markdown or "")
+    leituras, norm, inicios = _ler(markdown or "", linhas=linhas)
     por_indice = {l.linha_markdown: l for l in linhas or []}
     itens = []
     vistos: set[str] = set()
