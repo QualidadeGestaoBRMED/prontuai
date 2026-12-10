@@ -302,11 +302,6 @@ interface TelaMedicoProps {
   condutaCarregando?: boolean
   /** A sugestão não veio (rota ou modelo fora do ar): os exames ficam com a referência do laudo e um aviso. */
   condutaFalhou?: boolean
-  /**
-   * Mostra o cálculo anterior enquanto o documento recalcula (deploy que mexeu na leitura, regra editada). A tela
-   * troca sozinha quando o novo chega; registrar espera por ele, porque a exigência da regra pode mudar.
-   */
-  condutaAtualizando?: boolean
   /** "3 de 12": o documento na lista, quando a revisão tem setas para o anterior e o próximo. */
   posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
@@ -348,7 +343,6 @@ export function TelaMedico({
   decisaoRegistrada = null,
   condutaCarregando = false,
   condutaFalhou = false,
-  condutaAtualizando = false,
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
@@ -910,11 +904,8 @@ export function TelaMedico({
   )
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
-  const esperaSugestao = condutaCarregando || condutaAtualizando
   const footHint = condutaCarregando
     ? "Aguarde a sugestão do ProntuAI para registrar."
-    : condutaAtualizando
-    ? "Atualizando a sugestão com a leitura e as regras mais recentes. Aguarde para registrar."
     : !escolha
     ? "Escolha uma conduta para registrar."
     : semJustificativa
@@ -1228,12 +1219,6 @@ export function TelaMedico({
                     </p>
                   ) : sug ? (
                     <>
-                      {condutaAtualizando && (
-                        <p className="sugg-expl sugg-carregando" role="status">
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                          Atualizando a sugestão...
-                        </p>
-                      )}
                       <div className={`sugg-val ${sug.situacao_aso}`}>
                         {sugestaoExigida ? ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[sug.situacao_aso] : CONDUTA[sug.situacao_aso]}
                       </div>
@@ -1351,9 +1336,9 @@ export function TelaMedico({
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando || semJustificativa || esperaSugestao}
+                  disabled={!escolha || enviando || semJustificativa || condutaCarregando}
                   onClick={async () => {
-                    if (!escolha || enviando || semJustificativa || esperaSugestao) return
+                    if (!escolha || enviando || semJustificativa || condutaCarregando) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)
