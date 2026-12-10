@@ -2703,6 +2703,30 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
+    def aprovados_sem_conduta(self, desde: datetime, limite: int = 500) -> list[str]:
+        """Aprovados por revisor desde `desde` que estão na Conduta Médica sem conduta calculada nem decisão: os que a
+        fila da aprovação perdeu num restart. Fora o que a alteração tirou da tela (lista vazia). Mais recentes
+        primeiro."""
+        session = self._get_session()
+        try:
+            com_calculo = session.query(CondutaCalculoModel.document_id).filter(
+                CondutaCalculoModel.document_id == DocumentModel.id).exists()
+            com_decisao = session.query(CondutaDecisaoModel.document_id).filter(
+                CondutaDecisaoModel.document_id == DocumentModel.id).exists()
+            sem_alteracao = session.query(DocumentoAlteracaoModel.document_id).filter(
+                DocumentoAlteracaoModel.document_id == DocumentModel.id,
+                func.jsonb_array_length(DocumentoAlteracaoModel.alteracoes) == 0).exists()
+            q = (
+                session.query(DocumentModel.id)
+                .filter(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None),
+                        DocumentModel.reviewed_at >= desde, ~com_calculo, ~com_decisao, ~sem_alteracao)
+                .order_by(DocumentModel.reviewed_at.desc())
+                .limit(limite)
+            )
+            return [d for (d,) in q.all()]
+        finally:
+            session.close()
+
     def obter_conduta_calculo(self, document_id: str, entrada_hash: Optional[str]) -> Optional[dict]:
         """A sugestão guardada para essa entrada do documento, ou None. Sem `entrada_hash`, a do último cálculo do
         documento, de qualquer entrada: a abertura mostra ela enquanto o recálculo roda (deploy ou regra nova)."""

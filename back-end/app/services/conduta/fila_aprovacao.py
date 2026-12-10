@@ -9,6 +9,14 @@ Montar as features leva ~0,1 s; o que demora na primeira abertura da Conduta Mé
 - `CONDUTA_NA_APROVACAO=false` desliga a fila e volta ao cálculo só na abertura.
 - A fila é em memória, como o JobManager: um restart perde o que estava esperando. Sem prejuízo: esses documentos
   calculam na primeira abertura, como antes.
+- Restart (deploy) perde a fila: no startup, `retomar` põe de volta os aprovados dos últimos CONDUTA_RETOMAR_DIAS
+  (padrão 2; 0 desliga) que estão na Conduta Médica sem conduta calculada nem decisão, no máximo
+  CONDUTA_RETOMAR_LIMITE (padrão 200), os mais recentes primeiro (10/12/2026). A janela é curta de propósito: o que o
+  restart perde é o aprovado pouco antes dele. Na produção sem a conduta, 14 dias seriam 2.084 documentos de uma vez
+  (192 com 3 dias), cada um uma chamada ao ml-exams e à ficha; o mais antigo calcula na abertura, como antes.
+- O ml-exams sem resposta (timeout, erro) ou a ficha pelo 4o mini falhando não guardam o cálculo: a fila tenta de
+  novo depois de CONDUTA_RETENTAR_S s (padrão 300), até CONDUTA_RETENTATIVAS vezes (padrão 2), em vez de deixar a
+  chamada para a abertura do médico. Em 09/12 foram 27 timeouts de 20 s na staging (10/12/2026).
 - Abrir um documento que ainda está na fila fura a fila: o cálculo dele começa na hora, e a fila pula o documento
   quando chegar nele. Se a fila já está calculando, a abertura espera terminar (até CONDUTA_ESPERA_ABERTURA s) em vez
   de chamar o modelo uma segunda vez. Antes, o último de um lote de 50 esperava 60 s e ainda calculava sozinho.
@@ -18,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from app.core.database import user_db
@@ -30,6 +39,10 @@ logger = logging.getLogger(__name__)
 CONDUTA_NA_APROVACAO = os.getenv("CONDUTA_NA_APROVACAO", "true").lower() == "true"
 CONDUTA_FILA_PARALELO = max(1, int(os.getenv("CONDUTA_FILA_PARALELO", "6")))
 CONDUTA_ESPERA_ABERTURA = float(os.getenv("CONDUTA_ESPERA_ABERTURA", "60"))
+CONDUTA_RETOMAR_DIAS = int(os.getenv("CONDUTA_RETOMAR_DIAS", "2"))
+CONDUTA_RETOMAR_LIMITE = int(os.getenv("CONDUTA_RETOMAR_LIMITE", "200"))
+CONDUTA_RETENTAR_S = float(os.getenv("CONDUTA_RETENTAR_S", "300"))
+CONDUTA_RETENTATIVAS = int(os.getenv("CONDUTA_RETENTATIVAS", "2"))
 
 
 class Guardada:
@@ -55,7 +68,7 @@ class Guardada:
 
 
 def sugerir_para_documento(document, regras: Optional[particularidades.Regras] = None,
-                           anterior_se_faltar: bool = False) -> dict[str, Any]:
+                           qualquer_guardado: bool = False) -> dict[str, Any]:
     """`cs.sugerir` com o que o documento tem; síncrono (leitura + HTTP). Mesmo caminho na fila e na abertura, para
     as duas montarem as mesmas features e a abertura achar a resposta guardada pelo hash."""
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
@@ -70,14 +83,15 @@ def sugerir_para_documento(document, regras: Optional[particularidades.Regras] =
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
                       document.exams_brnet or [], Guardada(document.id), conhecidos,
                       regras if regras is not None else regras_atuais(), layout_do_documento(document.id),
-                      anterior_se_faltar=anterior_se_faltar)
+                      qualquer_guardado=qualquer_guardado)
 
 
-def conduta_para_abertura(document, anterior_se_faltar: bool = False) -> dict[str, Any]:
-    """A sugestão e as referências do cliente para a tela do médico, com as regras lidas uma vez. As referências saem
-    das features guardadas com o cálculo; sem elas (falha na leitura), do documento, como antes."""
+def conduta_para_abertura(document) -> dict[str, Any]:
+    """A sugestão e as referências do cliente para a tela do médico, com as regras lidas uma vez. Vale o cálculo
+    guardado do documento, qualquer que seja a versão (calculado uma vez); sem nenhum, calcula agora. As referências
+    saem das features guardadas com o cálculo; sem elas (falha na leitura), do documento, como antes."""
     regras = regras_atuais()
-    out = sugerir_para_documento(document, regras, anterior_se_faltar)
+    out = sugerir_para_documento(document, regras, qualquer_guardado=True)
     features = out.pop("_features", None)
     if isinstance(features, dict):
         try:
@@ -146,11 +160,8 @@ class FilaConduta:
         self._em_andamento: set[str] = set()
         self._tarefas: list[asyncio.Task] = []
         self._avulsas: set[asyncio.Task] = set()
-
-    @property
-    def ativa(self) -> bool:
-        """A fila está ligada (CONDUTA_NA_APROVACAO e startup): a abertura pode mostrar o cálculo anterior."""
-        return self._fila is not None
+        # Tentativas já refeitas por documento (ml-exams ou ficha sem resposta).
+        self._tentativas: dict[str, int] = {}
 
     def iniciar(self) -> None:
         """Chamado no startup: a fila e os eventos nascem no loop da aplicação (primitivas do asyncio ficam presas
@@ -169,6 +180,7 @@ class FilaConduta:
         self._avulsas.clear()
         self._pendentes.clear()
         self._em_andamento.clear()
+        self._tentativas.clear()
 
     def enfileirar(self, document_id: str) -> bool:
         """True se entrou; False se a fila está desligada ou o documento já está nela."""
@@ -178,6 +190,47 @@ class FilaConduta:
         self._fila.put_nowait(document_id)
         logger.info(f"[CONDUTA] Documento {document_id} na fila da conduta ({self._fila.qsize()} esperando)")
         return True
+
+    async def retomar(self, dias: int = CONDUTA_RETOMAR_DIAS, limite: int = CONDUTA_RETOMAR_LIMITE) -> int:
+        """Startup: põe de volta na fila os aprovados sem conduta calculada nem decisão (o restart perdeu a fila).
+        Quantos entraram."""
+        if dias <= 0 or limite <= 0:
+            return 0
+        try:
+            ids = await asyncio.to_thread(user_db.aprovados_sem_conduta, datetime.utcnow() - timedelta(days=dias),
+                                          limite)
+        except Exception as exc:  # noqa: BLE001 — sem a lista, esses documentos calculam na abertura
+            logger.warning(f"[CONDUTA] Aprovados sem conduta não lidos: {type(exc).__name__}")
+            return 0
+        entraram = sum(self.enfileirar(i) for i in ids)
+        if ids:
+            logger.info(f"[CONDUTA] Fila retomada no startup: {entraram} aprovado(s) sem conduta dos últimos {dias} dias")
+        return entraram
+
+    def retomar_em_segundo_plano(self) -> None:
+        """`retomar` sem segurar o startup; a tarefa fica guardada até terminar (e é cancelada no `parar`)."""
+        tarefa = asyncio.create_task(self.retomar())
+        self._avulsas.add(tarefa)
+        tarefa.add_done_callback(self._avulsas.discard)
+
+    def _tentar_de_novo(self, document_id: str, motivo: str) -> None:
+        """O cálculo não ficou guardado (ml-exams ou ficha sem resposta): volta para a fila depois de um tempo."""
+        feitas = self._tentativas.get(document_id, 0)
+        if feitas >= CONDUTA_RETENTATIVAS:
+            self._tentativas.pop(document_id, None)
+            logger.warning(f"[CONDUTA] Documento {document_id}: {motivo}, sem mais tentativas na fila")
+            return
+        self._tentativas[document_id] = feitas + 1
+
+        async def depois():
+            await asyncio.sleep(CONDUTA_RETENTAR_S)
+            self.enfileirar(document_id)
+
+        tarefa = asyncio.create_task(depois())
+        self._avulsas.add(tarefa)
+        tarefa.add_done_callback(self._avulsas.discard)
+        logger.info(f"[CONDUTA] Documento {document_id}: {motivo}; tentativa {feitas + 1} de {CONDUTA_RETENTATIVAS} "
+                    f"em {CONDUTA_RETENTAR_S:.0f} s")
 
     async def aguardar(self, document_id: str, timeout: float = CONDUTA_ESPERA_ABERTURA) -> None:
         """Se o documento está na fila, espera ele sair dela. Ainda esperando a vez, ele fura a fila: o médico abriu e
@@ -219,6 +272,12 @@ class FilaConduta:
             situacao = (out.get("conduta_sugerida") or {}).get("situacao_aso")
             logger.info(f"[CONDUTA] {quem}: documento {document_id} → "
                         f"{situacao or out.get('motivo_sem_sugestao')} (sugestao_id={out.get('sugestao_id')})")
+            if out.get("erro_modelo"):
+                self._tentar_de_novo(document_id, f"ml-exams sem resposta ({out['erro_modelo']})")
+            elif out.get("ficha_llm_falhou"):
+                self._tentar_de_novo(document_id, "ficha pelo 4o mini falhou")
+            else:
+                self._tentativas.pop(document_id, None)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — um documento ruim não para a fila

@@ -44,25 +44,20 @@ async def conduta_do_documento(
     # está calculando) em vez de chamar o modelo de novo. Com a resposta guardada, a chamada abaixo só remonta as
     # features (~0,1 s) e acha a resposta pelo hash.
     await fila_conduta.aguardar(document_id)
-    # Com a referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de 350 mg/dL"); None = Protocolo BR
-    # MED. Sem cálculo para a versão atual (deploy que mexeu no leitor, regra editada), vem o anterior com
-    # `atualizando` e o documento vai para a fila: a tela pede de novo e a próxima chamada espera o recálculo acima.
-    out = await asyncio.to_thread(conduta_para_abertura, document, fila_conduta.ativa)
-    if out.get("atualizando"):
-        fila_conduta.enfileirar(document_id)
+    # O cálculo guardado do documento, com a referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de
+    # 350 mg/dL"; None = Protocolo BR MED). Sem cálculo nenhum, calcula agora.
+    out = await asyncio.to_thread(conduta_para_abertura, document)
     sugestao = out.get("conduta_sugerida") or {}
     acao = (out.get("acao_obrigatoria") or {}).get("acao")
     out["exibicao_id"] = None
-    # A sugestão anterior, mostrada enquanto recalcula, não vira exibição: a decisão espera a atual.
-    if not out.get("atualizando"):
-        try:
-            out["exibicao_id"] = await asyncio.to_thread(
-                user_db.registrar_conduta_exibicao, document_id, out.get("sugestao_id"), sugestao.get("situacao_aso"),
-                out.get("motivo_sem_sugestao"), sugestao.get("confianca"), out.get("versao_modelo"),
-                current_user.id, current_user.email, acao,
-            )
-        except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
-            logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
+    try:
+        out["exibicao_id"] = await asyncio.to_thread(
+            user_db.registrar_conduta_exibicao, document_id, out.get("sugestao_id"), sugestao.get("situacao_aso"),
+            out.get("motivo_sem_sugestao"), sugestao.get("confianca"), out.get("versao_modelo"),
+            current_user.id, current_user.email, acao,
+        )
+    except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
+        logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
     out["decisao_registrada"] = None
     try:
         decisao = await asyncio.to_thread(user_db.ultima_conduta_decisao, document_id)

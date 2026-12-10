@@ -152,3 +152,132 @@ def test_paralelismo_padrao_e_seis(monkeypatch):
 
     monkeypatch.delenv("CONDUTA_FILA_PARALELO", raising=False)
     assert importlib.reload(fa).CONDUTA_FILA_PARALELO == 6
+
+
+# Restart e falha do ml-exams (10/12/2026): a fila retoma os aprovados sem conduta e tenta de novo o que não guardou.
+
+def test_ml_exams_sem_resposta_tenta_de_novo_ate_o_limite(monkeypatch):
+    chamadas = []
+
+    def sugerir(document):
+        chamadas.append(document.id)
+        return {"conduta_sugerida": None, "motivo_sem_sugestao": "CONFIANCA_BAIXA", "erro_modelo": "ReadTimeout"}
+
+    monkeypatch.setattr(fa.user_db, "get_document_by_id", lambda i: SimpleNamespace(id=i), raising=False)
+    monkeypatch.setattr(fa, "sugerir_para_documento", sugerir)
+    monkeypatch.setattr(fa, "CONDUTA_RETENTAR_S", 0.01)
+    monkeypatch.setattr(fa, "CONDUTA_RETENTATIVAS", 2)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        fila.enfileirar("lento")
+        await asyncio.sleep(0.3)
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert chamadas == ["lento"] * 3  # a primeira e mais duas
+
+
+def test_nova_tentativa_para_quando_o_modelo_responde(monkeypatch):
+    chamadas = []
+
+    def sugerir(document):
+        chamadas.append(document.id)
+        if len(chamadas) == 1:
+            return {"conduta_sugerida": None, "erro_modelo": "ReadTimeout"}
+        return {"conduta_sugerida": {"situacao_aso": "LIBERADO"}, "sugestao_id": 7}
+
+    monkeypatch.setattr(fa.user_db, "get_document_by_id", lambda i: SimpleNamespace(id=i), raising=False)
+    monkeypatch.setattr(fa, "sugerir_para_documento", sugerir)
+    monkeypatch.setattr(fa, "CONDUTA_RETENTAR_S", 0.01)
+    monkeypatch.setattr(fa, "CONDUTA_RETENTATIVAS", 5)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        fila.enfileirar("d1")
+        await asyncio.sleep(0.3)
+        assert not fila._tentativas
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert chamadas == ["d1", "d1"]
+
+
+def test_ficha_que_falhou_tambem_tenta_de_novo(monkeypatch):
+    chamadas = []
+
+    def sugerir(document):
+        chamadas.append(document.id)
+        return {"conduta_sugerida": {"situacao_aso": "LIBERADO"}, "ficha_llm_falhou": len(chamadas) == 1}
+
+    monkeypatch.setattr(fa.user_db, "get_document_by_id", lambda i: SimpleNamespace(id=i), raising=False)
+    monkeypatch.setattr(fa, "sugerir_para_documento", sugerir)
+    monkeypatch.setattr(fa, "CONDUTA_RETENTAR_S", 0.01)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        fila.enfileirar("d1")
+        await asyncio.sleep(0.3)
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert chamadas == ["d1", "d1"]
+
+
+def test_retomar_poe_os_aprovados_sem_conduta_na_fila(monkeypatch):
+    feitos, pedidos = [], []
+
+    def aprovados(desde, limite=500):
+        pedidos.append(desde)
+        return ["a", "b", "a"]
+
+    monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", aprovados, raising=False)
+    monkeypatch.setattr(fa.user_db, "get_document_by_id", lambda i: SimpleNamespace(id=i), raising=False)
+    monkeypatch.setattr(fa, "sugerir_para_documento", lambda d: feitos.append(d.id) or {"sugestao_id": 1})
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=2)
+        fila.iniciar()
+        entraram = await fila.retomar(dias=14)
+        await asyncio.wait_for(fila._fila.join(), 5)
+        await fila.parar()
+        return entraram
+
+    assert asyncio.run(caso()) == 2  # repetido não entra duas vezes
+    assert sorted(feitos) == ["a", "b"]
+    assert len(pedidos) == 1
+
+
+def test_retomar_com_zero_dias_nao_consulta(monkeypatch):
+    def nao_chama(desde, limite=500):
+        raise AssertionError("não deveria consultar")
+
+    monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", nao_chama, raising=False)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        entraram = await fila.retomar(dias=0)
+        await fila.parar()
+        return entraram
+
+    assert asyncio.run(caso()) == 0
+
+
+def test_retomar_sem_banco_nao_quebra_o_startup(monkeypatch):
+    def quebra(desde, limite=500):
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", quebra, raising=False)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        entraram = await fila.retomar()
+        await fila.parar()
+        return entraram
+
+    assert asyncio.run(caso()) == 0

@@ -446,7 +446,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
             regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None,
-            anterior_se_faltar: bool = False) -> dict[str, Any]:
+            qualquer_guardado: bool = False) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -459,9 +459,10 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     muda a versão, muda o hash e o documento é recalculado na próxima abertura. Sem elas (banco fora), segue sem
     particularidades, como antes do contrato v2.
 
-    `anterior_se_faltar` (abertura com a fila ligada): sem cálculo para esta entrada, devolve o último do documento
-    com `atualizando` True, e quem chamou põe o documento na fila para recalcular. Depois de um deploy que mexe no
-    leitor, ou de uma regra editada, a abertura não espera a ficha e o ml-exams (10/12/2026).
+    `qualquer_guardado` (abertura da tela do médico): sem cálculo para esta entrada, vale o último guardado do
+    documento, sem recalcular. A conduta é calculada uma vez (na aprovação, pela fila) e a abertura só lê: um deploy
+    que mexe no leitor ou uma regra editada não refazem o que já foi calculado (decisão de 10/12/2026). Só o documento
+    sem cálculo nenhum calcula na abertura.
 
     `_features`: as features da sugestão, para as referências do cliente (`referencias_das_features`); quem responde
     à tela tira a chave antes.
@@ -479,13 +480,11 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         except Exception as exc:  # noqa: BLE001 — sem a tabela, calcula como antes
             logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
             calculo = None
-        atualizando = False
-        if calculo is None and anterior_se_faltar:
+        if calculo is None and qualquer_guardado:
             try:
                 calculo = guardada.ler_calculo(None)
-                atualizando = calculo is not None
-            except Exception as exc:  # noqa: BLE001 — sem o anterior, calcula agora
-                logger.warning(f"[CONDUTA] Falha ao ler o cálculo anterior: {type(exc).__name__}")
+            except Exception as exc:  # noqa: BLE001 — sem o guardado, calcula agora
+                logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
         if calculo and isinstance(calculo.get("resposta"), dict):
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(
@@ -493,7 +492,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             out = _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
             return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet),
-                    "contexto": contexto_do_trabalhador(calculo.get("features")), "atualizando": atualizando,
+                    "contexto": contexto_do_trabalhador(calculo.get("features")),
                     "_features": calculo.get("features")}
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos,
@@ -565,8 +564,10 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
     out = _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
                               features)
+    # A ficha pelo 4o mini falhou: o cálculo não foi guardado, e a fila tenta de novo (fila_aprovacao).
     return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
-            "contexto": contexto_do_trabalhador(features), "_features": features}
+            "contexto": contexto_do_trabalhador(features), "_features": features,
+            "ficha_llm_falhou": bool(linha.get("ficha_llm_falhou"))}
 
 
 def referencias_das_features(features: Optional[dict], empresa_id: Optional[str],
