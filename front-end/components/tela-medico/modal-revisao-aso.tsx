@@ -50,8 +50,6 @@ type Sugestao = Pick<
   acao_obrigatoria: AcaoObrigatoria | null
   /** A referência da empresa ao lado da faixa do laudo; null no Protocolo BR MED. */
   referencias_cliente: ReferenciasCliente | null
-  /** Sugestão do cálculo anterior, mostrada enquanto o documento recalcula (deploy ou regra nova). */
-  atualizando: boolean
 }
 
 interface Particularidade {
@@ -74,11 +72,7 @@ function textoParticularidade(p: Particularidade): string {
   return `${origem}${p.exame}: ${p.motivo} (${p.acoes.map((a) => ACAO[a] ?? a).join(", ")})`
 }
 
-// Sugestão anterior (`atualizando`): a próxima chamada espera o recálculo no back-end; tenta de novo poucas vezes.
-const TENTATIVAS_ATUALIZANDO = 3
-
 const SEM_SUGESTAO_CARREGADA: Sugestao = {
-  atualizando: false,
   conduta_sugerida: null,
   motivo_sem_sugestao: null,
   versao_modelo: "",
@@ -100,6 +94,9 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   contexto_trabalhador: null,
 }
 
+/** Quanto o médico fica no documento antes de a sugestão ser pedida (passar pelas setas não pede). */
+const ESPERA_ANTES_DA_CONDUTA_MS = 350
+
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
 function useCondutaSugerida(documentoId: string | null): Sugestao | null {
   const [sugestao, setSugestao] = useState<Sugestao | null>(null)
@@ -107,14 +104,15 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
     setSugestao(null)
     if (!documentoId) return
     let ativo = true
-    const buscar = (tentativa: number): Promise<void> =>
-      authFetch(API_ENDPOINTS.DOCUMENT_CONDUTA_SUGERIDA(documentoId)).then(async (resposta) => {
+    const controle = new AbortController()
+    // Pedido só depois de o médico parar no documento: passando pelas setas, cada GET gravava uma exibição na
+    // trilha e podia disparar o cálculo da conduta de um documento que ele nem olhou.
+    const buscar = () => authFetch(API_ENDPOINTS.DOCUMENT_CONDUTA_SUGERIDA(documentoId), { signal: controle.signal })
+      .then(async (resposta) => {
         if (!resposta.ok) throw new Error(String(resposta.status))
         const dados = await resposta.json()
         if (!ativo) return
-        const atualizando = !!dados.atualizando && tentativa < TENTATIVAS_ATUALIZANDO
         setSugestao({
-          atualizando,
           conduta_sugerida: dados.conduta_sugerida ?? null,
           motivo_sem_sugestao: dados.motivo_sem_sugestao ?? null,
           versao_modelo: dados.versao_modelo ?? "",
@@ -142,14 +140,16 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
             ? (dados.contexto as ContextoTrabalhador)
             : null,
         })
-        if (atualizando) await buscar(tentativa + 1)
       })
-    buscar(0).catch(() => {
-      // Rota ou modelo fora do ar: a tela abre sem sugestão, com a mensagem de indisponível.
-      if (ativo) setSugestao((atual) => (atual?.atualizando ? { ...atual, atualizando: false } : SEM_SUGESTAO_CARREGADA))
-    })
+      .catch(() => {
+        // Rota ou modelo fora do ar: a tela abre sem sugestão, com a mensagem de indisponível.
+        if (ativo) setSugestao(SEM_SUGESTAO_CARREGADA)
+      })
+    const espera = window.setTimeout(() => buscar(), ESPERA_ANTES_DA_CONDUTA_MS)
     return () => {
       ativo = false
+      window.clearTimeout(espera)
+      controle.abort()
     }
   }, [documentoId])
   return sugestao
@@ -335,7 +335,6 @@ export function ModalRevisaoAso({
             decisaoRegistrada={decisaoRegistrada ?? sugestao.decisao_registrada ?? null}
             posicaoNaLista={entreDocumentos ? `${entreDocumentos.posicao} de ${entreDocumentos.total}` : undefined}
             condutaCarregando={condutaCarregando}
-            condutaAtualizando={!!sugestaoCarregada?.atualizando}
             condutaFalhou={sugestaoCarregada === SEM_SUGESTAO_CARREGADA}
             onRegistrar={registrar}
             onDocumentoAberto={setDocumentoAberto}

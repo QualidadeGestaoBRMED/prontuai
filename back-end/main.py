@@ -391,6 +391,8 @@ async def startup_event():
         from app.services.conduta.fila_aprovacao import CONDUTA_NA_APROVACAO, fila as fila_conduta
         if CONDUTA_NA_APROVACAO:
             fila_conduta.iniciar()
+            # O restart perdeu a fila: os aprovados sem conduta voltam para ela (não segura o startup).
+            fila_conduta.retomar_em_segundo_plano()
     except Exception as e:
         logger.warning(f"Fila da conduta sugerida falhou ao iniciar: {e}")
 

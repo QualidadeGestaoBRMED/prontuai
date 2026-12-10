@@ -1,8 +1,10 @@
-from fastapi import APIRouter, HTTPException, status, UploadFile, File, Body, Depends, Request
+from fastapi import APIRouter, HTTPException, status, UploadFile, File, Body, Depends, Form, Request
 from fastapi.responses import StreamingResponse
 from app.services import workflow_service, brmed_service, layout_ocr, reenvio_service
 from app.core.job_manager import job_manager
-from app.core.auth import create_upload_token, require_sender, require_upload_sender, get_current_user
+from app.core.auth import (
+    CONDUTA_ROLES, create_upload_token, require_envio, require_sender, require_upload_sender, get_current_user,
+)
 from app.models.user import User, UserRole
 from app.core.database import user_db
 from app.core.logging import set_audit_context
@@ -116,8 +118,49 @@ def _get_clinic_name(clinic_id: str | None) -> str | None:
         return None
 
 
+ORIGEM_MEDICO = "medico"
+
+
+def _origem_do_envio(origem: str | None, user: User) -> str | None:
+    """A origem do envio, conferida contra o papel de quem envia.
+
+    `medico`: o médico envia pela Conduta Médica; o documento vai direto para a fila dele, sem Checagem e sem
+    clínica. Só quem usa a Conduta Médica (`CONDUTA_ROLES`) envia assim. Sem origem é o envio de clínica, que o
+    MEDICO não faz: ele entra na rota de envio só por causa da Conduta Médica.
+    """
+    origem = (origem or "").strip() or None
+    if origem not in (None, ORIGEM_MEDICO):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Origem de envio inválida.")
+    if origem == ORIGEM_MEDICO:
+        if not user.tem_papel(*CONDUTA_ROLES):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Apenas médicos ou gestores podem enviar documentos para a Conduta Médica.",
+            )
+        return origem
+    if not user.tem_papel(UserRole.SENDER, UserRole.ADMIN, UserRole.MANAGER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="O médico envia documentos pela Conduta Médica.",
+        )
+    return None
+
+
+def _enfileirar_conduta(document_id: str) -> None:
+    """O enviado pelo médico vai para a fila da conduta assim que é gravado, como o aprovado na Checagem. Falhou: a
+    abertura calcula sozinha."""
+    from app.services.conduta import fila_aprovacao as fila_conduta
+
+    if not fila_conduta.CONDUTA_NA_APROVACAO:
+        return
+    try:
+        fila_conduta.fila.enfileirar_de_outra_thread(document_id)
+    except Exception as exc:  # noqa: BLE001 — a fila nunca impede o envio
+        logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(exc).__name__)
+
+
 @router.post("/upload-token", response_model=UploadTokenResponse, summary="Gerar token curto para upload direto")
-async def create_direct_upload_token(current_user: User = Depends(require_sender)):
+async def create_direct_upload_token(current_user: User = Depends(require_envio)):
     """
     Emite token curto e limitado ao endpoint de upload direto.
 
@@ -431,6 +474,7 @@ async def processar_documento_stream_api(
 async def processar_documento_async_api(
     arquivo: UploadFile = File(...),
     exames_obrigatorios: str = Body(..., embed=True),
+    origem: str | None = Form(None),
     current_user: User = Depends(require_upload_sender)
 ):
     """
@@ -447,6 +491,7 @@ async def processar_documento_async_api(
     if not arquivo:
         logger.warning("Arquivo não enviado na requisição async.")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo não enviado.")
+    do_medico = _origem_do_envio(origem, current_user) == ORIGEM_MEDICO
 
     # Log de entrada
     file_size = "desconhecido"
@@ -462,21 +507,24 @@ async def processar_documento_async_api(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Falha ao ler arquivo enviado.") from exc
 
     logger.info(
-        "[REQUEST-ASYNC] Documento recebido uploader_id=%s email=%s role=%s clinic_id=%s file=%s size=%s",
+        "[REQUEST-ASYNC] Documento recebido uploader_id=%s email=%s role=%s clinic_id=%s origem=%s file=%s size=%s",
         current_user.id,
         current_user.email,
         current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         current_user.clinic_id,
+        origem,
         arquivo.filename,
         file_size,
     )
-    metrics.DOCUMENTOS_ENVIADOS.add(
-        1,
-        {
-            "clinica_id": current_user.clinic_id or "desconhecida",
-            "clinica_nome": _get_clinic_name(current_user.clinic_id) or "desconhecida",
-        },
-    )
+    # O envio do médico não é envio de clínica: fica fora da métrica de envios.
+    if not do_medico:
+        metrics.DOCUMENTOS_ENVIADOS.add(
+            1,
+            {
+                "clinica_id": current_user.clinic_id or "desconhecida",
+                "clinica_nome": _get_clinic_name(current_user.clinic_id) or "desconhecida",
+            },
+        )
 
     # Parse exames obrigatórios
     try:
@@ -647,6 +695,8 @@ async def processar_documento_async_api(
         except Exception as store_error:
             logger.warning(f"[JOB {job_id}] Falha ao salvar arquivo para visualização: {store_error}")
 
+        # O envio do médico não é de nenhuma clínica, nem quando quem envia tem uma.
+        clinic_id_envio = None if do_medico else current_user.clinic_id
         thread_kwargs = {
             "job_id": job_id,
             "file_path": temp_file_path,
@@ -654,11 +704,12 @@ async def processar_documento_async_api(
             "filename": arquivo.filename,
             "exames_obrigatorios": exames_obrigatorios_list,
             "uploaded_by_user_id": current_user.id,
-            "clinic_id": current_user.clinic_id,
-            "clinic_cnpj": _get_clinic_cnpj(current_user.clinic_id),
-            "clinic_name": _get_clinic_name(current_user.clinic_id),
+            "clinic_id": clinic_id_envio,
+            "clinic_cnpj": _get_clinic_cnpj(clinic_id_envio),
+            "clinic_name": _get_clinic_name(clinic_id_envio),
             "uploaded_by_user_email": current_user.email,
             "content_hash": content_hash,
+            "origem": ORIGEM_MEDICO if do_medico else None,
         }
         worker = threading.Thread(
             target=_run_background_job_in_thread,
@@ -706,9 +757,13 @@ async def process_document_background(
     uploaded_by_user_email: str,
     content_hash: str | None,
     clinic_name: str | None = None,
+    origem: str | None = None,
 ):
     """
     Processa documento em background task.
+
+    `origem = "medico"`: enviado pelo médico na Conduta Médica. Mesmo processamento, mas sem clínica, sem marcação de
+    reenvio e fora das métricas de documentos; gravado, entra na fila da conduta para a abertura não esperar o modelo.
 
     Args:
         job_id: ID do job
@@ -726,6 +781,7 @@ async def process_document_background(
             filename,
         )
         await job_manager.start_job(job_id)
+        do_medico = origem == ORIGEM_MEDICO
 
         # Criar callback de progresso
         progress_callback = await job_manager.create_progress_callback(job_id)
@@ -779,6 +835,7 @@ async def process_document_background(
                 clinic_cnpj=clinic_cnpj,
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
+                contar_nas_metricas=not do_medico,
             )
             layout = layout_ocr.separar(resultado)
 
@@ -802,23 +859,25 @@ async def process_document_background(
             validation_status = workflow_service.decisao_da_ia(resultado)
 
             clinic_id_to_use = clinic_id
-            if not clinic_id_to_use:
+            # O envio do médico fica sem clínica: nada de cair na primeira clínica do banco.
+            if not clinic_id_to_use and not do_medico:
                 clinics = user_db.get_all_clinics()
                 clinic_id_to_use = clinics[0].id if clinics else None
-            if not clinic_id_to_use:
+            if not clinic_id_to_use and not do_medico:
                 try:
                     clinic = user_db.create_clinic(name="Clinica Dev")
                     clinic_id_to_use = clinic.id
                     logger.info(f"[DB] Clinica criada automaticamente para salvar documento (job_id={job_id})")
                 except Exception as clinic_error:
                     logger.error(f"[DB] Falha ao criar clinica automaticamente (job_id={job_id}): {clinic_error}")
-            if not clinic_id_to_use:
+            if not clinic_id_to_use and not do_medico:
                 raise ValueError("clinic_id não encontrado para salvar documento")
 
             # Reenvio de prontuário já liberado ou em revisão: segue para a
             # Checagem com o status da IA, e a marcação vira a tag "Já
             # liberado"/"Já em revisão" que o revisor vê.
-            reenvio = reenvio_service.liberado_anterior(
+            # O envio do médico não é reenvio de clínica nenhuma.
+            reenvio = None if do_medico else reenvio_service.liberado_anterior(
                 user_db, resultado, cpf=cpf, content_hash=content_hash, clinic_id=clinic_id_to_use,
                 status_ia=validation_status,
             )
@@ -847,9 +906,12 @@ async def process_document_background(
                 mandatory_coverage=(resultado.get("confidence_details") or {}).get("mandatory_coverage"),
                 rejection_reason=rejection_reason if validation_status == "rejected" else None,
                 reenvio_de=reenvio["documento_id"] if reenvio else None,
+                origem=origem,
             )
             logger.info(f"[DB] Documento salvo via async com ID: {document.id} (job_id={job_id})")
             _gravar_layout(document.id, layout)
+            if do_medico:
+                _enfileirar_conduta(document.id)
             try:
                 resultado["document_id"] = document.id
             except Exception:
@@ -887,6 +949,7 @@ async def process_document_background(
                             "business_error_trace_id": (business_error or {}).get("trace_id"),
                             "async": True,
                             "job_id": job_id,
+                            "origem": origem,
                         },
                     )
                 )

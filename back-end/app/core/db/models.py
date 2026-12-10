@@ -78,7 +78,8 @@ class DocumentModel(Base):
     __tablename__ = "documents"
 
     id = Column(String, primary_key=True)
-    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=False)
+    # NULL só no documento enviado pelo médico (migration 026): não é de nenhuma clínica.
+    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=True)
     uploaded_by_user_id = Column(String, ForeignKey('users.id'), nullable=False)
     uploaded_by_user_email = Column(String, nullable=True, index=True)
     content_hash = Column(String, nullable=True, index=True)
@@ -129,6 +130,9 @@ class DocumentModel(Base):
     # Documento já liberado de que este é reenvio; vem com
     # validation_status = 'reenvio' (app/services/reenvio_service.py).
     reenvio_de = Column(String, nullable=True, index=True)
+    # 'medico' = enviado pelo médico na Conduta Médica (migration 026): sem Checagem, fora dos números das clínicas.
+    # NULL = envio de clínica, como sempre.
+    origem = Column(String(20), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -523,6 +527,22 @@ class DocumentoAlteracaoModel(Base):
     alteracoes = Column(JSONB, nullable=False, default=list)
     versao = Column(String, nullable=False)
     calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class NormalidadeCorrecaoModel(Base):
+    """Valor de laboratório corrigido pelo revisor na Checagem (migration 027): substitui o lido pelo OCR na Checagem,
+    na tela do médico, na fila do médico e na conduta. A faixa continua a do laudo."""
+    __tablename__ = "normalidade_correcoes"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    parametro = Column(String, primary_key=True)
+    valor = Column(Float, nullable=True)
+    valor_lido = Column(String, nullable=True)
+    # "normal": o revisor ajustou o alterado lido para normal (vale no lugar da situação pela faixa).
+    situacao = Column(String, nullable=True)
+    corrigido_por_id = Column(String, nullable=True)
+    corrigido_por_email = Column(String, nullable=True)
+    corrigido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class CondutaExibicaoModel(Base):

@@ -84,7 +84,7 @@ export const documentToProcessResult = (doc: DocumentApi): ProcessResult => {
     id: doc.id,
     batchId: doc.id,
     filename: doc.filename,
-    clinicId: doc.clinic_id,
+    clinicId: doc.clinic_id ?? undefined,
     clinicName: doc.clinic_name || undefined,
     cpf: displayIdentifier,
     patientName,

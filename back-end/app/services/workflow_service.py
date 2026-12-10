@@ -1050,6 +1050,7 @@ async def _processar_documento_completo_impl(
     clinic_cnpj: Optional[str] = None,
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
+    contar_nas_metricas: bool = True,
 ) -> Dict[str, Any]:
     """
     Orquestra o processo completo de OCR, extração de CPF/exames, consulta da API ProntuAI
@@ -1349,7 +1350,8 @@ async def _processar_documento_completo_impl(
         if motivo_outra_pessoa:
             mensagem_falha = f"{mensagem_falha} {motivo_outra_pessoa}"
             analise_falha = f"{analise_falha} {motivo_outra_pessoa}"
-        metrics.DOCUMENTOS_PROCESSADOS.add(1, {"status": "error", **clinica_labels})
+        if contar_nas_metricas:
+            metrics.DOCUMENTOS_PROCESSADOS.add(1, {"status": "error", **clinica_labels})
         metrics.WORKFLOW_DURACAO.record(time.perf_counter() - start_total)
         return {
             # Posição das linhas no PDF. Sai daqui antes de gravar o payload:
@@ -1776,11 +1778,12 @@ async def _processar_documento_completo_impl(
         status=resposta_final.get("status"),
         elapsed_seconds=round(time.perf_counter() - start_total, 3),
     )
-    metrics.DOCUMENTOS_PROCESSADOS.add(
-        1, {"status": resposta_final.get("status") or "desconhecido", **clinica_labels}
-    )
+    if contar_nas_metricas:
+        metrics.DOCUMENTOS_PROCESSADOS.add(
+            1, {"status": resposta_final.get("status") or "desconhecido", **clinica_labels}
+        )
     metrics.WORKFLOW_DURACAO.record(time.perf_counter() - start_total)
-    if resposta_final.get("status") == "success":
+    if contar_nas_metricas and resposta_final.get("status") == "success":
         metrics.CONFIANCA_SCORE.record(confiabilidade_score, clinica_labels)
         exames_faltantes = resposta_final["validation_result"]["exames_faltantes"]
         metrics.VALIDACAO_DOCUMENTOS.add(
@@ -1801,7 +1804,10 @@ async def processar_documento_completo(
     clinic_cnpj: Optional[str] = None,
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
+    contar_nas_metricas: bool = True,
 ) -> Dict[str, Any]:
+    """`contar_nas_metricas=False`: o envio do médico (Conduta Médica) não é envio de clínica e fica fora das métricas
+    de documentos (processados, validação, confiança). A duração do workflow, que é técnica, continua."""
     try:
         processing_semaphore = _get_processing_semaphore()
         if processing_semaphore is None:
@@ -1812,6 +1818,7 @@ async def processar_documento_completo(
                 clinic_cnpj=clinic_cnpj,
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
+                contar_nas_metricas=contar_nas_metricas,
             )
         async with processing_semaphore:
             return await _processar_documento_completo_impl(
@@ -1821,15 +1828,17 @@ async def processar_documento_completo(
                 clinic_cnpj=clinic_cnpj,
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
+                contar_nas_metricas=contar_nas_metricas,
             )
     except Exception:
         # Falhas não tratadas também contam como documento processado (com erro)
-        metrics.DOCUMENTOS_PROCESSADOS.add(
-            1,
-            {
-                "status": "exception",
-                "clinica_id": clinic_id or "desconhecida",
-                "clinica_nome": clinic_name or "desconhecida",
-            },
-        )
+        if contar_nas_metricas:
+            metrics.DOCUMENTOS_PROCESSADOS.add(
+                1,
+                {
+                    "status": "exception",
+                    "clinica_id": clinic_id or "desconhecida",
+                    "clinica_nome": clinic_name or "desconhecida",
+                },
+            )
         raise

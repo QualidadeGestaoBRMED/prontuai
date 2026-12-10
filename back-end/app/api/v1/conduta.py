@@ -37,32 +37,27 @@ async def conduta_do_documento(
     document_id: str,
     current_user: User = Depends(require_conduta),
 ) -> dict:
-    document = user_db.get_document_by_id(document_id)
+    document = await asyncio.to_thread(user_db.get_document_by_id, document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
     # Aprovado há pouco, o documento pode estar na fila da aprovação: fura a fila (ou espera a fila terminar o que já
     # está calculando) em vez de chamar o modelo de novo. Com a resposta guardada, a chamada abaixo só remonta as
     # features (~0,1 s) e acha a resposta pelo hash.
     await fila_conduta.aguardar(document_id)
-    # Com a referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de 350 mg/dL"); None = Protocolo BR
-    # MED. Sem cálculo para a versão atual (deploy que mexeu no leitor, regra editada), vem o anterior com
-    # `atualizando` e o documento vai para a fila: a tela pede de novo e a próxima chamada espera o recálculo acima.
-    out = await asyncio.to_thread(conduta_para_abertura, document, fila_conduta.ativa)
-    if out.get("atualizando"):
-        fila_conduta.enfileirar(document_id)
+    # O cálculo guardado do documento, com a referência da empresa ao lado da faixa do laudo ("Regra Modec: acima de
+    # 350 mg/dL"; None = Protocolo BR MED). Sem cálculo nenhum, calcula agora.
+    out = await asyncio.to_thread(conduta_para_abertura, document)
     sugestao = out.get("conduta_sugerida") or {}
     acao = (out.get("acao_obrigatoria") or {}).get("acao")
     out["exibicao_id"] = None
-    # A sugestão anterior, mostrada enquanto recalcula, não vira exibição: a decisão espera a atual.
-    if not out.get("atualizando"):
-        try:
-            out["exibicao_id"] = await asyncio.to_thread(
-                user_db.registrar_conduta_exibicao, document_id, out.get("sugestao_id"), sugestao.get("situacao_aso"),
-                out.get("motivo_sem_sugestao"), sugestao.get("confianca"), out.get("versao_modelo"),
-                current_user.id, current_user.email, acao,
-            )
-        except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
-            logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
+    try:
+        out["exibicao_id"] = await asyncio.to_thread(
+            user_db.registrar_conduta_exibicao, document_id, out.get("sugestao_id"), sugestao.get("situacao_aso"),
+            out.get("motivo_sem_sugestao"), sugestao.get("confianca"), out.get("versao_modelo"),
+            current_user.id, current_user.email, acao,
+        )
+    except Exception as exc:  # noqa: BLE001 — a trilha não pode impedir o médico de ver a sugestão
+        logger.warning(f"[CONDUTA] Falha ao registrar a exibição: {type(exc).__name__}")
     out["decisao_registrada"] = None
     try:
         decisao = await asyncio.to_thread(user_db.ultima_conduta_decisao, document_id)
@@ -78,8 +73,9 @@ async def conduta_do_documento(
     return out
 
 
+# Síncrona de propósito: só lê o banco, e o FastAPI a roda no pool de threads em vez de travar o loop.
 @router.get("/documents/{document_id}/conduta-sugerida/detalhes")
-async def detalhes_da_sugestao(
+def detalhes_da_sugestao(
     document_id: str,
     sugestao_id: Optional[int] = None,
     current_user: User = Depends(require_conduta),
@@ -92,7 +88,7 @@ async def detalhes_da_sugestao(
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    chamada = await asyncio.to_thread(user_db.obter_conduta_sugestao, document_id, sugestao_id)
+    chamada = user_db.obter_conduta_sugestao(document_id, sugestao_id)
     resultado = ((chamada or {}).get("resposta") or {}).get("resultados") or [{}]
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
     return {
@@ -149,25 +145,45 @@ class DecisaoMedico(BaseModel):
     decidido_em: datetime
 
 
+def _na_conduta_medica(document) -> bool:
+    """O documento está na Conduta Médica: enviado pelo médico ou aprovado pelo revisor (fila `medico`)."""
+    if getattr(document, "origem", None) == "medico":
+        return True
+    return getattr(document, "validation_status", None) == "validated" and bool(getattr(document, "reviewed_by", None))
+
+
+# Síncrona de propósito: só lê e grava no banco, e o FastAPI a roda no pool de threads em vez de travar o loop.
 @router.post("/documents/{document_id}/conduta-decisao", status_code=status.HTTP_201_CREATED)
-async def registrar_decisao(
+def registrar_decisao(
     document_id: str,
     corpo: DecisaoMedico,
     request: Request,
     current_user: User = Depends(require_conduta),
 ) -> dict:
-    if not user_db.get_document_by_id(document_id):
+    document = user_db.get_document_by_id(document_id)
+    if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    exibicao = user_db.obter_conduta_exibicao(document_id, exibicao_id=corpo.exibicao_id) if corpo.exibicao_id \
-        else user_db.obter_conduta_exibicao(document_id, user_id=current_user.id)
-    if corpo.exibicao_id and not exibicao:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Exibição não é deste documento")
+    if not _na_conduta_medica(document):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Documento fora da Conduta Médica: ainda não foi aprovado pelo revisor")
+    if corpo.exibicao_id:
+        exibicao = user_db.obter_conduta_exibicao(document_id, exibicao_id=corpo.exibicao_id)
+        if not exibicao:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail="Exibição não é deste documento")
+        regra = exibicao
+    else:
+        # Sem a exibição, a tela não mostrou sugestão (falhou ao carregar): não há concordância a medir. Antes valia a
+        # última exibição do médico para o documento, que podia ser de outro dia (10/12/2026). A exigência da regra
+        # continua valendo, pela última exibição do documento: o cálculo é feito uma vez e não muda.
+        exibicao = None
+        regra = user_db.obter_conduta_exibicao(document_id)
     situacao_sugerida = (exibicao or {}).get("situacao_aso")
     sugestao_exibida = bool(situacao_sugerida)
     final = corpo.conduta_final.situacao_aso
     observacao = (corpo.conduta_final.observacao or "").strip() or None
     # Contrato v6: a ação obrigatória (reter o ASO, inapto) é exigência da regra; mudar pede justificativa.
-    exigida = _SITUACAO_EXIGIDA.get((exibicao or {}).get("acao_obrigatoria") or "")
+    exigida = _SITUACAO_EXIGIDA.get((regra or {}).get("acao_obrigatoria") or "")
     if exigida and final != exigida and not observacao:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

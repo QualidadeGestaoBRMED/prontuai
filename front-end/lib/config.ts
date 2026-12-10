@@ -60,6 +60,7 @@ export const API_ENDPOINTS = {
   DOCUMENT_COMPLEMENTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/complemento`,
   // Valores lidos no laudo e a situação de cada um (normal / acima / abaixo).
   DOCUMENT_NORMALIDADE: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/normalidade`,
+  DOCUMENT_NORMALIDADE_CORRECAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/normalidade/correcoes`,
   DOCUMENT_CONDUTA_SUGERIDA: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida`,
   DOCUMENT_CONDUTA_DETALHES: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida/detalhes`,
   DOCUMENT_CONDUTA_DECISAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-decisao`,

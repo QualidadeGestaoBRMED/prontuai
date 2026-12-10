@@ -57,7 +57,8 @@ class DocumentQueue(str, Enum):
     HISTORICO = "historico"
     # Tela do médico (`/medico`): só o que um REVISOR aprovou na Checagem. O
     # "validated" que a IA grava sozinha (sem `reviewed_by`) ainda espera o
-    # revisor e não chega ao médico; rejeitado também não.
+    # revisor e não chega ao médico; rejeitado também não. O documento que o
+    # próprio médico enviou (`origem = "medico"`) entra direto, sem revisor.
     MEDICO = "medico"
 
 
@@ -128,7 +129,8 @@ class RejectionCode(BaseModel):
 class Document(BaseModel):
     """Modelo de documento processado no sistema"""
     id: Optional[str] = None
-    clinic_id: str  # Chave estrangeira para Clinic
+    # Chave estrangeira para Clinic; None só no documento enviado pelo médico (`origem = "medico"`).
+    clinic_id: Optional[str] = None
     clinic_name: Optional[str] = None
     uploaded_by_user_id: str  # Chave estrangeira para User
     uploaded_by_user_email: Optional[str] = None
@@ -158,6 +160,11 @@ class Document(BaseModel):
     archived_at: Optional[datetime] = None
     # Reenvio de prontuário já liberado: id do documento liberado.
     reenvio_de: Optional[str] = None
+    # "medico" = enviado pelo médico na Conduta Médica, sem Checagem (migration 026). None = envio de clínica.
+    origem: Optional[str] = None
+    # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
+    # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
+    conduta_decisao: Optional[str] = None
     # Nome do arquivo como ele existe no armazenamento (e, portanto, no Drive):
     # "<uuid-do-upload>_<nome-sanitizado>.pdf". É o que Qualidade e Gestão
     # precisa para localizar o PDF no arquivo morto — o `id` do documento NÃO

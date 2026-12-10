@@ -84,7 +84,8 @@ ACOES_DO_MEDICO = ("inapto", "reter_aso", "encaminhar", "avaliar_individualmente
 
 
 def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr: list[str] | None,
-                          exames_brnet: list[str] | None, regras, layout: dict | None = None) -> list[str]:
+                          exames_brnet: list[str] | None, regras, layout: dict | None = None,
+                          correcoes: dict | None = None) -> list[str]:
     """"PRESSÃO ARTERIAL: regra da empresa (PA acima de 160x100)" / "Pressão arterial: protocolo BR MED (encaminhar)"
     para cada regra que pede o médico. Sem regras (banco fora), lista vazia: a fila segue pelo laboratório e laudo."""
     if regras is None:
@@ -92,7 +93,7 @@ def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr:
     from app.services.conduta import particularidades as _part
 
     linha = _cs.features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, usar_llm=False,
-                                      layout=layout)
+                                      layout=layout, correcoes=correcoes)
     f = {k: v for k, v in linha.items() if not _cs._nunca_sai(k)}
     saida = []
     for p in _part.do_documento(f, markdown, regras)["particularidades"]:
@@ -108,24 +109,25 @@ def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr:
 
 def alteracoes(markdown: str, tabela_comparacao: Iterable[dict[str, Any]], exames_ocr: list[str] | None = None,
                exames_brnet: list[str] | None = None, data_documento: str | None = None, regras=None,
-               layout: dict | None = None) -> list[str]:
+               layout: dict | None = None, correcoes: dict | None = None) -> list[str]:
     """Todas as alterações do documento; lista vazia = sem alteração (inclusive sem leitura). `layout`: o do OCR,
     para o leucograma em tabela sair pela posição, como na tela do médico."""
     markdown = markdown or ""
     tabela = list(tabela_comparacao or [])
     linhas = _ec._linhas_do_layout(markdown, layout)
-    itens, _ = ne.avaliar(markdown, tabela, exames_ocr or [], linhas)
+    # O valor corrigido pelo revisor na Checagem vale no lugar do lido (10/12/2026).
+    itens, _ = ne.avaliar(markdown, tabela, exames_ocr or [], linhas, correcoes)
     # Faltante com valor lido no laudo é exame encontrado para o médico (`faltantes_encontrados`, 09/12/2026): o
     # valor alterado dele também leva o documento à tela.
-    itens = itens + ne.avaliar_faltantes(markdown, tabela, linhas)
+    itens = itens + ne.avaliar_faltantes(markdown, tabela, linhas, correcoes)
     lab = alteracoes_do_laboratorio(itens)
     doc = {"document_id": "doc", "data": None, "exams_ocr": list(exames_ocr or []), "exams_brnet": list(exames_brnet or []),
-           "layout": layout}
+           "layout": layout, "correcoes": correcoes}
     caso, _ = _ec.extrair_caso(doc, markdown)
     caso["ficha"] = {}  # a ficha não entra na alteração: nada de LLM aqui
     qualitativas = alteracoes_qualitativas(_mf.montar_features(caso))
     return lab + qualitativas + alteracoes_das_regras(markdown, data_documento, exames_ocr, exames_brnet, regras,
-                                                      layout)
+                                                      layout, correcoes)
 
 
 def alteracoes_do_documento(document, regras=None) -> list[str]:
@@ -134,13 +136,13 @@ def alteracoes_do_documento(document, regras=None) -> list[str]:
         from app.services.conduta.fila_aprovacao import regras_atuais
 
         regras = regras_atuais()
-    from app.services.conduta.fila_aprovacao import layout_do_documento
+    from app.services.conduta.fila_aprovacao import correcoes_do_documento, layout_do_documento
 
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
     data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
     return alteracoes(document.ocr_markdown or "", payload.get("tabela_comparacao") or [],
                       document.exams_ocr or [], document.exams_brnet or [], data, regras,
-                      layout_do_documento(document.id))
+                      layout_do_documento(document.id), correcoes_do_documento(document.id))
 
 
 def calcular_e_gravar(document_id: str) -> list[str] | None:

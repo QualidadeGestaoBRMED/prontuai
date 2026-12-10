@@ -1,7 +1,12 @@
 export type DocumentApi = {
   id: string
-  clinic_id: string
+  /** null só no documento enviado pelo médico (`origem: "medico"`). */
+  clinic_id: string | null
   clinic_name?: string | null
+  /** "medico": enviado pelo médico na Conduta Médica, sem Checagem. null = envio de clínica. */
+  origem?: string | null
+  /** Só na fila `medico`: a conduta da última decisão do médico gravada no banco; null = aguardando. */
+  conduta_decisao?: string | null
   uploaded_by_user_id: string
   uploaded_by_user_email?: string | null
   filename: string

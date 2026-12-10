@@ -179,16 +179,18 @@ _HASH_EXTRATOR = hashlib.sha256(b"".join(p.read_bytes() for p in _FONTES_DO_EXTR
 
 
 def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
-                 exames_brnet: Optional[list[str]] = None, regras_versao: Optional[str] = None) -> str:
+                 exames_brnet: Optional[list[str]] = None, regras_versao: Optional[str] = None,
+                 correcoes: Optional[dict[str, Any]] = None) -> str:
     """Mesmo documento, mesmo extrator e mesma ficha = mesmas features: não remonta nem chama o 4o mini de novo.
     Os exames ausentes ficam de fora (aplicados a cada abertura); nome e CPF também (só reforçam a redação).
     A versão das regras (protocolo, empresas, condições) muda as particularidades, então entra no hash; sem regras,
-    o hash é o de antes delas."""
+    o hash é o de antes delas. O valor corrigido pelo revisor muda as features; sem correção, o hash é o de antes."""
     corpo = json.dumps({
         "versao_features": VERSAO_FEATURES, "extrator": _HASH_EXTRATOR, "markdown": markdown, "data": data_documento,
         "exames_ocr": list(exames_ocr or []), "exames_brnet": list(exames_brnet or []),
         "ficha_llm": [settings.MODELO_GPT, _fc.PROMPT_VERSAO] if CONDUTA_FICHA_LLM else None,
         **({"regras": regras_versao} if regras_versao else {}),
+        **({"correcoes": correcoes} if correcoes else {}),
     }, sort_keys=True, default=str)
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
@@ -197,7 +199,19 @@ def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = (), usar_ll
     """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela.
     `usar_llm=False`: só regras (a fila do médico decide sem 4o mini)."""
     llm = CONDUTA_FICHA_LLM if usar_llm is None else usar_llm
-    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
+    try:
+        return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
+    except _FichaComFalha as falha:
+        return dict(falha.plano)
+
+
+class _FichaComFalha(Exception):
+    """A chamada ao 4o mini falhou: a ficha serve para agora, mas sai do `lru_cache` por exceção (que ele não guarda).
+    Guardada, a nova tentativa da fila receberia a mesma ficha com falha sem chamar o 4o mini de novo (10/12/2026)."""
+
+    def __init__(self, plano: dict[str, Any]):
+        super().__init__("ficha com falha no 4o mini")
+        self.plano = plano
 
 
 @functools.lru_cache(maxsize=512)
@@ -206,10 +220,12 @@ def _ficha_plana_cache(entrada: str, valores_conhecidos: tuple[str, ...], usar_l
     # abertura chamaria o 4o mini de novo (o cache em disco da ficha só existe com FICHA_CACHE_DIR).
     falhas: list[str] = []
     f = _fc.extrair_ficha(entrada, usar_llm=usar_llm, valores_conhecidos=valores_conhecidos, falhas=falhas)
-    # Chamada ao 4o mini que falhou: o resultado serve para agora, mas não é guardado no banco.
+    # Chamada ao 4o mini que falhou: o resultado serve para agora, mas não é guardado no banco nem neste cache.
     falhou = {"llm_falhou": True} if falhas else {}
     if f is None:
-        return {"fonte": "sem_ficha", **falhou}
+        if falhou:
+            raise _FichaComFalha({"fonte": "sem_ficha", **falhou})
+        return {"fonte": "sem_ficha"}
     f = f.model_dump()
     sv = f["sinais_vitais"]
     plano: dict[str, Any] = {
@@ -227,6 +243,8 @@ def _ficha_plana_cache(entrada: str, valores_conhecidos: tuple[str, ...], usar_l
         plano[f"familiar_{k}"] = c["valor"]
     for k, c in f["medicamentos"].items():
         plano[f"medicamento_{k}"] = c["valor"]
+    if falhou:
+        raise _FichaComFalha(plano)
     return plano
 
 
@@ -249,11 +267,13 @@ def _travas_da_ficha(linha: dict[str, Any]) -> None:
 def features_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                           exames_brnet: Optional[list[str]] = None,
                           valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None,
-                          layout: Optional[dict] = None) -> dict[str, Any]:
+                          layout: Optional[dict] = None,
+                          correcoes: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento.
-    `layout`: o do OCR (documento_layout), para o leucograma em tabela sair pela posição."""
+    `layout`: o do OCR (documento_layout), para o leucograma em tabela sair pela posição. `correcoes`: os valores
+    corrigidos pelo revisor na Checagem, no lugar dos lidos."""
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
-           "exams_brnet": list(exames_brnet or []), "layout": layout}
+           "exams_brnet": list(exames_brnet or []), "layout": layout, "correcoes": correcoes}
     caso, _ = _ec.extrair_caso(doc, markdown)
     entrada, _ = _ec.separar_rotulo(markdown)
     caso["ficha"] = (_ficha_plana(entrada, valores_conhecidos) if usar_llm is None
@@ -279,7 +299,8 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
 def referencias_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                              exames_brnet: Optional[list[str]] = None,
                              regras: Optional["_part.Regras"] = None,
-                             layout: Optional[dict] = None) -> Optional[dict[str, Any]]:
+                             layout: Optional[dict] = None,
+                             correcoes: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """{empresa, regras}: as regras da empresa do documento com a referência dela (particularidades.referencias_cliente);
     None no documento do Protocolo BR MED. À parte da sugestão porque a abertura com o cálculo guardado não remonta
     as features. Monta as do ASO e dos laudos sem a ficha: tipo de exame e atividades vêm do ASO, e assim nada vai
@@ -290,7 +311,7 @@ def referencias_do_documento(markdown: str, data_documento: Optional[str], exame
     if ident.empresa is None:
         return None
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
-           "exams_brnet": list(exames_brnet or []), "layout": layout}
+           "exams_brnet": list(exames_brnet or []), "layout": layout, "correcoes": correcoes}
     caso, _ = _ec.extrair_caso(doc, markdown)
     caso["ficha"] = {}
     return {"empresa": ident.empresa.nome, "regras": _part.referencias_cliente(ident.empresa, _mf.montar_features(caso))}
@@ -446,7 +467,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
             regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None,
-            anterior_se_faltar: bool = False) -> dict[str, Any]:
+            qualquer_guardado: bool = False, correcoes: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -459,9 +480,10 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     muda a versão, muda o hash e o documento é recalculado na próxima abertura. Sem elas (banco fora), segue sem
     particularidades, como antes do contrato v2.
 
-    `anterior_se_faltar` (abertura com a fila ligada): sem cálculo para esta entrada, devolve o último do documento
-    com `atualizando` True, e quem chamou põe o documento na fila para recalcular. Depois de um deploy que mexe no
-    leitor, ou de uma regra editada, a abertura não espera a ficha e o ml-exams (10/12/2026).
+    `qualquer_guardado` (abertura da tela do médico): sem cálculo para esta entrada, vale o último guardado do
+    documento, sem recalcular. A conduta é calculada uma vez (na aprovação, pela fila) e a abertura só lê: um deploy
+    que mexe no leitor ou uma regra editada não refazem o que já foi calculado (decisão de 10/12/2026). Só o documento
+    sem cálculo nenhum calcula na abertura.
 
     `_features`: as features da sugestão, para as referências do cliente (`referencias_das_features`); quem responde
     à tela tira a chave antes.
@@ -472,20 +494,19 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
     # "Apto com restrições" escrito pelo examinador: lido do documento a cada abertura, nunca vai ao ml-exams.
     base["restricao_examinador"] = _restricao.trecho(markdown)
-    entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet, regras.versao if regras else None)
+    entrada = hash_entrada(markdown, data_documento, exames_ocr, exames_brnet, regras.versao if regras else None,
+                           correcoes)
     if guardada is not None:
         try:
             calculo = guardada.ler_calculo(entrada)
         except Exception as exc:  # noqa: BLE001 — sem a tabela, calcula como antes
             logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
             calculo = None
-        atualizando = False
-        if calculo is None and anterior_se_faltar:
+        if calculo is None and qualquer_guardado:
             try:
                 calculo = guardada.ler_calculo(None)
-                atualizando = calculo is not None
-            except Exception as exc:  # noqa: BLE001 — sem o anterior, calcula agora
-                logger.warning(f"[CONDUTA] Falha ao ler o cálculo anterior: {type(exc).__name__}")
+            except Exception as exc:  # noqa: BLE001 — sem o guardado, calcula agora
+                logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
         if calculo and isinstance(calculo.get("resposta"), dict):
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(
@@ -493,11 +514,11 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             out = _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
             return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet),
-                    "contexto": contexto_do_trabalhador(calculo.get("features")), "atualizando": atualizando,
+                    "contexto": contexto_do_trabalhador(calculo.get("features")),
                     "_features": calculo.get("features")}
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos,
-                                      layout=layout)
+                                      layout=layout, correcoes=correcoes)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[CONDUTA] Falha ao montar as features: {type(exc).__name__}")
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
@@ -565,8 +586,10 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             logger.warning(f"[CONDUTA] Falha ao guardar o cálculo: {type(exc).__name__}")
     out = _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
                               features)
+    # A ficha pelo 4o mini falhou: o cálculo não foi guardado, e a fila tenta de novo (fila_aprovacao).
     return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
-            "contexto": contexto_do_trabalhador(features), "_features": features}
+            "contexto": contexto_do_trabalhador(features), "_features": features,
+            "ficha_llm_falhou": bool(linha.get("ficha_llm_falhou"))}
 
 
 def referencias_das_features(features: Optional[dict], empresa_id: Optional[str],

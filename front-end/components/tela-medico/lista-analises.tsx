@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ClinicOption } from "@/hooks/use-clinic-options"
-import type { CampoData, FiltroData } from "@/hooks/use-documents-paged"
+import type { CampoData, FiltroData, FiltroOrigem, FiltroSituacaoConduta } from "@/hooks/use-documents-paged"
 import { contarPontos, rotuloTipoExame } from "./documento-medico"
 import { CONDUTA } from "./tela-medico"
 import type { DocumentoAprovado, SituacaoAso } from "./tipos"
@@ -39,11 +39,15 @@ function formatarDataHora(iso: string | null): string {
   })
 }
 
-type FiltroSituacao = "all" | "aguardando" | "registrado"
-const OPCOES_SITUACAO: { value: FiltroSituacao; label: string }[] = [
+const OPCOES_SITUACAO: { value: FiltroSituacaoConduta; label: string }[] = [
   { value: "all", label: "Todos" },
   { value: "aguardando", label: "Aguardando" },
   { value: "registrado", label: "Registrado" },
+]
+const OPCOES_ORIGEM: { value: FiltroOrigem; label: string }[] = [
+  { value: "all", label: "Todas" },
+  { value: "checagem", label: "Da Checagem" },
+  { value: "medico", label: "Enviados pelo médico" },
 ]
 /** Aprovação primeiro: é quando o documento chega ao médico. */
 const CAMPOS_DATA: CampoData[] = ["aprovacao", "envio"]
@@ -76,12 +80,16 @@ interface ListaAnalisesProps {
   documentos: DocumentoAprovado[]
   carregando: boolean
   erro: string | null
-  /** Decisão registrada, por `documento_id`. */
+  /** Decisão registrada nesta tela, por `documento_id`, até a lista recarregar com a gravada no banco. */
   decisoes: Record<string, SituacaoAso>
   onAbrir: (documento: DocumentoAprovado) => void
   /** Busca no servidor: nome do paciente ou CPF, como na Checagem. */
   onBuscar: (termo: string) => void
   data: { value: FiltroData; onChange: (value: FiltroData) => void }
+  /** Aprovado na Checagem ou enviado pelo próprio médico ("Enviar documento para conduta"); filtra no servidor. */
+  origem: { value: FiltroOrigem; onChange: (value: FiltroOrigem) => void }
+  /** Aguardando/Registrado pela decisão gravada no banco; filtra no servidor. */
+  situacao: { value: FiltroSituacaoConduta; onChange: (value: FiltroSituacaoConduta) => void }
   clinica: {
     value: string
     onChange: (value: string) => void
@@ -100,8 +108,8 @@ interface ListaAnalisesProps {
 /**
  * Lista dos documentos que um revisor aprovou na Checagem, no visual da tabela
  * da Checagem; clicar na linha abre a Revisão do ASO. Paciente, CPF, Data e
- * Clínica filtram no servidor; Situação filtra a página, porque a decisão do
- * médico ainda só existe nesta tela (não há API para gravá-la).
+ * Clínica, Origem e Situação filtram no servidor. A Situação é a decisão
+ * gravada no banco, de qualquer médico: vale depois de recarregar a página.
  */
 export function ListaAnalises({
   documentos,
@@ -111,6 +119,8 @@ export function ListaAnalises({
   onAbrir,
   onBuscar,
   data,
+  origem,
+  situacao,
   clinica,
   paginacao,
   onLinhasPorPagina,
@@ -118,7 +128,6 @@ export function ListaAnalises({
 }: ListaAnalisesProps) {
   const [paciente, setPaciente] = useState("")
   const [cpf, setCpf] = useState("")
-  const [situacao, setSituacao] = useState<FiltroSituacao>("all")
 
   // Mesma regra da Checagem: um termo só (o nome vence), com espera de 400 ms
   // para não buscar a cada tecla. O CPF vai só com os dígitos.
@@ -160,12 +169,7 @@ export function ListaAnalises({
   }, [documentos.length])
 
   const normalidades = useNormalidadesDaPagina(documentos.map((d) => d.documento_id))
-  const visiveis = documentos.filter((d) => {
-    const registrada = !!decisoes[d.documento_id]
-    if (situacao === "aguardando") return !registrada
-    if (situacao === "registrado") return registrada
-    return true
-  })
+  const visiveis = documentos
   // A ordem que o médico vê, para as setas do modal. A chave evita avisar de novo quando a lista só foi
   // redesenhada, sem mudar de ordem.
   const chaveOrdem = visiveis.map((d) => d.documento_id).join(",")
@@ -174,7 +178,7 @@ export function ListaAnalises({
   useEffect(() => {
     onOrdemVisivelRef.current?.(chaveOrdem ? chaveOrdem.split(",") : [])
   }, [chaveOrdem])
-  const filtrando = !!(paciente.trim() || cpf.trim() || situacao !== "all" || data.value || clinica.value !== "all")
+  const filtrando = !!(paciente.trim() || cpf.trim() || situacao.value !== "all" || data.value || origem.value !== "all" || clinica.value !== "all")
 
   return (
     <div className="flex-1 min-h-0 bg-white rounded-lg p-6 shadow-sm overflow-hidden flex flex-col gap-6">
@@ -189,12 +193,29 @@ export function ListaAnalises({
         <div className="w-36">
           <div className="space-y-2">
             <Label htmlFor="medico-situacao-select">Situação</Label>
-            <Select value={situacao} onValueChange={(v) => setSituacao(v as FiltroSituacao)}>
+            <Select value={situacao.value} onValueChange={(v) => situacao.onChange(v as FiltroSituacaoConduta)}>
               <SelectTrigger id="medico-situacao-select" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {OPCOES_SITUACAO.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="w-48">
+          <div className="space-y-2">
+            <Label htmlFor="medico-origem-select">Origem</Label>
+            <Select value={origem.value} onValueChange={(v) => origem.onChange(v as FiltroOrigem)}>
+              <SelectTrigger id="medico-origem-select" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {OPCOES_ORIGEM.map((o) => (
                   <SelectItem key={o.value} value={o.value}>
                     {o.label}
                   </SelectItem>
@@ -233,7 +254,7 @@ export function ListaAnalises({
               visiveis.map((d) => {
                 const leitura = normalidades[d.documento_id]
                 const pontos = contarPontos(d, leitura?.porExame ?? null)
-                const decisao = decisoes[d.documento_id]
+                const decisao = decisoes[d.documento_id] ?? d.decisao
                 return (
                   <TableRow
                     key={d.documento_id}

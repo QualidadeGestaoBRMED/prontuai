@@ -196,9 +196,6 @@ function valorNoExame(p: ParametroLido, exame: string): string {
   return valorParametro(p)
 }
 
-// "Conferir no laudo" vem aberto até este número de exames; com mais, fechado com o alerta.
-const CONFERIR_ABERTO = 2
-
 // Quanto os Pontos de atenção esperam a conduta antes de mostrar a leitura do laudo com aviso.
 const ESPERA_DA_CONDUTA_MS = 8000
 
@@ -302,11 +299,6 @@ interface TelaMedicoProps {
   condutaCarregando?: boolean
   /** A sugestão não veio (rota ou modelo fora do ar): os exames ficam com a referência do laudo e um aviso. */
   condutaFalhou?: boolean
-  /**
-   * Mostra o cálculo anterior enquanto o documento recalcula (deploy que mexeu na leitura, regra editada). A tela
-   * troca sozinha quando o novo chega; registrar espera por ele, porque a exigência da regra pode mudar.
-   */
-  condutaAtualizando?: boolean
   /** "3 de 12": o documento na lista, quando a revisão tem setas para o anterior e o próximo. */
   posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
@@ -348,7 +340,6 @@ export function TelaMedico({
   decisaoRegistrada = null,
   condutaCarregando = false,
   condutaFalhou = false,
-  condutaAtualizando = false,
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
@@ -602,7 +593,10 @@ export function TelaMedico({
         if (comLimite) mostradas.add(comLimite.regra_id)
         return (
           <div key={par.chave}>
-            <span className="val">{valorNoExame(par, nomeExame(p.exame))}</span>{" "}
+            {/* Corrigido pelo revisor na Checagem: a dica diz o que o OCR tinha lido (sem etiqueta ao lado do valor). */}
+            <span className="val" title={par.valor_lido ? `Corrigido na Checagem · lido no laudo: ${par.valor_lido}` : undefined}>
+              {valorNoExame(par, nomeExame(p.exame))}
+            </span>{" "}
             {/* A seta do exame já diz acima/abaixo. Só o parâmetro que vai para o outro lado (hemograma com um valor
                 acima e outro abaixo) leva a própria seta; sem direção, fica a palavra "alterado". */}
             {par.situacao !== "acima" && par.situacao !== "abaixo" ? (
@@ -910,11 +904,8 @@ export function TelaMedico({
   )
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
-  const esperaSugestao = condutaCarregando || condutaAtualizando
   const footHint = condutaCarregando
     ? "Aguarde a sugestão do ProntuAI para registrar."
-    : condutaAtualizando
-    ? "Atualizando a sugestão com a leitura e as regras mais recentes. Aguarde para registrar."
     : !escolha
     ? "Escolha uma conduta para registrar."
     : semJustificativa
@@ -1045,9 +1036,9 @@ export function TelaMedico({
                   </div>
                 )}
                 {totalConferir > 0 && (
-                  // Expansivo: aberto com até CONFERIR_ABERTO exames, fechado com mais. Fechado, o alerta lembra que a regra
-                  // manual não foi avaliada pelo ProntuAI e precisa ser conferida antes de decidir.
-                  <details className="grupo grupo-expansivo" open={totalConferir <= CONFERIR_ABERTO}>
+                  // Expansivo e sempre fechado, qualquer que seja a quantidade de exames (10/12/2026). Fechado, o alerta
+                  // lembra que a regra manual não foi avaliada pelo ProntuAI e precisa ser conferida antes de decidir.
+                  <details className="grupo grupo-expansivo">
                     <summary>
                       <h2 className="eyebrow">
                         Conferir no laudo <span className="badge warn">{totalConferir}</span>
@@ -1228,12 +1219,6 @@ export function TelaMedico({
                     </p>
                   ) : sug ? (
                     <>
-                      {condutaAtualizando && (
-                        <p className="sugg-expl sugg-carregando" role="status">
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                          Atualizando a sugestão...
-                        </p>
-                      )}
                       <div className={`sugg-val ${sug.situacao_aso}`}>
                         {sugestaoExigida ? ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[sug.situacao_aso] : CONDUTA[sug.situacao_aso]}
                       </div>
@@ -1351,9 +1336,9 @@ export function TelaMedico({
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando || semJustificativa || esperaSugestao}
+                  disabled={!escolha || enviando || semJustificativa || condutaCarregando}
                   onClick={async () => {
-                    if (!escolha || enviando || semJustificativa || esperaSugestao) return
+                    if (!escolha || enviando || semJustificativa || condutaCarregando) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)
