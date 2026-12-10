@@ -536,8 +536,10 @@ class NormalidadeCorrecaoModel(Base):
 
     document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
     parametro = Column(String, primary_key=True)
-    valor = Column(Float, nullable=False)
+    valor = Column(Float, nullable=True)
     valor_lido = Column(String, nullable=True)
+    # "normal": o revisor ajustou o alterado lido para normal (vale no lugar da situação pela faixa).
+    situacao = Column(String, nullable=True)
     corrigido_por_id = Column(String, nullable=True)
     corrigido_por_email = Column(String, nullable=True)
     corrigido_em = Column(DateTime, nullable=False, default=datetime.utcnow)

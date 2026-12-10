@@ -105,7 +105,7 @@ def conduta_para_abertura(document) -> dict[str, Any]:
     return out
 
 
-def correcoes_do_documento(document_id: str) -> dict[str, float]:
+def correcoes_do_documento(document_id: str) -> dict[str, Any]:
     """Os valores corrigidos pelo revisor na Checagem, no lugar dos lidos. Falhou: segue com o valor lido."""
     try:
         return user_db.correcoes_normalidade(document_id)

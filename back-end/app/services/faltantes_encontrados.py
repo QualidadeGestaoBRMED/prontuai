@@ -51,7 +51,7 @@ def confirmados_pelo_revisor(parecer: Any) -> set[str]:
 
 
 def encontrados(markdown: str, tabela_comparacao: Iterable[Any], parecer: Any = None,
-                linhas: Optional[list] = None, correcoes: Optional[dict[str, float]] = None) -> list[dict[str, Any]]:
+                linhas: Optional[list] = None, correcoes: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
     """Os faltantes com prova forte, cada um com o motivo e os valores lidos (vazio quando a prova é o revisor).
     O valor lido vem antes do revisor: a tela mostra o resultado."""
     tabela = list(tabela_comparacao or [])

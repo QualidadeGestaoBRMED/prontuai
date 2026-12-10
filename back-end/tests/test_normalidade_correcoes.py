@@ -46,3 +46,31 @@ def test_conduta_usa_o_valor_corrigido_e_muda_o_hash():
     assert (com["glicemia__valor"], com["glicemia__status"]) == (98, "normal")
     assert cs.hash_entrada(_LAUDO, None) == cs.hash_entrada(_LAUDO, None, correcoes={})
     assert cs.hash_entrada(_LAUDO, None) != cs.hash_entrada(_LAUDO, None, correcoes={"glicemia": 98})
+
+
+_SOROLOGIA = """## VDRL
+Resultado: Reagente 1/4
+Valor de referência: Não reagente
+"""
+
+
+def test_ajuste_para_normal_vale_na_leitura_e_guarda_a_situacao_lida():
+    lida = ne.ler_valores(_LAUDO, correcoes={"glicemia": {"valor": None, "situacao": "normal"}})["glicemia"]
+    assert (lida.valor, ne.classificar(lida), lida.situacao_lida) == (298, ne.NORMAL, ne.ACIMA)
+
+
+def test_ajuste_para_normal_em_qualitativo():
+    sem = ne.ler_valores(_SOROLOGIA)["vdrl"]
+    assert ne.classificar(sem) == ne.ALTERADO
+    com = ne.ler_valores(_SOROLOGIA, correcoes={"vdrl": {"valor": None, "situacao": "normal"}})["vdrl"]
+    assert (ne.classificar(com), com.situacao_lida) == (ne.NORMAL, ne.ALTERADO)
+
+
+def test_conduta_usa_a_situacao_ajustada():
+    ajuste = {"glicemia": {"valor": None, "situacao": "normal"}}
+    com = cs.features_do_documento(_LAUDO, None, ["GLICOSE EM JEJUM"], usar_llm=False, correcoes=ajuste)
+    # O valor segue o lido (o modelo vê o número); a situação e o desvio são os do ajuste.
+    assert (com["glicemia__valor"], com["glicemia__status"], com["glicemia__desvio"]) == (298, "normal", 0.0)
+    vdrl = cs.features_do_documento(_SOROLOGIA, None, ["VDRL"], usar_llm=False,
+                                    correcoes={"vdrl": {"valor": None, "situacao": "normal"}})
+    assert vdrl["vdrl__status"] == "normal"

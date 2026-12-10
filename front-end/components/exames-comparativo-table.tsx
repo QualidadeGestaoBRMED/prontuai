@@ -59,10 +59,11 @@ export interface ExamesComparativoTableProps {
     onLocalizarValor?: (exame: string, parametro: ParametroLido) => void;
   };
   /**
-   * Liga a correção do valor lido (o revisor na Checagem, 10/12/2026): `valor` null desfaz e volta ao lido.
-   * Resolve com a mensagem de erro, ou null quando gravou. Sem a prop, o valor é só leitura.
+   * Liga a correção do revisor na Checagem (10/12/2026): o `valor` lido errado (null volta ao lido) e a `situacao`
+   * ajustada para normal (null desfaz). Só os campos enviados mudam. Resolve com a mensagem de erro, ou null quando
+   * gravou. Sem a prop, a leitura é só leitura.
    */
-  corrigir?: (parametro: ParametroLido, valor: number | null) => Promise<string | null>;
+  corrigir?: (parametro: ParametroLido, mudanca: { valor?: number | null; situacao?: "normal" | null }) => Promise<string | null>;
   /**
    * Para a tabela dos exames além do previsto no BRNET: o cabeçalho da primeira
    * coluna e o status no lugar de "Extra no OCR". Sem eles, fica como antes.
@@ -104,7 +105,11 @@ function lerNumero(texto: string): number | null {
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 }
 
-/** "Corrigir" ao lado do valor: abre o campo para o revisor digitar o valor certo do laudo. */
+/**
+ * Correção do revisor embaixo do valor: "Corrigir" abre o campo para digitar o valor certo do laudo (só valor
+ * numérico), e "Marcar como normal" ajusta o que veio fora da faixa ou alterado, como o "Corrigir leitura" da tela do
+ * médico. As duas valem também na conduta.
+ */
 function CorrecaoDoValor({ parametro, onCorrigir }: {
   parametro: ParametroLido;
   onCorrigir: NonNullable<ExamesComparativoTableProps["corrigir"]>;
@@ -114,9 +119,9 @@ function CorrecaoDoValor({ parametro, onCorrigir }: {
   const [erro, setErro] = useState<string | null>(null);
   const [gravando, setGravando] = useState(false);
   const parar = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
-  const gravar = async (valor: number | null) => {
+  const gravar = async (mudanca: { valor?: number | null; situacao?: "normal" | null }) => {
     setGravando(true);
-    const falha = await onCorrigir(parametro, valor);
+    const falha = await onCorrigir(parametro, mudanca);
     setGravando(false);
     setErro(falha);
     if (!falha) setAberto(false);
@@ -124,32 +129,52 @@ function CorrecaoDoValor({ parametro, onCorrigir }: {
   const salvar = () => {
     const valor = lerNumero(texto);
     if (valor === null) return setErro("Digite um número.");
-    void gravar(valor);
+    void gravar({ valor });
   };
   const link = "text-[11px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50";
   if (!aberto) {
+    const numerico = parametro.valor !== null;
+    const ajustado = !!parametro.situacao_lida;
     return (
-      <span className="inline-flex flex-wrap items-center gap-2" onClick={parar}>
-        {parametro.valor_lido && (
-          <span className="text-[11px] text-muted-foreground">
-            Corrigido · lido no laudo: {parametro.valor_lido}
+      <span className="flex flex-col gap-0.5" onClick={parar}>
+        {(numerico || parametro.valor_lido) && (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {parametro.valor_lido && (
+              <span className="text-[11px] text-muted-foreground">Corrigido · lido no laudo: {parametro.valor_lido}</span>
+            )}
+            <button
+              type="button"
+              className={link}
+              onClick={() => {
+                setTexto(parametro.valor_texto ?? "");
+                setErro(null);
+                setAberto(true);
+              }}
+            >
+              {parametro.valor_lido ? "Alterar valor" : "Corrigir valor"}
+            </button>
+            {parametro.valor_lido && (
+              <button type="button" className={cn(link, "text-muted-foreground")} disabled={gravando} onClick={() => void gravar({ valor: null })}>
+                Desfazer
+              </button>
+            )}
           </span>
         )}
-        <button
-          type="button"
-          className={link}
-          onClick={() => {
-            setTexto(parametro.valor_texto ?? "");
-            setErro(null);
-            setAberto(true);
-          }}
-        >
-          {parametro.valor_lido ? "Alterar" : "Corrigir"}
-        </button>
-        {parametro.valor_lido && (
-          <button type="button" className={cn(link, "text-muted-foreground")} disabled={gravando} onClick={() => void gravar(null)}>
-            Desfazer
-          </button>
+        {ajustado ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              Ajustado para normal · leitura: {SITUACAO[parametro.situacao_lida as SituacaoParametro]?.label ?? parametro.situacao_lida}
+            </span>
+            <button type="button" className={cn(link, "text-muted-foreground")} disabled={gravando} onClick={() => void gravar({ situacao: null })}>
+              Desfazer ajuste
+            </button>
+          </span>
+        ) : foraDaFaixa(parametro) && (
+          <span>
+            <button type="button" className={link} disabled={gravando} onClick={() => void gravar({ situacao: "normal" })}>
+              Marcar como normal
+            </button>
+          </span>
         )}
         {erro && <span className="text-[11px] text-red-700">{erro}</span>}
       </span>
@@ -246,7 +271,9 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
-            {onCorrigir && p.valor !== null && <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />}
+            {onCorrigir && (p.valor !== null || foraDaFaixa(p) || !!p.situacao_lida) && (
+              <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />
+            )}
           </div>
         );
       })}

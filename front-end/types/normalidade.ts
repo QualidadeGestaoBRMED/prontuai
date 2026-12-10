@@ -16,6 +16,8 @@ export type ParametroLido = {
   valor_texto: string | null
   /** Corrigido pelo revisor na Checagem: o que o ProntuAI tinha lido. null = valor do laudo. */
   valor_lido?: string | null
+  /** Ajustado para normal pelo revisor na Checagem: a situação pela faixa antes do ajuste ("acima"). null = sem ajuste. */
+  situacao_lida?: SituacaoParametro | null
   /** Faixa impressa no laudo, já formatada ("70 a 99 mg/dL"), ou "faixa não identificada no laudo". */
   referencia: string
   situacao: SituacaoParametro

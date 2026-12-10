@@ -15,8 +15,9 @@ Normalidade e alteração de exames.
 
 É só informação para quem checa: nada aqui muda status, faltantes ou decisão.
 - `PUT /documents/{id}/normalidade/correcoes`: o revisor corrige o valor de laboratório que o OCR leu errado
-  (10/12/2026). O corrigido substitui o lido aqui, na tela do médico, na fila do médico e na conduta; a faixa
-  continua a do laudo. Documento já aprovado recalcula a alteração e volta para a fila da conduta.
+  ou ajusta para normal o que veio alterado (10/12/2026). O corrigido substitui o lido aqui, na tela do médico, na
+  fila do médico e na conduta; a faixa continua a do laudo. Documento já aprovado recalcula a alteração e volta para
+  a fila da conduta.
 `faltantes_encontrados` lista os faltantes com o laudo no documento (valor lido ou
 parecer do revisor), que a tela do médico mostra como encontrados.
 O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clínica.
@@ -47,7 +48,7 @@ _LEITORES_DO_DOCUMENTO = [*_LEITORES, UserRole.FILIAL]
 _CORRETORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER]
 
 
-def _correcoes(document_id: str) -> dict[str, float]:
+def _correcoes(document_id: str) -> dict:
     """As correções do revisor; falhou, segue com o valor lido."""
     try:
         return user_db.correcoes_normalidade(document_id)
@@ -126,31 +127,38 @@ def corrigir_valor(
     request: Request,
     current_user: User = Depends(require_roles(_CORRETORES)),
 ) -> None:
-    """Grava o valor corrigido de um parâmetro de laboratório (ou, com `valor` null, volta ao lido)."""
+    """Corrige o que o OCR leu num parâmetro de laboratório. Só os campos enviados mudam: `valor` (número; null volta
+    ao lido) e `situacao` ("normal" ajusta o alterado lido; null desfaz o ajuste)."""
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
+    campos = {k: getattr(correcao, k) for k in ("valor", "situacao") if k in correcao.model_fields_set}
     p = ne.PARAMETROS.get(correcao.parametro)
-    if p is None or p.qualitativo:
+    if p is None or not campos:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Correção inválida")
+    if "valor" in campos and p.qualitativo:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                             detail="Só valor numérico de laboratório pode ser corrigido")
-    # Na trilha, só o parâmetro: o valor é dado de saúde (o middleware grava o audit_log).
+    # Na trilha, só o parâmetro e o que mudou: o valor é dado de saúde (o middleware grava o audit_log).
     request.state.audit = {"action": "normalidade.correcao", "resource": "document", "resource_id": document_id,
                            "metadata": {"document_id": document_id, "parametro": correcao.parametro,
-                                        "desfez": correcao.valor is None}}
+                                        "campos": sorted(campos),
+                                        "desfez": all(v is None for v in campos.values())}}
     valor_lido = None
-    if correcao.valor is not None:
-        if not math.isfinite(correcao.valor) or not (p.plausivel[0] <= correcao.valor <= p.plausivel[1]):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                                detail=f"Valor fora do possível para {p.nome}")
+    if campos.get("valor") is not None or campos.get("situacao") is not None:
         lida = ne.ler_valores(document.ocr_markdown or "", linhas=_linhas(document, document_id)).get(correcao.parametro)
         if lida is None:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 detail=f"{p.nome} não tem valor lido no documento")
-        valor_lido = lida.valor_texto
-    user_db.gravar_correcao_normalidade(document_id, correcao.parametro, correcao.valor, valor_lido,
+        if campos.get("valor") is not None:
+            v = campos["valor"]
+            if not math.isfinite(v) or not (p.plausivel[0] <= v <= p.plausivel[1]):
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    detail=f"Valor fora do possível para {p.nome}")
+            valor_lido = lida.valor_texto
+    user_db.gravar_correcao_normalidade(document_id, correcao.parametro, campos, valor_lido,
                                         current_user.id, current_user.email)
-    # Já aprovado: a fila do médico e a conduta foram calculadas com o valor antigo.
+    # Já aprovado: a fila do médico e a conduta foram calculadas com a leitura antiga.
     if document.validation_status == "validated" and getattr(document, "reviewed_by", None):
         from app.services.conduta import alteracao as alteracao_medico
         from app.services.conduta.fila_aprovacao import CONDUTA_NA_APROVACAO, fila as fila_conduta

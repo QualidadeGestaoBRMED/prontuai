@@ -825,14 +825,14 @@ class BancoComCorrecoes(BancoFalso):
         self.gravadas = []
 
     def correcoes_normalidade(self, document_id):
-        return dict(self.correcoes)
+        return {k: dict(v) for k, v in self.correcoes.items()}
 
-    def gravar_correcao_normalidade(self, document_id, parametro, valor, valor_lido, user_id, user_email):
-        self.gravadas.append((parametro, valor, valor_lido))
-        if valor is None:
-            self.correcoes.pop(parametro, None)
-        else:
-            self.correcoes[parametro] = valor
+    def gravar_correcao_normalidade(self, document_id, parametro, campos, valor_lido, user_id, user_email):
+        self.gravadas.append((parametro, campos, valor_lido))
+        atual = self.correcoes.setdefault(parametro, {"valor": None, "situacao": None})
+        atual.update(campos)
+        if atual["valor"] is None and atual["situacao"] is None:
+            self.correcoes.pop(parametro)
 
 
 def _requisicao():
@@ -853,7 +853,7 @@ def test_revisor_corrige_o_valor_e_a_leitura_passa_a_usar_ele(monkeypatch):
     pedido = _requisicao()
     rota.corrigir_valor("doc-1", CorrecaoValor(parametro="glicemia", valor=92), pedido,
                         current_user=usuario(UserRole.CHECKER))
-    assert banco.gravadas == [("glicemia", 92, "182")]
+    assert banco.gravadas == [("glicemia", {"valor": 92}, "182")]
     assert pedido.state.audit["action"] == "normalidade.correcao"
     assert "valor" not in pedido.state.audit["metadata"]  # o valor é dado de saúde: fica fora da trilha
     glicemia = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER)).itens[0].parametros[0]
@@ -869,7 +869,7 @@ def test_revisor_corrige_o_valor_e_a_leitura_passa_a_usar_ele(monkeypatch):
     ("glicemia", 5000, "fora do possível"),   # erro de digitação
     ("vdrl", 1, "Só valor numérico"),          # qualitativo
     ("creatinina", 1.0, "não tem valor lido"),  # sem leitura no documento
-    ("nao_existe", 1, "Só valor numérico"),
+    ("nao_existe", 1, "Correção inválida"),
 ])
 def test_correcao_recusada(monkeypatch, parametro, valor, trecho):
     from fastapi import HTTPException
@@ -883,3 +883,26 @@ def test_correcao_recusada(monkeypatch, parametro, valor, trecho):
                             current_user=usuario(UserRole.CHECKER))
     assert erro.value.status_code == 422 and trecho in erro.value.detail
     assert banco.gravadas == []
+
+
+def test_revisor_ajusta_o_alterado_para_normal_e_desfaz(monkeypatch):
+    from app.models.normalidade import CorrecaoValor
+
+    banco = BancoComCorrecoes()
+    banco.documento = _documento_em_checagem()
+    rota = carregar(monkeypatch, banco)
+    rota.corrigir_valor("doc-1", CorrecaoValor(parametro="glicemia", situacao="normal"), _requisicao(),
+                        current_user=usuario(UserRole.CHECKER))
+    assert banco.gravadas == [("glicemia", {"situacao": "normal"}, None)]
+    glicemia = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER)).itens[0].parametros[0]
+    # O valor fica o lido; a situação é a do revisor, e a de antes fica guardada.
+    assert (glicemia.valor, glicemia.situacao, glicemia.situacao_lida, glicemia.valor_lido) == (182, "normal", "acima", None)
+
+    # Corrigir o valor depois não desfaz o ajuste; desfazer o ajuste mantém o valor corrigido.
+    rota.corrigir_valor("doc-1", CorrecaoValor(parametro="glicemia", valor=150), _requisicao(),
+                        current_user=usuario(UserRole.CHECKER))
+    assert banco.correcoes["glicemia"] == {"valor": 150, "situacao": "normal"}
+    rota.corrigir_valor("doc-1", CorrecaoValor(parametro="glicemia", situacao=None), _requisicao(),
+                        current_user=usuario(UserRole.CHECKER))
+    glicemia = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER)).itens[0].parametros[0]
+    assert (glicemia.valor, glicemia.situacao, glicemia.situacao_lida) == (150, "acima", None)

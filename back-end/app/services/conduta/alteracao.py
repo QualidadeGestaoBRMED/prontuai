@@ -85,7 +85,7 @@ ACOES_DO_MEDICO = ("inapto", "reter_aso", "encaminhar", "avaliar_individualmente
 
 def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr: list[str] | None,
                           exames_brnet: list[str] | None, regras, layout: dict | None = None,
-                          correcoes: dict[str, float] | None = None) -> list[str]:
+                          correcoes: dict | None = None) -> list[str]:
     """"PRESSÃO ARTERIAL: regra da empresa (PA acima de 160x100)" / "Pressão arterial: protocolo BR MED (encaminhar)"
     para cada regra que pede o médico. Sem regras (banco fora), lista vazia: a fila segue pelo laboratório e laudo."""
     if regras is None:
@@ -109,7 +109,7 @@ def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr:
 
 def alteracoes(markdown: str, tabela_comparacao: Iterable[dict[str, Any]], exames_ocr: list[str] | None = None,
                exames_brnet: list[str] | None = None, data_documento: str | None = None, regras=None,
-               layout: dict | None = None, correcoes: dict[str, float] | None = None) -> list[str]:
+               layout: dict | None = None, correcoes: dict | None = None) -> list[str]:
     """Todas as alterações do documento; lista vazia = sem alteração (inclusive sem leitura). `layout`: o do OCR,
     para o leucograma em tabela sair pela posição, como na tela do médico."""
     markdown = markdown or ""

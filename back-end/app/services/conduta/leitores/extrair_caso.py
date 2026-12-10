@@ -571,8 +571,10 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data"),
                                          linhas=_linhas_do_layout(md, doc.get("layout"), entrada),
                                          correcoes=doc.get("correcoes")).items():
+        # Ajustado para normal pelo revisor na Checagem (10/12/2026): montar_features usa a situação dele.
+        ajuste = {"situacao": leitura.situacao_corrigida} if getattr(leitura, "situacao_corrigida", None) else {}
         if leitura.valor is None:
-            resultados.append({"parametro": chave, "texto": leitura.valor_texto})
+            resultados.append({"parametro": chave, "texto": leitura.valor_texto, **ajuste})
         else:
             f = leitura.faixa
             resultados.append({
@@ -581,6 +583,7 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
                 "ref_min": f.minimo if f else None,
                 "ref_max": f.maximo if f else None,
                 "teto_exclusivo": bool(f and f.teto_exclusivo),
+                **ajuste,
             })
     caso = {
         "id": doc["document_id"],

@@ -180,7 +180,7 @@ _HASH_EXTRATOR = hashlib.sha256(b"".join(p.read_bytes() for p in _FONTES_DO_EXTR
 
 def hash_entrada(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                  exames_brnet: Optional[list[str]] = None, regras_versao: Optional[str] = None,
-                 correcoes: Optional[dict[str, float]] = None) -> str:
+                 correcoes: Optional[dict[str, Any]] = None) -> str:
     """Mesmo documento, mesmo extrator e mesma ficha = mesmas features: não remonta nem chama o 4o mini de novo.
     Os exames ausentes ficam de fora (aplicados a cada abertura); nome e CPF também (só reforçam a redação).
     A versão das regras (protocolo, empresas, condições) muda as particularidades, então entra no hash; sem regras,
@@ -252,7 +252,7 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
                           exames_brnet: Optional[list[str]] = None,
                           valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None,
                           layout: Optional[dict] = None,
-                          correcoes: Optional[dict[str, float]] = None) -> dict[str, Any]:
+                          correcoes: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento.
     `layout`: o do OCR (documento_layout), para o leucograma em tabela sair pela posição. `correcoes`: os valores
     corrigidos pelo revisor na Checagem, no lugar dos lidos."""
@@ -284,7 +284,7 @@ def referencias_do_documento(markdown: str, data_documento: Optional[str], exame
                              exames_brnet: Optional[list[str]] = None,
                              regras: Optional["_part.Regras"] = None,
                              layout: Optional[dict] = None,
-                             correcoes: Optional[dict[str, float]] = None) -> Optional[dict[str, Any]]:
+                             correcoes: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """{empresa, regras}: as regras da empresa do documento com a referência dela (particularidades.referencias_cliente);
     None no documento do Protocolo BR MED. À parte da sugestão porque a abertura com o cálculo guardado não remonta
     as features. Monta as do ASO e dos laudos sem a ficha: tipo de exame e atividades vêm do ASO, e assim nada vai
@@ -451,7 +451,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
             regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None,
-            qualquer_guardado: bool = False, correcoes: Optional[dict[str, float]] = None) -> dict[str, Any]:
+            qualquer_guardado: bool = False, correcoes: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e

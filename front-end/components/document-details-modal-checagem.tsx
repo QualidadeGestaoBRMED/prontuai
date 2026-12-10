@@ -212,13 +212,16 @@ export function DocumentDetailsModalChecagem({
   const [versaoNormalidade, setVersaoNormalidade] = useState(0)
   const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
   // O revisor corrige o valor que o OCR leu errado (10/12/2026). Vale na Checagem, na tela do médico e na conduta.
-  const corrigirValor = async (parametro: ParametroLido, valor: number | null): Promise<string | null> => {
+  const corrigirValor = async (
+    parametro: ParametroLido,
+    mudanca: { valor?: number | null; situacao?: "normal" | null },
+  ): Promise<string | null> => {
     if (!result?.id) return "Documento indisponível."
     try {
       const resposta = await authFetch(API_ENDPOINTS.DOCUMENT_NORMALIDADE_CORRECAO(result.id), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parametro: parametro.chave, valor }),
+        body: JSON.stringify({ parametro: parametro.chave, ...mudanca }),
       })
       if (!resposta.ok) {
         const corpo = await resposta.json().catch(() => null)

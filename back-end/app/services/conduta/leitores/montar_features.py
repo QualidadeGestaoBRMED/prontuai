@@ -225,6 +225,9 @@ def montar_features(caso: dict[str, Any]) -> dict[str, Any]:
         if r is None:
             status = "sem_resultado" if exame in realizados else "ausente"
             desvio = None
+        elif r.get("situacao") == "normal":
+            # Ajustado para normal pelo revisor na Checagem (10/12/2026): vale no lugar da faixa do laudo.
+            status, desvio = "normal", (0.0 if r.get("valor") is not None else None)
         elif r.get("valor") is None:
             texto = _norm(r.get("texto") or "")
             status = "normal" if texto.startswith(("NAO REAGENTE", "NEGATIVO")) else ("alterado" if texto else "sem_resultado")

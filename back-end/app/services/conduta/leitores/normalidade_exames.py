@@ -1354,6 +1354,10 @@ class Leitura:
     faixa: Optional[FaixaLaudo] = None
     # Corrigido pelo revisor na Checagem (`corrigir`): o texto que o ProntuAI tinha lido. None = valor do laudo.
     valor_lido: Optional[str] = None
+    # Ajustado pelo revisor na Checagem ("normal"): vale no lugar da situação pela faixa; `situacao_lida` guarda a de
+    # antes do ajuste ("acima"). None = situação pela faixa do laudo.
+    situacao_corrigida: Optional[str] = None
+    situacao_lida: Optional[str] = None
 
 
 _SIGLA_PONTUADA = re.compile(r"(?<![A-Z0-9.])(?:[A-Z]\.){2,}[A-Z]?\.?(?![A-Z0-9])")
@@ -1524,7 +1528,7 @@ _RX_PLAQUETAS_PARTIDA = re.compile(r"\bCONTAGEM DE ((?:0 )?\d{1,3}(?:\.\d{3})+\s
 
 def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
          data_documento: Optional[str] = None, linhas: Optional[list] = None,
-         correcoes: Optional[dict[str, float]] = None,
+         correcoes: Optional[dict[str, Any]] = None,
          ) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
     # A idade escolhe a faixa nas tabelas por idade (_faixa_por_sexo_e_idade, _faixa_por_idade). Sem ela, a do próprio
     # documento: nascimento contra a data do documento (ou hoje), senão a idade impressa.
@@ -1886,7 +1890,7 @@ def _diferencial_pelo_layout(linhas: list, norm: str, inicios: list[tuple[int, i
 
 def ler_valores(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
                 data_documento: Optional[str] = None, linhas: Optional[list] = None,
-                correcoes: Optional[dict[str, float]] = None) -> dict[str, Leitura]:
+                correcoes: Optional[dict[str, Any]] = None) -> dict[str, Leitura]:
     """O primeiro resultado legível de cada parâmetro no documento. Com `linhas` (layout do OCR pareado com este
     markdown, `layout_ocr.alinhar`), o leucograma em tabela é lido pela posição; com `correcoes`, vale o valor que o
     revisor corrigiu (`corrigir`)."""
@@ -1898,20 +1902,31 @@ def _texto_do_valor(valor: float) -> str:
     return f"{valor:g}".replace(".", ",") if abs(valor) < 1e15 else str(valor)
 
 
-def corrigir(leituras: dict[str, Leitura], correcoes: Optional[dict[str, float]]) -> dict[str, Leitura]:
-    """O valor corrigido pelo revisor na Checagem no lugar do lido (10/12/2026). A faixa continua a do laudo e a
-    situação sai dela; a posição no PDF continua a do valor lido, para o atalho até ele. Só vale para parâmetro com
-    valor lido e não qualitativo: sem leitura não há faixa a comparar."""
+def corrigir(leituras: dict[str, Leitura], correcoes: Optional[dict[str, Any]]) -> dict[str, Leitura]:
+    """O que o revisor corrigiu na Checagem, no lugar do lido (10/12/2026). Cada correção é o valor (número) ou
+    {"valor": número ou None, "situacao": "normal" ou None}.
+
+    - Valor: só em parâmetro numérico com valor lido. A faixa continua a do laudo e a situação sai dela; a posição no
+      PDF continua a do valor lido, para o atalho até ele. Sem leitura não há faixa a comparar.
+    - Situação "normal": o revisor diz que o alterado lido está normal (inclusive qualitativo, "Reagente"); vale no
+      lugar da situação pela faixa, que fica em `situacao_lida`."""
     if not correcoes:
         return leituras
     saida = dict(leituras)
-    for chave, valor in correcoes.items():
+    for chave, correcao in correcoes.items():
         lida = saida.get(chave)
         p = PARAMETROS.get(chave)
-        if lida is None or p is None or p.qualitativo or valor is None:
+        if lida is None or p is None:
             continue
-        saida[chave] = replace(lida, valor=float(valor), valor_texto=_texto_do_valor(float(valor)),
-                               valor_lido=lida.valor_lido or lida.valor_texto)
+        valor, situacao = (correcao.get("valor"), correcao.get("situacao")) if isinstance(correcao, dict) \
+            else (correcao, None)
+        if valor is not None and not p.qualitativo:
+            lida = replace(lida, valor=float(valor), valor_texto=_texto_do_valor(float(valor)),
+                           valor_lido=lida.valor_lido or lida.valor_texto)
+        if situacao == NORMAL:
+            lida = replace(lida, situacao_lida=classificar(replace(lida, situacao_corrigida=None)),
+                           situacao_corrigida=NORMAL)
+        saida[chave] = lida
     return saida
 
 
@@ -2046,6 +2061,8 @@ def texto_faixa(chave: str, faixa: Optional[FaixaLaudo]) -> str:
 
 
 def classificar(leitura: Leitura) -> str:
+    if leitura.situacao_corrigida:
+        return leitura.situacao_corrigida
     p = PARAMETROS[leitura.chave]
     if p.qualitativo:
         return NORMAL if leitura.valor_texto.startswith(_QUALITATIVO_NORMAL) else ALTERADO
@@ -2090,6 +2107,7 @@ def _parametros_lidos(
             "valor": lida.valor if lida else None,
             "valor_texto": lida.valor_texto if lida else None,
             "valor_lido": lida.valor_lido if lida else None,
+            "situacao_lida": lida.situacao_lida if lida else None,
             "referencia": texto_faixa(k, lida.faixa if lida else None),
             "situacao": classificar(lida) if lida else SEM_RESULTADO,
             "localizacao": localizar_leitura(lida, norm, inicios, por_indice) if lida and por_indice else None,
@@ -2109,7 +2127,7 @@ def avaliar_documento(
     markdown: str,
     tabela_comparacao: Iterable[dict[str, Any]],
     linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
-    correcoes: Optional[dict[str, float]] = None,
+    correcoes: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     """
     Para cada exame da Comparação Detalhada que tem parâmetro numérico, o valor
@@ -2140,7 +2158,7 @@ def avaliar_faltantes(
     markdown: str,
     tabela_comparacao: Iterable[dict[str, Any]],
     linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
-    correcoes: Optional[dict[str, float]] = None,
+    correcoes: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     """
     Os exames que a Comparação deu como faltantes e que têm algum parâmetro com
@@ -2165,7 +2183,7 @@ def avaliar_pelo_documento(
     markdown: str,
     exames_do_pdf: Iterable[str],
     linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
-    correcoes: Optional[dict[str, float]] = None,
+    correcoes: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     """
     A mesma leitura sem a Comparação Detalhada: para o documento em que a
@@ -2210,7 +2228,7 @@ def avaliar(
     tabela_comparacao: Iterable[dict[str, Any]],
     exames_do_pdf: Iterable[str],
     linhas: Optional[list[layout_ocr.LinhaPosicionada]] = None,
-    correcoes: Optional[dict[str, float]] = None,
+    correcoes: Optional[dict[str, Any]] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     """
     A leitura do documento e de onde vieram os exames: `"brnet"` (Comparação
