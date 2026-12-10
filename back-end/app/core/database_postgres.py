@@ -12,7 +12,7 @@ import time
 import json
 import logging
 from typing import List, Optional
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import String, cast, create_engine, text, func, or_, and_, case
 from sqlalchemy.orm import sessionmaker, Session, defer
 from app.models.user import User, UserCreate, UserUpdate, UserRole, GLOBAL_READ_ROLES, normalizar_papeis
@@ -1650,6 +1650,21 @@ class PostgresUserDatabase:
                         ),
                     )
                 )
+                # Só entra com a conduta pronta (10/12/2026): enquanto a fila da aprovação calcula (ficha e
+                # ml-exams), o documento fica por baixo dos panos e, quando aparece, abre na hora. Rede de
+                # segurança: sem conduta depois de CONDUTA_ESPERA_TELA_MIN minutos da aprovação (ou do envio do
+                # médico), aparece mesmo assim (ml-exams fora do ar, tentativas esgotadas) e calcula na abertura,
+                # para nenhum ASO ficar escondido. Sem a fila ligada, nada calcula antes: o filtro não se aplica.
+                if os.getenv("CONDUTA_NA_APROVACAO", "true").lower() == "true":
+                    # Linha em conduta_calculos só existe com resposta do ml-exams (a falha não grava cálculo).
+                    com_conduta = (
+                        session.query(CondutaCalculoModel.document_id)
+                        .filter(CondutaCalculoModel.document_id == DocumentModel.id)
+                        .exists()
+                    )
+                    espera = timedelta(minutes=float(os.getenv("CONDUTA_ESPERA_TELA_MIN", "30")))
+                    chegada = func.coalesce(DocumentModel.reviewed_at, DocumentModel.uploaded_at)
+                    scoped_query = scoped_query.filter(or_(com_conduta, chegada < datetime.utcnow() - espera))
                 if origem == "medico":
                     scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
                 elif origem == "checagem":
