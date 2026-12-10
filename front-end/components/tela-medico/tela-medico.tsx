@@ -161,8 +161,10 @@ function normalizarTexto(texto: string | null | undefined): string {
   return texto
     .trim()
     .replace(/[\p{Lu}\d]*\p{Lu}[\p{Lu}\d]*/gu, (w: string, pos: number, todo: string) =>
-      // Letra colada em barra ou hífen é categoria ("C/D/E", "A-B"), não palavra: fica.
-      /\d/.test(w) || SIGLAS.has(w) || /[/-]/.test(todo[pos - 1] ?? "") || /[/-]/.test(todo[pos + w.length] ?? "")
+      // Letra colada em barra ou hífen é categoria ("C/D/E", "A-B"), não palavra: fica. Maiúscula no começo de palavra
+      // em caixa mista ("Eosinófilos") também fica: não é o "E" conectivo.
+      /\d/.test(w) || SIGLAS.has(w) || /[/-]/.test(todo[pos - 1] ?? "") || /[/-]/.test(todo[pos + w.length] ?? "") ||
+      /\p{L}/u.test(todo[pos - 1] ?? "") || /\p{Ll}/u.test(todo[pos + w.length] ?? "")
         ? w
         : w.length >= 5 || MINUSCULAS.has(w)
           ? w.toLowerCase()
@@ -196,6 +198,9 @@ function valorNoExame(p: ParametroLido, exame: string): string {
 
 // "Conferir no laudo" vem aberto até este número de exames; com mais, fechado com o alerta.
 const CONFERIR_ABERTO = 2
+
+// Quanto os Pontos de atenção esperam a conduta antes de mostrar a leitura do laudo com aviso.
+const ESPERA_DA_CONDUTA_MS = 8000
 
 // Nos exames normais, quantos valores aparecem antes do "+N".
 const VALORES_NORMAIS = 3
@@ -295,12 +300,44 @@ interface TelaMedicoProps {
    * regra pode exigir uma conduta.
    */
   condutaCarregando?: boolean
+  /** A sugestão não veio (rota ou modelo fora do ar): os exames ficam com a referência do laudo e um aviso. */
+  condutaFalhou?: boolean
+  /**
+   * Mostra o cálculo anterior enquanto o documento recalcula (deploy que mexeu na leitura, regra editada). A tela
+   * troca sozinha quando o novo chega; registrar espera por ele, porque a exigência da regra pode mudar.
+   */
+  condutaAtualizando?: boolean
   /** "3 de 12": o documento na lista, quando a revisão tem setas para o anterior e o próximo. */
   posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
   /** Avisa quando o documento abre ou fecha: a tela alarga, e as setas de fora acompanham a borda. */
   onDocumentoAberto?: (aberto: boolean) => void
+}
+
+/** O formato dos Pontos de atenção enquanto a conduta chega: título, três exames e a lista recolhida. */
+function EsqueletoPontos() {
+  return (
+    <div className="esqueleto" role="status" aria-label="Carregando os pontos de atenção">
+      <div className="grupo">
+        <span className="osso osso-titulo" />
+        <ul className="issues">
+          {[0, 1, 2].map((k) => (
+            <li key={k} className="issue">
+              <span className="osso osso-ico" />
+              <span className="osso-linhas">
+                <span className="osso osso-nome" />
+                <span className="osso osso-valor" />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="recolhidos">
+        {[0, 1].map((k) => <span key={k} className="osso osso-recolhido" />)}
+      </div>
+    </div>
+  )
 }
 
 export function TelaMedico({
@@ -310,6 +347,8 @@ export function TelaMedico({
   onFechar,
   decisaoRegistrada = null,
   condutaCarregando = false,
+  condutaFalhou = false,
+  condutaAtualizando = false,
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
@@ -380,8 +419,12 @@ export function TelaMedico({
   }
   const disparadasNo = (chave: string) =>
     (analise.regras_disparadas ?? []).filter((d) => (d.chaves ?? []).includes(chave))
+  // Regra do Protocolo BR MED sobre valor de laboratório (glicemia, HbA1c, hemograma): vai na linha do parâmetro.
+  // A da empresa já chega lá por referencias_cliente.
+  const doProtocolo = (chave: string) => disparadasNo(chave).filter((d) => d.origem !== "empresa")
   const temRegra = (i: Item) =>
     !!i.regras?.length ||
+    (i.tipo === "alterado" && (i.n?.parametros ?? []).some((par) => doProtocolo(par.chave).length > 0)) ||
     (!!i.laudo && disparadasNo(i.laudo.chave).length > 0) ||
     (i.tipo === "alterado" && (i.n?.parametros ?? []).some((par) => pelaEmpresa(par) === true))
   // Simplificação de 09/12/2026: o que aciona regra, o que o médico confere no laudo, as outras alterações; o resto
@@ -389,6 +432,18 @@ export function TelaMedico({
   // atenção (09/12/2026) e continua pendência no aviso antes de liberar.
   const atencao = itens.filter((i) => i.tipo === "alterado" || i.tipo === "inconclusivo")
   const acionam = atencao.filter(temRegra)
+  // Todas as regras que dispararam pedem o mesmo (o caso comum: reter, encaminhar, comunicar): diz uma vez no
+  // título do grupo, também com um exame só; com ações diferentes, cada exame mostra as dele (padrão de 10/12/2026).
+  const acoesDisparadas = [
+    ...(analise.regras_disparadas ?? []).map((d) => d.acoes),
+    ...(refsCliente?.regras ?? []).filter((r) => r.disparou).map((r) => r.acoes),
+  ]
+  const conjuntosDeAcoes = new Set(acoesDisparadas.map((a) => [...a].sort().join("|")))
+  // Na ordem da regra (reter antes de encaminhar), não na alfabética.
+  const acoesDoGrupo =
+    acionam.length > 0 && acoesDisparadas.length > 0 && acoesDisparadas[0].length && conjuntosDeAcoes.size === 1
+      ? acoesDisparadas[0]
+      : null
   const conferir = itens.filter((i) => i.tipo !== "faltante" && !temRegra(i) && !!i.manuais?.length)
   const outrasAlteracoes = atencao.filter((i) => !temRegra(i) && !i.manuais?.length)
   const naoEncontrados = itens.filter((i) => i.tipo === "faltante")
@@ -398,6 +453,16 @@ export function TelaMedico({
 
   // Documento, recolhido por padrão
   const [docAberto, setDocAberto] = useState(false)
+  // Os Pontos de atenção esperam a conduta: a referência da empresa e as regras que dispararam chegam com ela e
+  // reorganizam a coluna. Passado o tempo, mostram a leitura do laudo com aviso, para o médico não ficar sem os exames.
+  const [esperaLonga, setEsperaLonga] = useState(false)
+  useEffect(() => {
+    setEsperaLonga(false)
+    if (!condutaCarregando) return
+    const t = window.setTimeout(() => setEsperaLonga(true), ESPERA_DA_CONDUTA_MS)
+    return () => window.clearTimeout(t)
+  }, [condutaCarregando])
+  const pontosEmEspera = condutaCarregando && !esperaLonga
   useEffect(() => {
     onDocumentoAberto?.(docAberto)
   }, [docAberto, onDocumentoAberto])
@@ -554,6 +619,12 @@ export function TelaMedico({
             ) : null}
             {comLimite?.disparou && <LinhaRegra criterio="" acoes={comLimite.acoes} />}
             {regrasDoParametro(par.chave, mostradas, false, true)}
+            {doProtocolo(par.chave)
+              .filter((d) => !mostradas.has(d.regra_id))
+              .map((d) => {
+                mostradas.add(d.regra_id)
+                return <LinhaRegra key={d.regra_id} criterio={normalizarTexto(d.motivo)} acoes={d.acoes} />
+              })}
           </div>
         )
       })
@@ -800,7 +871,6 @@ export function TelaMedico({
       </span>
       <span>
         Probabilidade de encaminhamento <b>{pct}%</b>
-        {analise.confianca_calibrada ? "" : " · não calibrada"}
       </span>
     </div>
   )
@@ -840,8 +910,11 @@ export function TelaMedico({
   )
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
+  const esperaSugestao = condutaCarregando || condutaAtualizando
   const footHint = condutaCarregando
     ? "Aguarde a sugestão do ProntuAI para registrar."
+    : condutaAtualizando
+    ? "Atualizando a sugestão com a leitura e as regras mais recentes. Aguarde para registrar."
     : !escolha
     ? "Escolha uma conduta para registrar."
     : semJustificativa
@@ -939,14 +1012,35 @@ export function TelaMedico({
           <div className="body">
             {/* Revisão */}
             <div className="review">
-              <section aria-label="Pontos de atenção">
+              <section aria-label="Pontos de atenção" aria-busy={pontosEmEspera}>
+                {pontosEmEspera ? (
+                  <EsqueletoPontos />
+                ) : (
+                <>
+                {(condutaCarregando || condutaFalhou) && (
+                  <p className="aviso-regras" role="status">
+                    <Icone nome="alert" />
+                    {condutaCarregando
+                      ? "As regras do cliente ainda estão sendo calculadas. Por enquanto, referências do laudo."
+                      : "Regras do cliente indisponíveis. Referências do laudo."}
+                  </p>
+                )}
                 {acionam.length > 0 && (
-                  <div className="grupo">
+                  <div className={acoesDoGrupo ? "grupo acoes-no-titulo" : "grupo"}>
                     <h2 className="eyebrow">
                       Acionam regra <span className="badge bad">{acionam.length}</span>
                       {/* Protocolo BR MED é o padrão: só a regra de empresa ganha o nome no título. */}
                       {refsCliente?.empresa && <span className="eyebrow-sub">Regras de {refsCliente.empresa}</span>}
                     </h2>
+                    {acoesDoGrupo && (
+                      <div className="regra-linha acoes-grupo">
+                        <span className="crit">{acionam.length > 1 ? `As ${acionam.length} pedem` : "Pede"}</span>
+                        <Icone nome="arrow" />
+                        {acoesDoGrupo.map((a) => (
+                          <span key={a} className={`chip ${ACAO_CHIP[a]?.tom ?? "neutro"}`}>{ACAO_CHIP[a]?.texto ?? a}</span>
+                        ))}
+                      </div>
+                    )}
                     <ul className="issues">{acionam.map(renderItem)}</ul>
                   </div>
                 )}
@@ -1063,6 +1157,8 @@ export function TelaMedico({
                     )}
                   </Recolhido>
                 </div>
+                </>
+                )}
               </section>
 
               <DetalhesModelo documentoId={analise.analise_id} sugestaoId={analise.sugestao_id ?? null} />
@@ -1132,6 +1228,12 @@ export function TelaMedico({
                     </p>
                   ) : sug ? (
                     <>
+                      {condutaAtualizando && (
+                        <p className="sugg-expl sugg-carregando" role="status">
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          Atualizando a sugestão...
+                        </p>
+                      )}
                       <div className={`sugg-val ${sug.situacao_aso}`}>
                         {sugestaoExigida ? ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[sug.situacao_aso] : CONDUTA[sug.situacao_aso]}
                       </div>
@@ -1249,9 +1351,9 @@ export function TelaMedico({
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando || semJustificativa || condutaCarregando}
+                  disabled={!escolha || enviando || semJustificativa || esperaSugestao}
                   onClick={async () => {
-                    if (!escolha || enviando || semJustificativa || condutaCarregando) return
+                    if (!escolha || enviando || semJustificativa || esperaSugestao) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)

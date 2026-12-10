@@ -2703,18 +2703,19 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
-    def obter_conduta_calculo(self, document_id: str, entrada_hash: str) -> Optional[dict]:
-        """A sugestão guardada para essa entrada do documento, ou None."""
+    def obter_conduta_calculo(self, document_id: str, entrada_hash: Optional[str]) -> Optional[dict]:
+        """A sugestão guardada para essa entrada do documento, ou None. Sem `entrada_hash`, a do último cálculo do
+        documento, de qualquer entrada: a abertura mostra ela enquanto o recálculo roda (deploy ou regra nova)."""
         session = self._get_session()
         try:
-            par = (
+            q = (
                 session.query(CondutaCalculoModel, CondutaSugestaoModel)
                 .join(CondutaSugestaoModel, CondutaSugestaoModel.id == CondutaCalculoModel.sugestao_id)
-                .filter(CondutaCalculoModel.document_id == document_id,
-                        CondutaCalculoModel.entrada_hash == entrada_hash,
-                        _COM_RESPOSTA)
-                .first()
+                .filter(CondutaCalculoModel.document_id == document_id, _COM_RESPOSTA)
             )
+            if entrada_hash is not None:
+                q = q.filter(CondutaCalculoModel.entrada_hash == entrada_hash)
+            par = q.order_by(CondutaCalculoModel.criado_em.desc()).first()
             if not par:
                 return None
             calculo, m = par

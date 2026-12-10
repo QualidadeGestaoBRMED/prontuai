@@ -421,7 +421,7 @@ class Guardada(Protocol):
     def ler(self, features_hash: str) -> Optional[dict]: ...
     def gravar(self, features_hash: str, features: dict, versao_modelo: Optional[str], resposta: Optional[dict],
                status_http: Optional[int], erro: Optional[str], duracao_ms: int, request_id: str) -> Optional[int]: ...
-    def ler_calculo(self, entrada_hash: str) -> Optional[dict]: ...
+    def ler_calculo(self, entrada_hash: Optional[str]) -> Optional[dict]: ...
     def gravar_calculo(self, entrada_hash: str, sugestao_id: int, ficha_fonte: Optional[str]) -> None: ...
 
 
@@ -445,7 +445,8 @@ def hash_features(features: dict, particularidades: Optional[list] = None,
 def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[str],
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
-            regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None) -> dict[str, Any]:
+            regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None,
+            anterior_se_faltar: bool = False) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -457,6 +458,13 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     `regras`: protocolo BR MED e regras das empresas lidos do banco (particularidades.carregar). Mudou alguma regra,
     muda a versão, muda o hash e o documento é recalculado na próxima abertura. Sem elas (banco fora), segue sem
     particularidades, como antes do contrato v2.
+
+    `anterior_se_faltar` (abertura com a fila ligada): sem cálculo para esta entrada, devolve o último do documento
+    com `atualizando` True, e quem chamou põe o documento na fila para recalcular. Depois de um deploy que mexe no
+    leitor, ou de uma regra editada, a abertura não espera a ficha e o ml-exams (10/12/2026).
+
+    `_features`: as features da sugestão, para as referências do cliente (`referencias_das_features`); quem responde
+    à tela tira a chave antes.
     """
     base = {"conduta_sugerida": None, "motivo_sem_sugestao": None, "versao_modelo": None, "confianca_calibrada": False,
             "versao_features": VERSAO_FEATURES}
@@ -471,6 +479,13 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
         except Exception as exc:  # noqa: BLE001 — sem a tabela, calcula como antes
             logger.warning(f"[CONDUTA] Falha ao ler o cálculo guardado: {type(exc).__name__}")
             calculo = None
+        atualizando = False
+        if calculo is None and anterior_se_faltar:
+            try:
+                calculo = guardada.ler_calculo(None)
+                atualizando = calculo is not None
+            except Exception as exc:  # noqa: BLE001 — sem o anterior, calcula agora
+                logger.warning(f"[CONDUTA] Falha ao ler o cálculo anterior: {type(exc).__name__}")
         if calculo and isinstance(calculo.get("resposta"), dict):
             if regras is not None and calculo.get("empresa_id"):
                 calculo = {**calculo, "empresa_nome": next(
@@ -478,7 +493,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             out = _saida_com_resposta(calculo["resposta"], exames_ausentes, base, calculo.get("criado_em"),
                                       calculo.get("id"), calculo.get("ficha_fonte"), calculo, calculo.get("features"))
             return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet),
-                    "contexto": contexto_do_trabalhador(calculo.get("features"))}
+                    "contexto": contexto_do_trabalhador(calculo.get("features")), "atualizando": atualizando,
+                    "_features": calculo.get("features")}
     try:
         linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos,
                                       layout=layout)
@@ -541,7 +557,7 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
                     "regras_manuais_do_caso": _regras_manuais_do_caso((info or {}).get("regras_manuais"), features),
                     "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
                     "contexto": contexto_do_trabalhador(features),
-                    **_info_para_saida(info)}
+                    **_info_para_saida(info), "_features": features}
     if guardada is not None and sugestao_id is not None and not linha.get("ficha_llm_falhou"):
         try:
             guardada.gravar_calculo(entrada, sugestao_id, linha.get("ficha_fonte"))
@@ -550,7 +566,21 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
     out = _saida_com_resposta(resp, exames_ausentes, base, guardada_em, sugestao_id, linha.get("ficha_fonte"), info,
                               features)
     return {**out, "alteracoes_laudo": alteracoes_laudo(features, exames_ocr, exames_brnet),
-            "contexto": contexto_do_trabalhador(features)}
+            "contexto": contexto_do_trabalhador(features), "_features": features}
+
+
+def referencias_das_features(features: Optional[dict], empresa_id: Optional[str],
+                             regras: Optional["_part.Regras"]) -> Optional[dict[str, Any]]:
+    """{empresa, regras}: as regras da empresa da sugestão com a referência dela, das features que foram ao ml-exams
+    (as guardadas com o cálculo). None no Protocolo BR MED. Substitui `referencias_do_documento` na abertura, que
+    rodava o extrator inteiro de novo (~1 s no documento grande); de quebra, a regra que lê a ficha (PA, IMC) aparece
+    disparada como na sugestão (10/12/2026)."""
+    if regras is None or not empresa_id or not isinstance(features, dict):
+        return None
+    empresa = next((e for e in regras.empresas if e.id == empresa_id), None)
+    if empresa is None:
+        return None
+    return {"empresa": empresa.nome, "regras": _part.referencias_cliente(empresa, features)}
 
 
 # Trabalhador e ficha médica na tela do médico (09/12/2026): a extração já lia função, atividades críticas, riscos e a
@@ -822,11 +852,29 @@ def _leitura_dos_campos(campos: list, features: Optional[dict]) -> Optional[dict
     """Junta a leitura de cada exame dos campos da regra (uma regra de ECG lê também o teste ergométrico)."""
     if not features:
         return None
-    leituras = [l for l in (_leitura(p, features) for p in dict.fromkeys(map(_prefixo_do_campo, campos or []))) if l]
+    prefixos = list(dict.fromkeys(map(_prefixo_do_campo, campos or [])))
+    leituras = [(p, l) for p, l in ((p, _leitura(p, features)) for p in prefixos) if l]
     if not leituras:
         return None
-    return {"texto": "; ".join(l["texto"] for l in leituras), "alterado": any(l["alterado"] for l in leituras),
-            "aviso": "; ".join(l["aviso"] for l in leituras if l["aviso"]) or None}
+    alterado = any(l["alterado"] for _, l in leituras)
+    if len(leituras) > 1:
+        # Regra que lê vários exames (o hemograma inteiro): só os alterados, cada um com o nome e a unidade. Antes saía
+        # "5902 (referência 4000–10000); 0 (referência 0–1); ..." com os normais e sem dizer qual era qual (10/12/2026).
+        if alterado:
+            leituras = [(p, l) for p, l in leituras if l["alterado"]]
+        leituras = [(p, {**l, "texto": _com_nome(p, l["texto"])}) for p, l in leituras]
+    textos = list(dict.fromkeys(l["texto"] for _, l in leituras))
+    return {"texto": "; ".join(textos), "alterado": alterado,
+            "aviso": "; ".join(dict.fromkeys(l["aviso"] for _, l in leituras if l["aviso"])) or None}
+
+
+def _com_nome(prefixo: str, texto: str) -> str:
+    """"1653 (referência 1000–3000)" → "Linfócitos 1653 /mm³ (referência 1000–3000)"; o laudo leva o nome do exame."""
+    p = _ec.ne.PARAMETROS.get(prefixo)
+    if p is None:
+        return f"{_EXAMES.get(prefixo, prefixo.replace('_', ' ').capitalize())}: {texto}"
+    valor, _, resto = texto.partition(" (")
+    return f"{p.nome} {valor} {p.unidade}" + (f" ({resto}" if resto else "")
 
 
 def _regras_disparadas(particularidades: list[dict], features: Optional[dict]) -> list[dict]:

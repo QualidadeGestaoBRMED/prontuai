@@ -54,7 +54,8 @@ class Guardada:
                                                   **particularidades)
 
 
-def sugerir_para_documento(document) -> dict[str, Any]:
+def sugerir_para_documento(document, regras: Optional[particularidades.Regras] = None,
+                           anterior_se_faltar: bool = False) -> dict[str, Any]:
     """`cs.sugerir` com o que o documento tem; síncrono (leitura + HTTP). Mesmo caminho na fila e na abertura, para
     as duas montarem as mesmas features e a abertura achar a resposta guardada pelo hash."""
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
@@ -67,8 +68,27 @@ def sugerir_para_documento(document) -> dict[str, Any]:
     conhecidos = tuple(v for v in (getattr(document, "cpf", None), payload.get("patient_name"),
                                    getattr(document, "patient_name", None)) if v)
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
-                      document.exams_brnet or [], Guardada(document.id), conhecidos, regras_atuais(),
-                      layout_do_documento(document.id))
+                      document.exams_brnet or [], Guardada(document.id), conhecidos,
+                      regras if regras is not None else regras_atuais(), layout_do_documento(document.id),
+                      anterior_se_faltar=anterior_se_faltar)
+
+
+def conduta_para_abertura(document, anterior_se_faltar: bool = False) -> dict[str, Any]:
+    """A sugestão e as referências do cliente para a tela do médico, com as regras lidas uma vez. As referências saem
+    das features guardadas com o cálculo; sem elas (falha na leitura), do documento, como antes."""
+    regras = regras_atuais()
+    out = sugerir_para_documento(document, regras, anterior_se_faltar)
+    features = out.pop("_features", None)
+    if isinstance(features, dict):
+        try:
+            out["referencias_cliente"] = cs.referencias_das_features(
+                features, (out.get("empresa") or {}).get("id"), regras)
+        except Exception as exc:  # noqa: BLE001 — a tela segue só com a faixa do laudo
+            logger.warning(f"[CONDUTA] Referências do cliente não calculadas: {type(exc).__name__}")
+            out["referencias_cliente"] = None
+    else:
+        out["referencias_cliente"] = referencias_para_documento(document)
+    return out
 
 
 def layout_do_documento(document_id: str) -> Optional[dict]:
@@ -126,6 +146,11 @@ class FilaConduta:
         self._em_andamento: set[str] = set()
         self._tarefas: list[asyncio.Task] = []
         self._avulsas: set[asyncio.Task] = set()
+
+    @property
+    def ativa(self) -> bool:
+        """A fila está ligada (CONDUTA_NA_APROVACAO e startup): a abertura pode mostrar o cálculo anterior."""
+        return self._fila is not None
 
     def iniciar(self) -> None:
         """Chamado no startup: a fila e os eventos nascem no loop da aplicação (primitivas do asyncio ficam presas
