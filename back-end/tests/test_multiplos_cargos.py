@@ -305,3 +305,18 @@ def test_jobs_somam_os_recortes_de_cada_cargo(monkeypatch):
     assert jobs._can_access_job(quem, proprio_de_outra_clinica)      # pelo SENDER
     assert jobs._can_access_job(quem, alheio_da_minha_clinica)       # pelo CHECKER
     assert not jobs._can_access_job(quem, alheio_de_outra_clinica)
+
+
+
+def test_medico_acompanha_o_proprio_envio(monkeypatch):
+    # O médico envia pela Conduta Médica e a tela de envio consulta o job: antes, 403 (10/12/2026).
+    from app.core.database_postgres import PostgresUserDatabase
+
+    jobs = carregar(monkeypatch, BancoFalso(), "app.api.v1_jobs")
+    medico = usuario("eu", UserRole.MEDICO)
+    proprio = {"metadata": {"uploaded_by_user_id": "eu", "clinic_id": None}}
+    alheio = {"metadata": {"uploaded_by_user_id": "outro", "clinic_id": None}}
+    assert jobs._can_access_job(medico, proprio)
+    assert not jobs._can_access_job(medico, alheio)
+    assert PostgresUserDatabase._job_visivel(proprio, [UserRole.MEDICO], "eu", None)
+    assert not PostgresUserDatabase._job_visivel(alheio, [UserRole.MEDICO], "eu", None)

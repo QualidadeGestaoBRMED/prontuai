@@ -714,7 +714,7 @@ class PostgresUserDatabase:
         metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
         if UserRole.ADMIN in papeis:
             return True
-        if (UserRole.SENDER in papeis or UserRole.MANAGER in papeis) and user_id \
+        if (UserRole.SENDER in papeis or UserRole.MANAGER in papeis or UserRole.MEDICO in papeis) and user_id \
                 and metadata.get("uploaded_by_user_id") == user_id:
             return True
         if UserRole.CHECKER in papeis and clinic_id and metadata.get("clinic_id") == clinic_id:

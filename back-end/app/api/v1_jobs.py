@@ -29,8 +29,10 @@ def _can_access_job(current_user: User, job_payload: dict[str, Any]) -> bool:
     job_user_id = metadata.get("uploaded_by_user_id")
     job_clinic_id = metadata.get("clinic_id")
 
-    # MANAGER só enxerga/cancela os próprios jobs (não é role destrutiva)
-    if current_user.tem_papel(UserRole.SENDER, UserRole.MANAGER) and job_user_id and job_user_id == current_user.id:
+    # MANAGER só enxerga/cancela os próprios jobs (não é role destrutiva). O MEDICO envia pela Conduta Médica
+    # (`origem = "medico"`) e acompanha o próprio envio; sem isso a tela de envio recebia 403 (10/12/2026).
+    if current_user.tem_papel(UserRole.SENDER, UserRole.MANAGER, UserRole.MEDICO) and job_user_id \
+            and job_user_id == current_user.id:
         return True
 
     # Política mínima: checker só enxerga jobs da própria clínica quando clinic_id existe.
