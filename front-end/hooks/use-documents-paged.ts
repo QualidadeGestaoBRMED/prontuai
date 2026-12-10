@@ -9,7 +9,8 @@ import { DocumentApi, DocumentQueue, DocumentSummaryCounts, PaginatedDocumentsRe
 
 type UseDocumentsPagedOptions = {
   queue: DocumentQueue
-  pageSize?: number
+  /** `null`: a tela ainda está medindo quantas linhas cabem; não busca até saber (evita buscar 10 e logo 14). */
+  pageSize?: number | null
   compact?: boolean
   refreshIntervalMs?: number
 }
@@ -48,10 +49,14 @@ function inicioDoDia(dia: string, dias = 0): Date {
 
 export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const { queue, pageSize = 10, compact = true, refreshIntervalMs = 7000 } = options
-  const { data: session } = useSession()
+  const { data: session, status: statusSessao } = useSession()
+  // Sem isto a primeira busca sai com a sessão ainda carregando, e a chegada dela (que muda `session.user.email`)
+  // refaz a mesma busca: duas idas ao back-end para a mesma página ao abrir a tela.
+  const pronto = statusSessao !== "loading" && pageSize !== null
 
   const [documents, setDocuments] = useState<DocumentApi[]>([])
-  const [loading, setLoading] = useState(false)
+  // Começa carregando: a primeira busca espera a sessão, e a tela não deve piscar "nenhum documento" antes dela.
+  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -81,6 +86,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
 
   const fetchPage = useCallback(
     async (silent = false) => {
+      if (!pronto) return
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
@@ -92,7 +98,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         const url = new URL(API_ENDPOINTS.DOCUMENTS_PAGED, window.location.origin)
         url.searchParams.set("queue", queue)
         url.searchParams.set("page", String(page))
-        url.searchParams.set("page_size", String(pageSize))
+        url.searchParams.set("page_size", String(pageSize ?? 10))
         url.searchParams.set("compact", String(compact))
         // Filtrando pela previsão, a lista vem na ordem dela — atrasados primeiro.
         // Na ordem de envio, o topo da lista quase não mudava: os documentos mais
@@ -175,7 +181,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         }
       }
     },
-    [session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter, situacaoFilter],
+    [pronto, session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter, situacaoFilter],
   )
 
   useEffect(() => {

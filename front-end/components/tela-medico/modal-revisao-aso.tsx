@@ -228,7 +228,11 @@ function usePdf(documentoId: string | null): PdfDocumento | null {
     if (!documentoId) return
     let ativo = true
     let url: string | null = null
-    authFetch(API_ENDPOINTS.DOCUMENT_VIEW(documentoId))
+    const controle = new AbortController()
+    // O PDF (alguns passam de 9 MB) só desce quando o médico para no documento, como a conduta: passando pelas
+    // setas, cada documento baixava o arquivo inteiro e os downloads disputavam a banda com a sugestão do próximo.
+    // Trocar de documento cancela o que ainda está descendo.
+    const baixar = () => authFetch(API_ENDPOINTS.DOCUMENT_VIEW(documentoId), { signal: controle.signal })
       .then(async (resposta) => {
         if (!resposta.ok) throw new Error(String(resposta.status))
         const blob = await resposta.blob()
@@ -240,8 +244,11 @@ function usePdf(documentoId: string | null): PdfDocumento | null {
         // Arquivado ou fora do ar: a tela avisa no lugar do documento.
         if (ativo) setPdf({ blob: null, url: null, carregarTexto: async () => null })
       })
+    const espera = window.setTimeout(() => void baixar(), ESPERA_ANTES_DA_CONDUTA_MS)
     return () => {
       ativo = false
+      window.clearTimeout(espera)
+      controle.abort()
       if (url) URL.revokeObjectURL(url)
     }
   }, [documentoId])

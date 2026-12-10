@@ -81,7 +81,8 @@ export default function Page() {
   const [selecionada, setSelecionada] = useState<DocumentoAprovado | null>(null)
   const [decisoes, setDecisoes] = useState<Record<string, SituacaoAso>>({})
   // Tamanho da página = linhas que cabem no bloco da tabela (medido pela lista); 10 até a primeira medida.
-  const [linhasPorPagina, setLinhasPorPagina] = useState(10)
+  // null até a lista medir quantas linhas cabem: a primeira busca já sai com o tamanho certo.
+  const [linhasPorPagina, setLinhasPorPagina] = useState<number | null>(null)
   // 30 s, não os 7 s padrão: a lista só muda quando chega aprovado novo, e a decisão do próprio médico já aparece
   // na hora (estado `decisoes` + refresh ao registrar). Pendentes e Histórico nem atualizam sozinhos.
   const fila = useDocumentsPaged({ queue: "medico", pageSize: linhasPorPagina, refreshIntervalMs: 30000 })
@@ -136,7 +137,7 @@ export default function Page() {
               </div>
               <ListaAnalises
                 documentos={documentos}
-                carregando={fila.loading}
+                carregando={fila.loading || linhasPorPagina === null}
                 erro={fila.error}
                 decisoes={decisoes}
                 onAbrir={setSelecionada}
@@ -163,7 +164,7 @@ export default function Page() {
 
       <Suspense fallback={null}>
         <OrigemDoLink onOrigem={fila.setOrigemFilter} />
-        <AbrirDoLink documentos={fila.documents} carregando={fila.loading} onAbrir={setSelecionada} />
+        <AbrirDoLink documentos={fila.documents} carregando={fila.loading || linhasPorPagina === null} onAbrir={setSelecionada} />
       </Suspense>
       <ModalRevisaoAso
         documento={selecionada}

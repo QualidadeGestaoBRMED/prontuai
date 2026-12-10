@@ -22,9 +22,13 @@ Normalidade e alteração de exames.
 parecer do revisor), que a tela do médico mostra como encontrados.
 O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clínica.
 """
+import hashlib
+import json
 import logging
 import math
-from typing import List
+import threading
+from collections import OrderedDict
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
@@ -55,6 +59,38 @@ def _correcoes(document_id: str) -> dict:
     except Exception as e:
         logger.warning(f"[NORMALIDADE] Correções não lidas no documento {document_id}: {type(e).__name__}")
         return {}
+
+
+# Leitura já feita, por documento e pelo que ela usa (texto do OCR, tabela, exames lidos, correções, parecer). A
+# lista da Conduta Médica pede a normalidade de cada linha ao abrir; na staging (1 CPU) as 7 leituras de ~0,3 s saíam
+# em fila e os "Pontos de atenção" demoravam ~2,5 s (vistoria de 10/12/2026). Correção ou parecer novo mudam a chave;
+# leitor novo só chega por deploy, que reinicia o processo e esvazia o cache.
+_CACHE_MAX = 512
+_cache: "OrderedDict[tuple[str, str], NormalidadeDocumento]" = OrderedDict()
+_cache_trava = threading.Lock()
+
+
+def _chave(document_id: str, markdown: str, tabela: list, exames_ocr: list, correcoes: dict,
+           parecer: Optional[object]) -> tuple[str, str]:
+    parecer_json = parecer.model_dump_json() if hasattr(parecer, "model_dump_json") else None
+    corpo = json.dumps([markdown, tabela, exames_ocr, correcoes, parecer_json], sort_keys=True, default=str)
+    return document_id, hashlib.sha256(corpo.encode("utf-8")).hexdigest()
+
+
+def _do_cache(chave: tuple[str, str]) -> Optional[NormalidadeDocumento]:
+    with _cache_trava:
+        r = _cache.get(chave)
+        if r is not None:
+            _cache.move_to_end(chave)
+        return r.model_copy(deep=True) if r is not None else None
+
+
+def _guardar(chave: tuple[str, str], resposta: NormalidadeDocumento) -> None:
+    with _cache_trava:
+        _cache[chave] = resposta.model_copy(deep=True)
+        _cache.move_to_end(chave)
+        while len(_cache) > _CACHE_MAX:
+            _cache.popitem(last=False)
 
 
 def _linhas(document, document_id: str) -> list | None:
@@ -93,31 +129,48 @@ def normalidade_do_documento(
             detail="Você não tem permissão para acessar este documento",
         )
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
+    correcoes = _correcoes(document_id)
+    tabela = payload.get("tabela_comparacao") or []
+    exames_ocr = getattr(document, "exams_ocr", None) or []
+    markdown = document.ocr_markdown or ""
+    origem = "brnet" if tabela else "documento"
+    # O parecer só entra quando há faltante (é o que `faltantes_encontrados` usa); lido uma vez, vale para a chave e
+    # para o cálculo.
+    tem_faltante = bool(faltantes_encontrados.faltantes(tabela))
+    parecer = None
+    if tem_faltante:
+        try:
+            parecer = user_db.get_document_feedback(document_id)
+        except Exception as e:
+            logger.warning(f"[NORMALIDADE] Parecer não lido no documento {document_id}: {type(e).__name__}")
+    chave = _chave(document_id, markdown, tabela, exames_ocr, correcoes, parecer)
+    guardada = _do_cache(chave)
+    if guardada is not None:
+        return guardada
     # Posição no PDF de cada valor lido. Sem layout (documento antigo, OCR local), a leitura sai igual, só sem o
     # atalho até o valor.
     linhas = _linhas(document, document_id)
-    correcoes = _correcoes(document_id)
-    tabela = payload.get("tabela_comparacao") or []
-    origem = "brnet" if tabela else "documento"
     try:
-        itens, origem = ne.avaliar(
-            document.ocr_markdown or "", tabela, getattr(document, "exams_ocr", None) or [], linhas, correcoes
-        )
+        itens, origem = ne.avaliar(markdown, tabela, exames_ocr, linhas, correcoes)
     except Exception as e:
         # Leitura é informativa: falha aqui não pode travar a checagem. Só o tipo
-        # do erro vai para o log; a mensagem pode carregar trecho do laudo.
+        # do erro vai para o log; a mensagem pode carregar trecho do laudo. Falha não vai para o cache.
         logger.warning(f"[NORMALIDADE] Leitura falhou no documento {document_id}: {type(e).__name__}")
         return NormalidadeDocumento(habilitada=True, itens=[], origem=origem)
     encontrados = []
-    if faltantes_encontrados.faltantes(tabela):
+    completa = True
+    if tem_faltante:
         try:
-            encontrados = faltantes_encontrados.encontrados(
-                document.ocr_markdown or "", tabela, user_db.get_document_feedback(document_id), linhas, correcoes
-            )
+            encontrados = faltantes_encontrados.encontrados(markdown, tabela, parecer, linhas, correcoes)
         except Exception as e:
+            completa = False
             logger.warning(f"[NORMALIDADE] Faltantes encontrados não avaliados no documento {document_id}: "
                            f"{type(e).__name__}")
-    return NormalidadeDocumento(habilitada=True, itens=itens, origem=origem, faltantes_encontrados=encontrados)
+    resposta = NormalidadeDocumento(habilitada=True, itens=itens, origem=origem, faltantes_encontrados=encontrados)
+    if completa and linhas is not None:
+        # Sem layout pode ser falha passageira do banco: não guarda, para a próxima tentar com a posição no PDF.
+        _guardar(chave, resposta)
+    return resposta
 
 
 @router.put("/documents/{document_id}/normalidade/correcoes", status_code=status.HTTP_204_NO_CONTENT)
