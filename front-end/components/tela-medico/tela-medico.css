@@ -355,6 +355,11 @@
 /* Coluna da decisão: o resumo de encaminhamento/comunicado mais leve. */
 .tm .resumo-acoes { gap: 6px; margin-top: 12px; }
 .tm .resumo-acoes dd { font-weight: 500; font-size: 13.5px; }
+/* Ações iguais em todas as regras: ficam só no título do grupo; em cada exame, só o critério. */
+.tm .acoes-grupo { margin: -4px 0 6px; }
+.tm .acoes-no-titulo .issues .regra-linha > svg.i, .tm .acoes-no-titulo .issues .regra-linha > .chip { display: none; }
+/* Regra só com as ações (o limite já está ao lado do valor): some quando as ações estão no título do grupo. */
+.tm .acoes-no-titulo .issues .regra-linha:not(:has(.crit)) { display: none; }
 /* Divisória reta entre exames (o raio da linha ativa curvava as pontas). */
 .tm .issue { border-radius: 0; }
 /* Referência ao lado do valor: a da empresa quando ela tem limite próprio, senão a do laudo. */
@@ -377,3 +382,19 @@
 /* Seta do parâmetro que vai para o lado oposto ao do exame. */
 .tm .issue .dir-ico { display: inline-flex; vertical-align: -2px; color: var(--bad-icon); }
 .tm .issue .dir-ico svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
+
+/* Esqueleto dos Pontos de atenção enquanto a conduta chega (10/12/2026). */
+.tm .esqueleto .osso { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--line) 0%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 100%); background-size: 200% 100%; animation: tm-osso 1.4s ease-in-out infinite; }
+.tm .esqueleto .osso-titulo { width: 150px; height: 11px; margin-bottom: 14px; }
+.tm .esqueleto .issue { align-items: start; }
+.tm .esqueleto .osso-ico { width: 16px; height: 16px; border-radius: 50%; margin-top: 2px; }
+.tm .esqueleto .osso-linhas { display: grid; gap: 8px; }
+.tm .esqueleto .osso-nome { width: 42%; height: 13px; }
+.tm .esqueleto .osso-valor { width: 64%; height: 12px; }
+.tm .esqueleto .recolhidos { display: grid; gap: 10px; padding: 12px; margin-top: 20px; }
+.tm .esqueleto .osso-recolhido { width: 80%; height: 13px; }
+@keyframes tm-osso { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .tm .esqueleto .osso { animation: none; } }
+/* Aviso de que as referências ainda são as do laudo (conduta demorando ou fora do ar). */
+.tm .aviso-regras { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12.5px; color: var(--warn-fg, #b45309); }
+.tm .aviso-regras svg { width: 14px; height: 14px; flex: none; }
