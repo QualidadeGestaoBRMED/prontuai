@@ -10,7 +10,17 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RiAddLine, RiEditLine, RiHistoryLine, RiSearchLine } from "@remixicon/react";
+import {
+  RiAddLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiEditLine,
+  RiHistoryLine,
+  RiInformationLine,
+  RiMoreLine,
+  RiSearchLine,
+  RiSubtractLine,
+} from "@remixicon/react";
 import { toast } from "sonner";
 
 import { AppSidebar } from "@/components/app-sidebar";
@@ -23,6 +33,12 @@ import { RequireRole } from "@/components/require-role";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -44,12 +60,61 @@ import {
 
 const TODOS = "todos";
 
-function Marca({ valor }: { valor: TriEstado }) {
-  if (valor === null) return <span className="text-gray-400" title="A empresa não define">—</span>;
+/**
+ * Uma ação da regra (reter, encaminhar, comunicar) como etiqueta de três estados: pede, não pede, ou a empresa não
+ * define (o médico decide). "Não define" não é o mesmo que "não" (refatoração de 09/12/2026).
+ */
+function Acao({ rotulo, valor }: { rotulo: string; valor: TriEstado }) {
+  const titulo =
+    valor === null ? `${rotulo}: a empresa não define, o médico decide` : `${rotulo}: ${valor ? "sim" : "não"}`;
   return (
-    <span className={cn("font-medium", valor ? "text-gray-900" : "text-gray-500")}>{valor ? "Sim" : "Não"}</span>
+    <span
+      title={titulo}
+      aria-label={titulo}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        valor === true && "border-[#CFE5EA] bg-[#EEF6F8] text-[#007891]",
+        valor === false && "border-transparent bg-gray-100 text-gray-500 line-through decoration-gray-400",
+        valor === null && "border-dashed border-gray-300 text-gray-400",
+      )}
+    >
+      {valor === true ? <RiCheckLine size={13} /> : valor === false ? <RiCloseLine size={13} /> : <RiSubtractLine size={13} />}
+      {rotulo}
+    </span>
   );
 }
+
+// Palavras curtas que não são sigla ("RADIOGRAFIA DE TÓRAX").
+const CONECTIVOS = new Set(["A", "AO", "AS", "O", "OS", "E", "DE", "DA", "DO", "DAS", "DOS", "EM", "NA", "NO", "COM", "POR"]);
+
+/** "CLÍNICO OCUPACIONAL" → "Clínico ocupacional"; siglas curtas ("ECG", "PSA", "TGO") ficam como vêm. */
+function nomeExame(nome: string): string {
+  const baixo = nome
+    .split(/(\s+|\/)/)
+    .map((p) => (/^[A-ZÀ-Ý0-9-]{1,3}$/.test(p) && !CONECTIVOS.has(p) ? p : p.toLowerCase()))
+    .join("");
+  return baixo.charAt(0).toUpperCase() + baixo.slice(1);
+}
+
+function dataCurta(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const data = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+
+type FiltroRapido = "todas" | "reter" | "manual" | "pendentes";
+const FILTROS: [FiltroRapido, string][] = [
+  ["todas", "Todas"],
+  ["reter", "Reter ASO"],
+  ["manual", "Manual"],
+  ["pendentes", "Pendentes"],
+];
+const doFiltro: Record<FiltroRapido, (r: RegraConduta) => boolean> = {
+  todas: () => true,
+  reter: (r) => r.reter_aso === true,
+  manual: (r) => r.modo === "manual" && !r.pendente,
+  pendentes: (r) => r.pendente,
+};
 
 /** Sem acento e minúsculo, para a busca achar "hemoglobina" em "HEMOGLOBINA" e "glicemia" em "GLICÊMIA". */
 function normalizar(texto: string): string {
@@ -62,6 +127,63 @@ const ATIVIDADE: Record<string, string> = {
 };
 const rotuloAtividade = (a: string) => ATIVIDADE[a] ?? a;
 
+/** Empresa na lista lateral: nome, quantas regras e quando mudou. */
+function ItemEmpresa({ ativo, nome, detalhe, qtd, apagado, onClick }: {
+  ativo: boolean;
+  nome: string;
+  detalhe?: string;
+  qtd?: number;
+  apagado?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={ativo ? "page" : undefined}
+      className={cn(
+        "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
+        ativo ? "bg-white text-gray-900 shadow" : "text-white/90 hover:bg-white/10",
+        apagado && "opacity-60",
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{nome}</span>
+        {detalhe && <span className={cn("block text-xs", ativo ? "text-gray-500" : "text-white/60")}>{detalhe}</span>}
+      </span>
+      {qtd !== undefined && (
+        <span className={cn("text-xs tabular-nums", ativo ? "text-gray-500" : "text-white/60")}>{qtd}</span>
+      )}
+    </button>
+  );
+}
+
+/** Menu "⋯" da linha: histórico e desativar/reativar (nada se apaga). */
+function MenuLinha({ ativo, salvando, onHistorico, onAlternar }: {
+  ativo: boolean;
+  salvando: boolean;
+  onHistorico: () => void;
+  onAlternar: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" title="Mais ações" aria-label="Mais ações">
+          <RiMoreLine />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onHistorico}>
+          <RiHistoryLine /> Histórico
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={salvando} onSelect={onAlternar}>
+          {ativo ? "Desativar" : "Reativar"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export default function RegrasCondutaPage() {
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
@@ -71,6 +193,7 @@ export default function RegrasCondutaPage() {
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState<string>(TODOS);
   const [mostrarDesativadas, setMostrarDesativadas] = useState(false);
+  const [filtro, setFiltro] = useState<FiltroRapido>("todas");
 
   const [salvando, setSalvando] = useState(false);
   const [regraEmEdicao, setRegraEmEdicao] = useState<RegraConduta | null>(null);
@@ -140,7 +263,7 @@ export default function RegrasCondutaPage() {
     }
   };
 
-  const regrasVisiveis = useMemo(() => {
+  const regrasDaBusca = useMemo(() => {
     if (!detalhe) return [];
     const termo = normalizar(busca.trim());
     return detalhe.regras.filter((r) => {
@@ -151,6 +274,7 @@ export default function RegrasCondutaPage() {
       return normalizar(`${r.exame} ${r.alteracao} ${r.referencia_gerada ?? r.referencia ?? ""} ${r.observacao ?? ""}`).includes(termo);
     });
   }, [detalhe, busca, tipo, mostrarDesativadas]);
+  const regrasVisiveis = regrasDaBusca.filter(doFiltro[filtro]);
 
   const desativadas = detalhe?.regras.filter((r) => !r.ativo).length ?? 0;
   // Memorizado: o diálogo reinicia o formulário quando `inicial` muda, e um objeto novo a cada render apagaria o
@@ -231,7 +355,7 @@ export default function RegrasCondutaPage() {
     <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset className="bg-sidebar">
+        <SidebarInset className="bg-sidebar min-w-0">
           <header className="flex h-16 shrink-0 items-center gap-2 px-4 md:px-6 lg:px-8 bg-sidebar text-sidebar-foreground">
             <SidebarTrigger className="-ms-2 text-sidebar-foreground" />
             <h1 className="text-lg font-semibold">Regras de Conduta</h1>
@@ -240,300 +364,314 @@ export default function RegrasCondutaPage() {
             </div>
           </header>
 
-          <main className="p-4 md:p-6 lg:p-8 space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Regras de conduta por empresa</h2>
-              <p className="text-sm text-white/80 mt-1 max-w-3xl">
-                O que cada cliente pede quando um exame vem alterado: reter o ASO, encaminhar, mandar comunicado. Um
-                traço (—) quer dizer que a regra da empresa não define o ponto, e o médico decide. As empresas com
-                coordenação BR MED seguem o protocolo da BR MED: os limites e fluxos dele ficam em Protocolo BR MED.
-              </p>
-            </div>
-
-            {/* Empresas */}
-            <div className="flex flex-wrap items-center gap-2">
-              {carregando && <span className="text-sm text-white/70">Carregando...</span>}
-              {!carregando && (
-                <button
-                  type="button"
-                  onClick={() => setEmpresaId(PROTOCOLO_BRMED)}
-                  className={cn(
-                    "rounded-full border px-4 py-1.5 text-sm transition-colors",
-                    empresaId === PROTOCOLO_BRMED
-                      ? "bg-white text-gray-900 border-white"
-                      : "border-white/30 text-white/90 hover:bg-white/10",
-                  )}
-                >
-                  Protocolo BR MED
-                </button>
-              )}
-              {!carregando && <span className="mx-1 h-5 w-px bg-white/30" aria-hidden />}
-              {empresas.map((e) => (
-                <button
-                  key={e.id}
-                  type="button"
-                  onClick={() => setEmpresaId(e.id)}
-                  className={cn(
-                    "rounded-full border px-4 py-1.5 text-sm transition-colors",
-                    e.id === empresaId
-                      ? "bg-white text-gray-900 border-white"
-                      : "border-white/30 text-white/90 hover:bg-white/10",
-                    !e.ativo && "opacity-60",
-                  )}
-                >
-                  {e.nome}
-                  <span className="ml-2 text-xs opacity-70">{e.regras_ativas}</span>
-                  {!e.ativo && <span className="ml-1 text-xs">(desativada)</span>}
-                </button>
-              ))}
-              <Button
-                size="sm"
-                variant="outline"
-                className="rounded-full"
-                onClick={() => setEmpresaDialog("nova")}
-              >
-                <RiAddLine /> Nova empresa
-              </Button>
-            </div>
-
-            {empresaId === PROTOCOLO_BRMED && <PainelProtocolo />}
-
-            {detalhe && (
-              <div className="bg-white rounded-lg shadow">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b px-6 py-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-xl font-semibold text-gray-900">{detalhe.nome}</h3>
-                      {!detalhe.ativo && <Badge variant="secondary">Desativada</Badge>}
-                    </div>
-                    <p className="text-sm text-gray-600 mt-1">
-                      Termo para reter: <strong>{detalhe.termo_reter ?? "não informado"}</strong>
-                      <span className="mx-2 text-gray-300">|</span>
-                      Atualizada em {dataHora(detalhe.atualizado_em)}
-                      {detalhe.atualizado_por_email ? ` por ${detalhe.atualizado_por_email}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setHistorico({ titulo: detalhe.nome })}>
-                      <RiHistoryLine /> Histórico
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setEmpresaDialog("editar")}>
-                      <RiEditLine /> Editar empresa
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Filtros */}
-                <div className="flex flex-wrap items-center gap-3 px-6 py-3 border-b bg-gray-50">
-                  <div className="relative w-full max-w-xs">
-                    <RiSearchLine className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                    <Input
-                      className="pl-8 bg-white"
-                      placeholder="Buscar exame ou alteração"
-                      value={busca}
-                      onChange={(e) => setBusca(e.target.value)}
-                    />
-                  </div>
-                  <Select value={tipo} onValueChange={setTipo}>
-                    <SelectTrigger className="w-[210px] bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={TODOS}>Todos os tipos de exame</SelectItem>
-                      {TIPOS_EXAME.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {t}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <label className="flex items-center gap-2 text-sm text-gray-700">
-                    <Checkbox
-                      className="border-gray-400"
-                      checked={mostrarDesativadas}
-                      onCheckedChange={(marcado) => setMostrarDesativadas(marcado === true)}
-                    />
-                    Mostrar desativadas ({desativadas})
-                  </label>
-                  <span className="text-sm text-gray-500">{regrasVisiveis.length} regras</span>
+          <main className="p-4 md:p-6 lg:p-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+              {/* Empresas: lista à esquerda, o Protocolo BR MED fixo no topo */}
+              <aside className="lg:sticky lg:top-6 lg:w-56 shrink-0" aria-label="Empresas">
+                <div className="flex items-center justify-between px-1 pb-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-white/60">Empresas</span>
                   <Button
-                    size="sm"
-                    className="ml-auto"
-                    onClick={() => {
-                      setRegraEmEdicao(null);
-                      setFormularioAberto(true);
-                    }}
+                    size="icon-sm"
+                    variant="ghost"
+                    className="text-white hover:bg-white/10 hover:text-white"
+                    title="Nova empresa"
+                    aria-label="Nova empresa"
+                    onClick={() => setEmpresaDialog("nova")}
                   >
-                    <RiAddLine /> Nova regra
+                    <RiAddLine />
                   </Button>
                 </div>
+                {carregando ? (
+                  <p className="px-1 text-sm text-white/70">Carregando...</p>
+                ) : (
+                  <nav className="space-y-1">
+                    <ItemEmpresa
+                      ativo={empresaId === PROTOCOLO_BRMED}
+                      nome="Protocolo BR MED"
+                      detalhe="Empresas sem regra própria"
+                      onClick={() => setEmpresaId(PROTOCOLO_BRMED)}
+                    />
+                    <div className="mx-1 my-2 h-px bg-white/15" aria-hidden />
+                    {empresas.map((e) => (
+                      <ItemEmpresa
+                        key={e.id}
+                        ativo={e.id === empresaId}
+                        nome={e.nome}
+                        detalhe={
+                          !e.ativo
+                            ? "Desativada"
+                            : dataCurta(e.atualizado_em)
+                              ? `Atualizada ${dataCurta(e.atualizado_em)}`
+                              : undefined
+                        }
+                        qtd={e.regras_ativas}
+                        apagado={!e.ativo}
+                        onClick={() => setEmpresaId(e.id)}
+                      />
+                    ))}
+                  </nav>
+                )}
+              </aside>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-50 border-b">
-                      <tr>
-                        {["Exame", "Alteração", "Reter ASO", "Encaminhar", "Comunicado", "Tipos de exame", "Referência / observação", ""].map(
-                          (t) => (
-                            <th
-                              key={t}
-                              className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap"
-                            >
-                              {t}
-                            </th>
-                          ),
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {regrasVisiveis.map((r) => (
-                        <tr key={r.id} className={cn("align-top", !r.ativo && "bg-gray-50 text-gray-400")}>
-                          <td className="px-4 py-3 font-medium text-gray-900 min-w-[160px]">
-                            {r.exame}
-                            {!r.ativo && (
-                              <Badge variant="secondary" className="ml-2">
-                                Desativada
-                              </Badge>
+              <div className="min-w-0 flex-1 space-y-6">
+                {empresaId === PROTOCOLO_BRMED && <PainelProtocolo />}
+
+                {detalhe && (
+                  <div className="bg-white rounded-xl shadow">
+                    <div className="flex flex-wrap items-start justify-between gap-4 px-6 pt-5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-2xl font-bold text-gray-900">{detalhe.nome}</h2>
+                          {!detalhe.ativo && <Badge variant="secondary">Desativada</Badge>}
+                        </div>
+                        <p className="mt-1 text-sm text-gray-600">
+                          Termo para reter: <strong>{detalhe.termo_reter ?? "não informado"}</strong>
+                          <span className="mx-2 text-gray-300">·</span>
+                          Atualizada em {dataHora(detalhe.atualizado_em)}
+                          {detalhe.atualizado_por_email ? ` por ${detalhe.atualizado_por_email}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setHistorico({ titulo: detalhe.nome })}>
+                          <RiHistoryLine /> Histórico
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setEmpresaDialog("editar")}>
+                          <RiEditLine /> Editar empresa
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setRegraEmEdicao(null);
+                            setFormularioAberto(true);
+                          }}
+                        >
+                          <RiAddLine /> Nova regra
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="mx-6 mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
+                      <span className="flex items-center gap-2">
+                        <RiInformationLine size={16} className="text-gray-400" />
+                        O que a empresa pede quando o exame vem alterado.
+                      </span>
+                      <span className="flex items-center gap-2 text-xs">
+                        <Acao rotulo="pede" valor={true} />
+                        <Acao rotulo="não pede" valor={false} />
+                        <Acao rotulo="não define: o médico decide" valor={null} />
+                      </span>
+                    </div>
+
+                    {/* Filtros */}
+                    <div className="flex flex-wrap items-center gap-3 px-6 py-4">
+                      <div className="relative w-full max-w-xs">
+                        <RiSearchLine className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                        <Input
+                          className="pl-8"
+                          placeholder="Buscar exame ou alteração"
+                          value={busca}
+                          onChange={(e) => setBusca(e.target.value)}
+                        />
+                      </div>
+                      <div className="inline-flex rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Filtro rápido">
+                        {FILTROS.map(([id, rotulo]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={filtro === id}
+                            onClick={() => setFiltro(id)}
+                            className={cn(
+                              "rounded-md px-3 py-1 text-sm transition-colors",
+                              filtro === id ? "bg-white font-medium text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
                             )}
-                          </td>
-                          <td className="px-4 py-3 min-w-[200px]">
-                            {r.alteracao}
-                            {r.escopo && <div className="mt-1 text-xs text-gray-500">Escopo: {r.escopo}</div>}
-                            {r.avaliar_individualmente && (
-                              <div className="mt-1 text-xs text-amber-700">Avaliar individualmente</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <Marca valor={r.reter_aso} />
-                            {r.termo && <div className="text-xs text-gray-500">{r.termo}</div>}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Marca valor={r.encaminhar} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <Marca valor={r.comunicado} />
-                          </td>
-                          <td className="px-4 py-3 min-w-[140px] text-gray-700">
-                            {r.tipos_exame ? r.tipos_exame.join(", ") : <span className="text-gray-400">Todos</span>}
-                            {r.atividades && (
-                              <div className="mt-1 text-xs text-gray-500">Só {r.atividades.map(rotuloAtividade).join(", ")}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 min-w-[220px] max-w-[360px] text-gray-700">
-                            {r.pendente ? (
-                              <Badge variant="secondary" className="mb-1 bg-red-50 text-red-800">Pendente: sem critério</Badge>
-                            ) : (
-                              r.modo === "manual" && (
-                                <Badge variant="secondary" className="mb-1 bg-amber-50 text-amber-900">Manual: o médico confere</Badge>
-                              )
-                            )}
-                            {(r.referencia_gerada ?? r.referencia) && (
-                              <div className="font-medium">{r.referencia_gerada ?? r.referencia}</div>
-                            )}
-                            {r.observacao && <div className="text-xs text-gray-500 mt-0.5">{r.observacao}</div>}
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-right">
+                          >
+                            {rotulo} <span className="text-gray-400">{regrasDaBusca.filter(doFiltro[id]).length}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="ml-auto flex items-center gap-3">
+                        <Select value={tipo} onValueChange={setTipo}>
+                          <SelectTrigger className="w-[210px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={TODOS}>Todos os tipos de exame</SelectItem>
+                            {TIPOS_EXAME.map((t) => (
+                              <SelectItem key={t} value={t}>
+                                {t}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <label className="flex items-center gap-2 text-sm text-gray-600 whitespace-nowrap">
+                          <Checkbox
+                            className="border-gray-400"
+                            checked={mostrarDesativadas}
+                            onCheckedChange={(marcado) => setMostrarDesativadas(marcado === true)}
+                          />
+                          Desativadas ({desativadas})
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto border-t">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b">
+                            {["Exame", "Alteração", "Conduta", "Aplica-se a", "Critério / observação", ""].map((t) => (
+                              <th
+                                key={t}
+                                className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 whitespace-nowrap first:pl-6"
+                              >
+                                {t}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {regrasVisiveis.map((r) => (
+                            <tr key={r.id} className={cn("align-top hover:bg-gray-50/60", !r.ativo && "bg-gray-50 text-gray-400")}>
+                              <td className="py-3.5 pl-6 pr-4 font-semibold text-gray-900 min-w-[140px]">
+                                {nomeExame(r.exame)}
+                                {!r.ativo && (
+                                  <Badge variant="secondary" className="ml-2">
+                                    Desativada
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 min-w-[160px] text-gray-700">
+                                {r.alteracao}
+                                {r.escopo && <div className="mt-1 text-xs text-gray-500">Escopo: {r.escopo}</div>}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="flex gap-1.5">
+                                  <Acao rotulo="Reter" valor={r.reter_aso} />
+                                  <Acao rotulo="Encaminhar" valor={r.encaminhar} />
+                                  <Acao rotulo="Comunicar" valor={r.comunicado} />
+                                  {r.avaliar_individualmente && (
+                                    <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                      Avaliar individualmente
+                                    </span>
+                                  )}
+                                </div>
+                                {r.termo && <div className="mt-1 text-xs text-gray-500">{r.termo}</div>}
+                              </td>
+                              <td className="px-4 py-3.5 min-w-[110px] text-gray-700">
+                                {r.tipos_exame ? r.tipos_exame.join(", ") : <span className="text-gray-500">Todos</span>}
+                                {r.atividades && (
+                                  <div className="mt-0.5 text-xs text-gray-500">Só {r.atividades.map(rotuloAtividade).join(", ")}</div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 min-w-[200px] max-w-[320px] text-gray-700">
+                                {r.pendente ? (
+                                  <Badge variant="secondary" className="mb-1 bg-red-50 text-red-800">Pendente: sem critério</Badge>
+                                ) : (
+                                  r.modo === "manual" && (
+                                    <Badge variant="secondary" className="mb-1 bg-amber-50 text-amber-900">Manual: o médico confere</Badge>
+                                  )
+                                )}
+                                {(r.referencia_gerada ?? r.referencia) && (
+                                  <div className="text-gray-900">{r.referencia_gerada ?? r.referencia}</div>
+                                )}
+                                {r.observacao && <div className="mt-0.5 text-xs text-gray-500">{r.observacao}</div>}
+                              </td>
+                              <td className="py-3 pl-2 pr-4 whitespace-nowrap text-right">
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  title="Editar"
+                                  aria-label="Editar regra"
+                                  onClick={() => {
+                                    setRegraEmEdicao(r);
+                                    setFormularioAberto(true);
+                                  }}
+                                >
+                                  <RiEditLine />
+                                </Button>
+                                <MenuLinha
+                                  ativo={r.ativo}
+                                  salvando={salvando}
+                                  onHistorico={() =>
+                                    setHistorico({
+                                      titulo: `${r.exame}: ${r.alteracao}`,
+                                      entidade: "regra",
+                                      registro_id: String(r.id),
+                                    })
+                                  }
+                                  onAlternar={() => alternarRegra(r)}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                          {regrasVisiveis.length === 0 && (
+                            <tr>
+                              <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                                Nenhuma regra com esses filtros.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {detalhe && (
+                  <div className="bg-white rounded-xl shadow">
+                    <div className="flex items-center justify-between px-6 pt-5 pb-2">
+                      <h3 className="text-base font-semibold text-gray-900">Observações gerais</h3>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setObsEmEdicao(null);
+                          setObsDialogAberto(true);
+                        }}
+                      >
+                        <RiAddLine /> Nova observação
+                      </Button>
+                    </div>
+                    <ul className="px-6 pb-4">
+                      {obsVisiveis.map((o) => (
+                        <li
+                          key={o.id}
+                          className={cn("flex items-start gap-3 py-2 text-sm text-gray-700", !o.ativo && "text-gray-400")}
+                        >
+                          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-gray-400" aria-hidden />
+                          <p className="flex-1 whitespace-pre-line">{o.texto}</p>
+                          <div className="flex shrink-0 items-start">
                             <Button
                               variant="ghost"
                               size="icon-sm"
                               title="Editar"
+                              aria-label="Editar observação"
                               onClick={() => {
-                                setRegraEmEdicao(r);
-                                setFormularioAberto(true);
+                                setObsEmEdicao(o);
+                                setObsDialogAberto(true);
                               }}
                             >
                               <RiEditLine />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="Histórico"
-                              onClick={() =>
-                                setHistorico({
-                                  titulo: `${r.exame}: ${r.alteracao}`,
-                                  entidade: "regra",
-                                  registro_id: String(r.id),
-                                })
+                            <MenuLinha
+                              ativo={o.ativo}
+                              salvando={salvando}
+                              onHistorico={() =>
+                                setHistorico({ titulo: "Observação geral", entidade: "observacao", registro_id: String(o.id) })
                               }
-                            >
-                              <RiHistoryLine />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={salvando}
-                              onClick={() => alternarRegra(r)}
-                            >
-                              {r.ativo ? "Desativar" : "Reativar"}
-                            </Button>
-                          </td>
-                        </tr>
+                              onAlternar={() => alternarObs(o)}
+                            />
+                          </div>
+                        </li>
                       ))}
-                      {regrasVisiveis.length === 0 && (
-                        <tr>
-                          <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
-                            Nenhuma regra com esses filtros.
-                          </td>
-                        </tr>
+                      {obsVisiveis.length === 0 && (
+                        <li className="py-4 text-center text-sm text-gray-500">Nenhuma observação geral.</li>
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </ul>
+                  </div>
+                )}
               </div>
-            )}
-
-            {detalhe && (
-              <div className="bg-white rounded-lg shadow">
-                <div className="flex items-center justify-between border-b px-6 py-4">
-                  <h3 className="text-base font-semibold text-gray-900">Observações gerais</h3>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setObsEmEdicao(null);
-                      setObsDialogAberto(true);
-                    }}
-                  >
-                    <RiAddLine /> Nova observação
-                  </Button>
-                </div>
-                <ol className="divide-y">
-                  {obsVisiveis.map((o) => (
-                    <li key={o.id} className={cn("flex gap-4 px-6 py-3 text-sm", !o.ativo && "bg-gray-50 text-gray-400")}>
-                      <p className="flex-1 whitespace-pre-line">{o.texto}</p>
-                      <div className="flex shrink-0 items-start gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title="Editar"
-                          onClick={() => {
-                            setObsEmEdicao(o);
-                            setObsDialogAberto(true);
-                          }}
-                        >
-                          <RiEditLine />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title="Histórico"
-                          onClick={() =>
-                            setHistorico({ titulo: "Observação geral", entidade: "observacao", registro_id: String(o.id) })
-                          }
-                        >
-                          <RiHistoryLine />
-                        </Button>
-                        <Button variant="ghost" size="sm" disabled={salvando} onClick={() => alternarObs(o)}>
-                          {o.ativo ? "Desativar" : "Reativar"}
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                  {obsVisiveis.length === 0 && (
-                    <li className="px-6 py-6 text-center text-sm text-gray-500">Nenhuma observação geral.</li>
-                  )}
-                </ol>
-              </div>
-            )}
+            </div>
           </main>
         </SidebarInset>
       </SidebarProvider>

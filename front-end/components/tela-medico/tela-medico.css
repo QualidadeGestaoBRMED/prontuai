@@ -176,40 +176,47 @@
 .tm .sugg ul { margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; /* preflight */ }
 .tm .sugg li + li { margin-top: 3px; }
 .tm .sugg .eff { color: var(--muted-fg); }
-/* O que as regras pedem (contrato v6): exame e valor lido de cada regra, encaminhar, comunicar, regras manuais. */
-.tm .regras-lista { margin: 10px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; list-style: disc; }
-.tm .regras-lista li + li { margin-top: 6px; }
-.tm .regras-lista .eff { color: var(--muted-fg); }
+/* Regra que disparou, em uma linha: critério → etiquetas com o que ela pede (simplificação de 09/12/2026). */
+.tm .regra-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 13px; color: var(--muted-fg); }
+.tm .regra-linha svg.i { width: 13px; height: 13px; }
+.tm .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+.tm .chip.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.tm .chip.sec { background: var(--secondary-soft); color: var(--secondary); box-shadow: inset 0 0 0 1px var(--secondary-line); }
+.tm .chip.neutro { background: var(--canvas); color: var(--foreground); }
+.tm .chip.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.tm .aviso-laudo { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px; border-radius: 6px; background: #fff7ed; color: var(--warn-fg); font-size: 12.5px; }
+.tm .aviso-laudo svg.i { width: 13px; height: 13px; color: var(--warn-icon); }
+.tm .regras-manuais { margin: 4px 0 0; padding-left: 16px; list-style: disc; font-size: 13px; color: var(--muted-fg); }
+.tm .regras-manuais li + li { margin-top: 2px; }
 .tm .sugg-expl.junto { margin-top: 0; font-size: 13px; }
 .tm .sugg .exig-hint { margin-top: 4px; }
-.tm .regra-aviso { display: block; margin-top: 2px; font-size: 12px; color: var(--warn-fg); }
-.tm .regra-manual { display: block; margin-top: 2px; color: var(--muted-fg); }
-.tm .sugg.regras { background: transparent; border-bottom: 1px solid var(--line); }
-.tm .sugg.regras .eyebrow { color: var(--foreground); }
-.tm .sugg.regras .eyebrow svg.i { fill: none; stroke: currentColor; color: var(--warn-icon); }
-.tm .sugg.regras details.more ul { margin-top: 2px; }
-/* O que as regras pedem: cada seção e cada exame da regra manual abrem no clique (09/12/2026). */
-.tm details.secao { border-top: 1px solid var(--line); }
-.tm details.secao:first-of-type { margin-top: 8px; }
-.tm details.secao > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 9px 0;
-  font-size: 12px; font-weight: 600; color: var(--muted-fg); }
-.tm details.secao > summary::-webkit-details-marker { display: none; }
-.tm details.secao > summary:hover { color: var(--foreground); }
-.tm details.secao > summary .qtd { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--line);
-  color: var(--foreground); font-size: 11px; line-height: 18px; text-align: center; }
-.tm details.secao > .secao-corpo { padding: 0 0 10px 20px; }
-.tm details.secao > .secao-corpo > ul { margin-top: 0; }
-.tm details.item-regra > summary { list-style: none; cursor: pointer; display: flex; align-items: flex-start; gap: 6px; }
-.tm details.item-regra > summary::-webkit-details-marker { display: none; }
-.tm details.item-regra > summary svg.i { flex: none; margin-top: 3px; }
-.tm details.secao > summary svg.i,
-.tm details.item-regra > summary svg.i { width: 14px; height: 14px; transition: transform .15s; }
-.tm details.secao[open] > summary svg.i,
-.tm details.item-regra[open] > summary svg.i { transform: rotate(90deg); }
-.tm details.item-regra .regra-aviso { margin-left: 20px; }
-.tm details.item-regra ul.regra-manual { margin: 4px 0 0 20px; padding-left: 16px; list-style: circle; }
-.tm details.item-regra ul.regra-manual li + li { margin-top: 4px; }
-.tm .regras-lista > li:has(> details.item-regra) { list-style: none; margin-left: -18px; }
+/* Encaminhamento e comunicado na coluna da decisão. */
+.tm .resumo-acoes { margin: 14px 0 0; display: grid; gap: 8px; }
+.tm .resumo-acoes dt { font-size: 12px; color: var(--muted-fg); }
+.tm .resumo-acoes dd { margin: 0; font-weight: 600; font-size: 14px; }
+
+/* Grupos da revisão e linhas recolhidas no fim. */
+.tm .grupo + .grupo { margin-top: 24px; }
+.tm .eyebrow-sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted-fg); }
+.tm .recolhidos { margin-top: 24px; display: grid; gap: 8px; }
+.tm details.recolhido { border-radius: 10px; background: #F7F8F9; border: 1px solid var(--line); }
+.tm details.recolhido > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-size: 13px; }
+.tm details.recolhido > summary::-webkit-details-marker { display: none; }
+.tm details.recolhido > summary b { font-weight: 600; white-space: nowrap; }
+.tm details.recolhido > summary .resumo { min-width: 0; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm details.recolhido > summary > svg.i:last-child { margin-left: auto; width: 14px; height: 14px; color: var(--muted-fg); transition: transform .15s; }
+.tm details.recolhido[open] > summary > svg.i:last-child { transform: rotate(90deg); }
+.tm details.recolhido .mini { width: 20px; height: 20px; flex: none; border-radius: 999px; display: grid; place-items: center; }
+.tm details.recolhido .mini svg.i { width: 12px; height: 12px; stroke-width: 2.6; }
+.tm .mini.ok { background: var(--ok-bg); color: var(--ok-icon); }
+.tm .mini.bad { background: var(--bad-bg); color: var(--bad-icon); }
+.tm .mini.warn { background: var(--warn-bg); color: var(--warn-icon); }
+.tm .mini.neutro { background: var(--line); color: var(--foreground); }
+.tm .recolhido-corpo { padding: 0 14px 12px 14px; }
+.tm .recolhido-corpo .issues { margin: 0; }
+.tm .recolhido-corpo .kv { margin-top: 4px; }
+.tm .regras-outras { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.tm .regras-outras > li + li { margin-top: 8px; }
 
 .tm .decide { padding: 18px 24px 20px; }
 .tm .decide h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
@@ -284,3 +291,94 @@
 /* Regra da empresa ao lado da faixa do laudo ("Regra Modec: ACIMA DE 350 mg/dL"); disparou = em vermelho. */
 .tm .cli { color: var(--secondary); font-size: 12.5px; }
 .tm .cli.hit { color: var(--bad-fg); font-weight: 600; }
+
+/* Regras manuais além das primeiras, ou todas quando uma regra automática já decide o exame. */
+.tm details.mais-regras { margin-top: 4px; font-size: 13px; }
+.tm details.mais-regras > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--muted-fg); }
+.tm details.mais-regras > summary::-webkit-details-marker { display: none; }
+.tm details.mais-regras > summary:hover { color: var(--foreground); }
+.tm details.mais-regras > summary svg.i { width: 13px; height: 13px; transition: transform .15s; }
+.tm details.mais-regras[open] > summary svg.i { transform: rotate(90deg); }
+.tm .aviso-laudo + .aviso-laudo { margin-left: 6px; }
+/* O resumo da linha recolhida corta com reticências em vez de alargar a coluna. */
+.tm .recolhidos > details.recolhido { min-width: 0; }
+.tm details.recolhido > summary { min-width: 0; }
+
+/*
+ * Limpeza visual (10/12/2026): a mesma informação com menos peso. Ícone sem círculo, "Pág." sem moldura,
+ * o que a regra pede em texto em vez de etiquetas, "Corrigir leitura" ao passar o mouse e as linhas recolhidas
+ * num bloco só.
+ */
+.tm .issue { grid-template-columns: 18px minmax(0, 1fr) auto; gap: 1px 12px; padding: 11px 12px; }
+.tm .ico, .tm .ico.bad, .tm .ico.warn, .tm .ico.ok { width: 18px; height: 22px; border-radius: 0; background: none; }
+.tm .ico svg.i { width: 15px; height: 15px; stroke-width: 2.2; }
+.tm .issue .name { font-size: 14.5px; line-height: 22px; }
+.tm .issue .detail { margin-top: 0; font-size: 13.5px; }
+.tm .issue .detail .val { font-weight: 500; }
+
+.tm .page-btn { height: 24px; padding: 0 6px; border: 0; background: none; color: var(--muted-fg); font-size: 12px; font-weight: 500; }
+.tm .page-btn:hover { background: var(--secondary-soft); color: var(--secondary); }
+.tm .page-btn svg.i { width: 13px; height: 13px; }
+
+/* Corrigir leitura: embaixo do "Pág.", aparece ao passar o mouse ou com o foco do teclado; aberto, ocupa a linha. */
+.tm .issue .fix { grid-column: 3; grid-row: 2; justify-self: end; margin-top: 0; opacity: 0; transition: opacity .12s; }
+.tm .issue:hover .fix, .tm .issue:focus-within .fix { opacity: 1; }
+.tm .issue .fix:has(select) { grid-column: 2 / 4; grid-row: auto; justify-self: start; margin-top: 6px; opacity: 1; }
+.tm .issue .fix .link { font-size: 12px; }
+
+/* O que a regra pede: texto separado por ponto; só reter e inapto em vermelho. */
+.tm .regra-linha { margin-top: 2px; gap: 2px 6px; font-size: 12.5px; }
+.tm .chip, .tm .chip.bad, .tm .chip.sec, .tm .chip.neutro, .tm .chip.warn { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: 12.5px; line-height: inherit; }
+.tm .chip.bad { color: var(--bad-fg); font-weight: 600; }
+.tm .chip.sec, .tm .chip.neutro { color: var(--foreground); }
+.tm .chip.warn { color: var(--warn-fg); }
+.tm .chip + .chip::before { content: "·"; margin-right: 6px; color: var(--muted-fg); font-weight: 400; }
+
+.tm .aviso-laudo { display: flex; width: fit-content; margin-top: 2px; padding: 0; background: none; font-size: 12.5px; }
+.tm .aviso-laudo + .aviso-laudo { margin-left: 0; }
+.tm .regras-manuais { margin-top: 2px; font-size: 12.5px; }
+.tm details.mais-regras { margin-top: 2px; font-size: 12.5px; }
+
+/* Contagem do grupo sem pílula colorida. */
+.tm .eyebrow .badge { padding: 0; background: none; color: var(--foreground); font-size: 12px; font-weight: 600; }
+
+/* Linhas recolhidas: um bloco com divisórias, ícone sem círculo. */
+.tm .recolhidos { gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tm details.recolhido { border: 0; border-radius: 0; background: none; }
+.tm details.recolhido + details.recolhido { border-top: 1px solid var(--line); }
+.tm details.recolhido > summary { padding: 9px 14px; }
+.tm details.recolhido > summary:hover { background: #F7F8F9; }
+.tm details.recolhido .mini, .tm .mini.ok, .tm .mini.bad, .tm .mini.warn, .tm .mini.neutro { width: 16px; height: 16px; background: none; }
+.tm details.recolhido .mini svg.i { width: 14px; height: 14px; stroke-width: 2.2; }
+.tm .mini.neutro { color: var(--muted-fg); }
+
+/* Coluna da decisão: o resumo de encaminhamento/comunicado mais leve. */
+.tm .resumo-acoes { gap: 6px; margin-top: 12px; }
+.tm .resumo-acoes dd { font-weight: 500; font-size: 13.5px; }
+/* Ações iguais em todas as regras: ficam só no título do grupo; em cada exame, só o critério. */
+.tm .acoes-grupo { margin: -4px 0 6px; }
+.tm .acoes-no-titulo .issues .regra-linha > svg.i, .tm .acoes-no-titulo .issues .regra-linha > .chip { display: none; }
+/* Divisória reta entre exames (o raio da linha ativa curvava as pontas). */
+.tm .issue { border-radius: 0; }
+/* Referência ao lado do valor: a da empresa quando ela tem limite próprio, senão a do laudo. */
+.tm .issue .ref { color: var(--muted-fg); }
+
+/* Regra só com as ações (o limite já está ao lado do valor): some quando as ações estão no título do grupo. */
+.tm .acoes-no-titulo .issues .regra-linha:not(:has(.crit)) { display: none; }
+/* "Conferir no laudo" expansivo: o título com os nomes dos exames, fechado por padrão. */
+.tm details.grupo-expansivo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; margin: 0 -12px; border-radius: 8px; }
+.tm details.grupo-expansivo > summary::-webkit-details-marker { display: none; }
+.tm details.grupo-expansivo > summary:hover { background: #F7F8F9; }
+.tm details.grupo-expansivo > summary .eyebrow { margin: 0; }
+.tm details.grupo-expansivo > summary .resumo { flex: 1 1 200px; min-width: 0; color: var(--foreground); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm details.grupo-expansivo > summary > svg.i { width: 14px; height: 14px; color: var(--muted-fg); transition: transform .15s; }
+.tm details.grupo-expansivo[open] > summary > svg.i { transform: rotate(90deg); }
+.tm details.grupo-expansivo[open] > summary .resumo { visibility: hidden; }
+.tm details.grupo-expansivo > .issues { margin-top: 4px; }
+.tm details.grupo-expansivo > summary .resumo.alerta { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; color: var(--warn-fg); font-weight: 600; font-size: 12.5px; }
+.tm details.grupo-expansivo > summary .resumo.alerta svg.i { width: 14px; height: 14px; color: var(--warn-icon); }
+.tm details.grupo-expansivo[open] > summary .resumo { display: none; }
+.tm details.grupo-expansivo > summary > svg.i:last-child { margin-left: auto; }
+/* Seta do parâmetro que vai para o lado oposto ao do exame. */
+.tm .issue .dir-ico { display: inline-flex; vertical-align: -2px; color: var(--bad-icon); }
+.tm .issue .dir-ico svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
