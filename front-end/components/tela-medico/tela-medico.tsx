@@ -1061,13 +1061,21 @@ export function TelaMedico({
                   </details>
                 )}
                 {outrasAlteracoes.length > 0 && (
-                  <div className="grupo">
-                    <h2 className="eyebrow">
-                      {acionam.length || totalConferir ? "Outras alterações" : "Pontos de atenção"}{" "}
-                      <span className="badge bad">{outrasAlteracoes.length}</span>
-                    </h2>
+                  // Expansível como o "Conferir no laudo" (10/12/2026): com outros grupos na tela, vem fechado com os
+                  // nomes dos exames no resumo; sozinho ("Pontos de atenção"), vem aberto para não esconder o caso.
+                  <details className="grupo grupo-expansivo" open={!(acionam.length || totalConferir)}>
+                    <summary>
+                      <h2 className="eyebrow">
+                        {acionam.length || totalConferir ? "Outras alterações" : "Pontos de atenção"}{" "}
+                        <span className="badge bad">{outrasAlteracoes.length}</span>
+                      </h2>
+                      <span className="resumo">
+                        {outrasAlteracoes.map((i) => nomeExame(i.p.exame)).join(" · ")}
+                      </span>
+                      <Icone nome="chev" />
+                    </summary>
                     <ul className="issues">{outrasAlteracoes.map(renderItem)}</ul>
-                  </div>
+                  </details>
                 )}
                 {!acionam.length && !totalConferir && !outrasAlteracoes.length && (
                   <div className="grupo">
