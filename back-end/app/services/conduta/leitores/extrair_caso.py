@@ -11,6 +11,8 @@ endocrinologista" entraria como resultado e o modelo aprenderia com o rótulo.
 """
 from __future__ import annotations
 
+import difflib
+import dataclasses
 import re
 import unicodedata
 from typing import Any, Optional
@@ -540,12 +542,34 @@ def _conclusoes(entrada: str) -> dict[str, Any]:
     return out
 
 
+def _linhas_do_layout(md: str, layout: Any, entrada: Optional[str] = None) -> Optional[list]:
+    """O layout do OCR pareado com o texto lido: o leucograma em tabela sai pela posição (normalidade_exames,
+    10/12/2026). O layout casa com o documento inteiro; com `entrada` (sem a conduta, separar_rotulo), cada linha
+    passa a apontar para a linha dela na entrada, e a que saiu fica de fora. Sem layout ou fora do back-end (treino),
+    None: a leitura é só pelo texto."""
+    if not layout or ne.layout_ocr is None:
+        return None
+    try:
+        linhas = ne.layout_ocr.alinhar(md, layout)
+        if not linhas or entrada is None or entrada == md:
+            return linhas
+        de, para = md.split("\n"), entrada.split("\n")
+        novo = {}
+        for bloco in difflib.SequenceMatcher(None, de, para, autojunk=False).get_matching_blocks():
+            for k in range(bloco.size):
+                novo[bloco.a + k] = bloco.b + k
+        return [dataclasses.replace(l, linha_markdown=novo[l.linha_markdown]) for l in linhas if l.linha_markdown in novo]
+    except Exception:  # noqa: BLE001 — layout ruim não impede a leitura pelo texto
+        return None
+
+
 def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str]]:
     """(caso, blocos de conduta). `doc` é a linha do banco (id, data, exames)."""
     entrada, blocos = separar_rotulo(md)
     resultados = []
     # A data do documento acerta a idade do paciente, que escolhe a faixa nas tabelas por idade (09/12/2026).
-    for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data")).items():
+    for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data"),
+                                         linhas=_linhas_do_layout(md, doc.get("layout"), entrada)).items():
         if leitura.valor is None:
             resultados.append({"parametro": chave, "texto": leitura.valor_texto})
         else:

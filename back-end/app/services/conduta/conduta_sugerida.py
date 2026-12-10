@@ -248,10 +248,12 @@ def _travas_da_ficha(linha: dict[str, Any]) -> None:
 
 def features_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                           exames_brnet: Optional[list[str]] = None,
-                          valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None) -> dict[str, Any]:
-    """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento."""
+                          valores_conhecidos: tuple[str, ...] = (), usar_llm: Optional[bool] = None,
+                          layout: Optional[dict] = None) -> dict[str, Any]:
+    """A linha da tabela de features para um documento, a partir do texto do OCR e dos exames do documento.
+    `layout`: o do OCR (documento_layout), para o leucograma em tabela sair pela posição."""
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
-           "exams_brnet": list(exames_brnet or [])}
+           "exams_brnet": list(exames_brnet or []), "layout": layout}
     caso, _ = _ec.extrair_caso(doc, markdown)
     entrada, _ = _ec.separar_rotulo(markdown)
     caso["ficha"] = (_ficha_plana(entrada, valores_conhecidos) if usar_llm is None
@@ -276,7 +278,8 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
 
 def referencias_do_documento(markdown: str, data_documento: Optional[str], exames_ocr: Optional[list[str]] = None,
                              exames_brnet: Optional[list[str]] = None,
-                             regras: Optional["_part.Regras"] = None) -> Optional[dict[str, Any]]:
+                             regras: Optional["_part.Regras"] = None,
+                             layout: Optional[dict] = None) -> Optional[dict[str, Any]]:
     """{empresa, regras}: as regras da empresa do documento com a referência dela (particularidades.referencias_cliente);
     None no documento do Protocolo BR MED. À parte da sugestão porque a abertura com o cálculo guardado não remonta
     as features. Monta as do ASO e dos laudos sem a ficha: tipo de exame e atividades vêm do ASO, e assim nada vai
@@ -287,7 +290,7 @@ def referencias_do_documento(markdown: str, data_documento: Optional[str], exame
     if ident.empresa is None:
         return None
     doc = {"document_id": "doc", "data": data_documento, "exams_ocr": list(exames_ocr or []),
-           "exams_brnet": list(exames_brnet or [])}
+           "exams_brnet": list(exames_brnet or []), "layout": layout}
     caso, _ = _ec.extrair_caso(doc, markdown)
     caso["ficha"] = {}
     return {"empresa": ident.empresa.nome, "regras": _part.referencias_cliente(ident.empresa, _mf.montar_features(caso))}
@@ -442,7 +445,7 @@ def hash_features(features: dict, particularidades: Optional[list] = None,
 def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[str],
             exames_ocr: Optional[list[str]] = None, exames_brnet: Optional[list[str]] = None,
             guardada: Optional[Guardada] = None, valores_conhecidos: tuple[str, ...] = (),
-            regras: Optional["_part.Regras"] = None) -> dict[str, Any]:
+            regras: Optional["_part.Regras"] = None, layout: Optional[dict] = None) -> dict[str, Any]:
     """{conduta_sugerida, motivo_sem_sugestao, versao_modelo, confianca_calibrada, prob_encaminhamento, especialidades}.
 
     Com `guardada`, cada chamada ao ml-exams vira uma linha da trilha (resposta inteira ou falha, com tempo, código e
@@ -477,7 +480,8 @@ def sugerir(markdown: str, data_documento: Optional[str], exames_ausentes: list[
             return {**out, "alteracoes_laudo": alteracoes_laudo(calculo.get("features"), exames_ocr, exames_brnet),
                     "contexto": contexto_do_trabalhador(calculo.get("features"))}
     try:
-        linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos)
+        linha = features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, valores_conhecidos,
+                                      layout=layout)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[CONDUTA] Falha ao montar as features: {type(exc).__name__}")
         return {**base, "motivo_sem_sugestao": "FALHA_NA_LEITURA"}
