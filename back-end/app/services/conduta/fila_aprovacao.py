@@ -24,8 +24,11 @@ Montar as features leva ~0,1 s; o que demora na primeira abertura da Conduta Mé
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import functools
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
@@ -172,6 +175,10 @@ class FilaConduta:
         # Tentativas já refeitas por documento (ml-exams ou ficha sem resposta).
         self._tentativas: dict[str, int] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        # Threads próprias para o cálculo (~20 s cada): no executor padrão do asyncio, que na staging tem 5 threads
+        # (1 CPU), a fila cheia deixava a abertura da conduta e o dashboard esperando thread livre (10/12/2026).
+        # Duas a mais que o paralelo para a abertura que fura a fila não esperar um trabalhador terminar.
+        self._executor: Optional[ThreadPoolExecutor] = None
 
     def iniciar(self) -> None:
         """Chamado no startup: a fila e os eventos nascem no loop da aplicação (primitivas do asyncio ficam presas
@@ -180,6 +187,7 @@ class FilaConduta:
             return
         self._fila = asyncio.Queue()
         self._loop = asyncio.get_running_loop()
+        self._executor = ThreadPoolExecutor(max_workers=self.paralelo + 2, thread_name_prefix="conduta-fila")
         self._tarefas = [asyncio.create_task(self._trabalhar(i)) for i in range(self.paralelo)]
         logger.info(f"[CONDUTA] Fila da aprovação iniciada: {self.paralelo} documento(s) em paralelo")
 
@@ -187,6 +195,9 @@ class FilaConduta:
         for t in (*self._tarefas, *self._avulsas):
             t.cancel()
         await asyncio.gather(*self._tarefas, *self._avulsas, return_exceptions=True)
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
         self._tarefas, self._fila = [], None
         self._avulsas.clear()
         self._pendentes.clear()
@@ -283,12 +294,20 @@ class FilaConduta:
             finally:
                 self._fila.task_done()
 
+    async def _na_thread(self, funcao, *args):
+        """`asyncio.to_thread` nas threads da fila (com o contexto, como ele), não no executor padrão."""
+        if self._executor is None:
+            return await asyncio.to_thread(funcao, *args)
+        contexto = contextvars.copy_context()
+        return await asyncio.get_running_loop().run_in_executor(
+            self._executor, functools.partial(contexto.run, funcao, *args))
+
     async def _calcular(self, document_id: str, quem: str) -> None:
         try:
-            document = await asyncio.to_thread(user_db.get_document_by_id, document_id)
+            document = await self._na_thread(user_db.get_document_by_id, document_id)
             if document is None:
                 return
-            out = await asyncio.to_thread(sugerir_para_documento, document)
+            out = await self._na_thread(sugerir_para_documento, document)
             situacao = (out.get("conduta_sugerida") or {}).get("situacao_aso")
             logger.info(f"[CONDUTA] {quem}: documento {document_id} → "
                         f"{situacao or out.get('motivo_sem_sugestao')} (sugestao_id={out.get('sugestao_id')})")

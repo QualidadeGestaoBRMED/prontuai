@@ -1520,12 +1520,17 @@ class PostgresUserDatabase:
         aprovado_from: Optional[datetime] = None,
         aprovado_to: Optional[datetime] = None,
         origem: Optional[str] = None,
+        situacao_conduta: Optional[str] = None,
     ) -> dict:
         """
         Lista documentos paginados com escopo por role e filtros de fila.
 
         `origem` é o filtro Origem da fila `medico`: "medico" = só os enviados pelo médico, "checagem" = só os
         aprovados pelo revisor. Nas outras filas o enviado pelo médico já não entra.
+
+        `situacao_conduta` é o filtro Situação da fila `medico`, pela decisão gravada em `conduta_decisoes`:
+        "registrado" = com decisão do médico, "aguardando" = sem nenhuma. Na fila `medico`, cada item vem com
+        `conduta_decisao` (a conduta da última decisão).
 
         `uploaded_from`/`uploaded_to` recortam pela data de envio num intervalo
         semiaberto [de, até), em UTC sem fuso — o mesmo formato de
@@ -1649,6 +1654,17 @@ class PostgresUserDatabase:
                     scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
                 elif origem == "checagem":
                     scoped_query = scoped_query.filter(DocumentModel.origem.is_(None))
+                # A decisão do médico fica no banco: Aguardando/Registrado vale depois de recarregar e para os
+                # outros médicos (antes a tela só sabia da decisão tomada nela mesma).
+                com_decisao = (
+                    session.query(CondutaDecisaoModel.id)
+                    .filter(CondutaDecisaoModel.document_id == DocumentModel.id)
+                    .exists()
+                )
+                if situacao_conduta == "registrado":
+                    scoped_query = scoped_query.filter(com_decisao)
+                elif situacao_conduta == "aguardando":
+                    scoped_query = scoped_query.filter(~com_decisao)
 
             if status_filter == "approved":
                 scoped_query = scoped_query.filter(DocumentModel.validation_status == "validated")
@@ -1756,6 +1772,9 @@ class PostgresUserDatabase:
                     .filter(ClinicModel.id.in_(clinic_ids))
                     .all()
                 )
+            decisoes = (
+                self._decisoes_por_documento(session, [m.id for m in models]) if queue == "medico" else {}
+            )
             items = []
             for model in models:
                 document = self._model_to_document(
@@ -1764,6 +1783,7 @@ class PostgresUserDatabase:
                     use_compact_payload=use_compact_payload,
                 )
                 document.clinic_name = clinic_names.get(model.clinic_id)
+                document.conduta_decisao = decisoes.get(model.id)
                 items.append(document)
 
             return {
@@ -2697,6 +2717,28 @@ class PostgresUserDatabase:
         except Exception:
             session.rollback()
             raise
+        finally:
+            session.close()
+
+    @staticmethod
+    def _decisoes_por_documento(session, document_ids: list[str]) -> dict[str, str]:
+        """A conduta da última decisão de cada documento dado (os sem decisão ficam de fora)."""
+        if not document_ids:
+            return {}
+        linhas = (
+            session.query(CondutaDecisaoModel.document_id, CondutaDecisaoModel.situacao_final)
+            .filter(CondutaDecisaoModel.document_id.in_(document_ids))
+            .order_by(CondutaDecisaoModel.document_id, CondutaDecisaoModel.registrado_em.desc())
+            .distinct(CondutaDecisaoModel.document_id)
+            .all()
+        )
+        return {d: s for d, s in linhas}
+
+    def decisoes_por_documento(self, document_ids: list[str]) -> dict[str, str]:
+        """`_decisoes_por_documento` com sessão própria (lista em memória da fila `medico`)."""
+        session = self._get_session()
+        try:
+            return self._decisoes_por_documento(session, document_ids)
         finally:
             session.close()
 

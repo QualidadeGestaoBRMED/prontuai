@@ -199,7 +199,19 @@ def _ficha_plana(entrada: str, valores_conhecidos: tuple[str, ...] = (), usar_ll
     """Ficha da produção (regras + 4o mini nas lacunas, CONDUTA_FICHA_LLM) achatada nas chaves da tabela.
     `usar_llm=False`: só regras (a fila do médico decide sem 4o mini)."""
     llm = CONDUTA_FICHA_LLM if usar_llm is None else usar_llm
-    return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
+    try:
+        return dict(_ficha_plana_cache(entrada, tuple(v for v in valores_conhecidos if v), llm))
+    except _FichaComFalha as falha:
+        return dict(falha.plano)
+
+
+class _FichaComFalha(Exception):
+    """A chamada ao 4o mini falhou: a ficha serve para agora, mas sai do `lru_cache` por exceção (que ele não guarda).
+    Guardada, a nova tentativa da fila receberia a mesma ficha com falha sem chamar o 4o mini de novo (10/12/2026)."""
+
+    def __init__(self, plano: dict[str, Any]):
+        super().__init__("ficha com falha no 4o mini")
+        self.plano = plano
 
 
 @functools.lru_cache(maxsize=512)
@@ -208,10 +220,12 @@ def _ficha_plana_cache(entrada: str, valores_conhecidos: tuple[str, ...], usar_l
     # abertura chamaria o 4o mini de novo (o cache em disco da ficha só existe com FICHA_CACHE_DIR).
     falhas: list[str] = []
     f = _fc.extrair_ficha(entrada, usar_llm=usar_llm, valores_conhecidos=valores_conhecidos, falhas=falhas)
-    # Chamada ao 4o mini que falhou: o resultado serve para agora, mas não é guardado no banco.
+    # Chamada ao 4o mini que falhou: o resultado serve para agora, mas não é guardado no banco nem neste cache.
     falhou = {"llm_falhou": True} if falhas else {}
     if f is None:
-        return {"fonte": "sem_ficha", **falhou}
+        if falhou:
+            raise _FichaComFalha({"fonte": "sem_ficha", **falhou})
+        return {"fonte": "sem_ficha"}
     f = f.model_dump()
     sv = f["sinais_vitais"]
     plano: dict[str, Any] = {
@@ -229,6 +243,8 @@ def _ficha_plana_cache(entrada: str, valores_conhecidos: tuple[str, ...], usar_l
         plano[f"familiar_{k}"] = c["valor"]
     for k, c in f["medicamentos"].items():
         plano[f"medicamento_{k}"] = c["valor"]
+    if falhou:
+        raise _FichaComFalha(plano)
     return plano
 
 

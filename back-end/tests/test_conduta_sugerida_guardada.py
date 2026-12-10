@@ -204,6 +204,31 @@ def test_falha_do_4o_mini_nao_fica_guardada(monkeypatch, chamadas):
     assert vistos == [True] and len(memoria.calculos) == 1
 
 
+def test_nova_tentativa_chama_o_4o_mini_de_novo_sem_reiniciar(monkeypatch, chamadas):
+    """A fila tenta de novo depois de 300 s, no mesmo processo: a ficha com falha não pode sair do cache em memória,
+    senão a nova tentativa recebe a mesma falha sem chamar o 4o mini e o cálculo nunca é guardado (10/12/2026)."""
+    falhar = {"agora": True}
+    vistos = []
+
+    def extrair_falso(texto, *, usar_llm=True, valores_conhecidos=(), falhas=None):
+        vistos.append(usar_llm)
+        if falhar["agora"]:
+            falhas.append("APITimeoutError")
+        return None
+
+    monkeypatch.setattr(cs, "CONDUTA_FICHA_LLM", True)
+    monkeypatch.setattr(cs._fc, "extrair_ficha", extrair_falso)
+    memoria = Memoria()
+    primeira = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert primeira["ficha_llm_falhou"] and not memoria.calculos
+    falhar["agora"] = False
+    segunda = cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert vistos == [True, True]
+    assert not segunda["ficha_llm_falhou"] and len(memoria.calculos) == 1
+    cs.sugerir(MD, "2026-11-25", [], [], [], memoria)
+    assert vistos == [True, True]  # a ficha boa fica no cache
+
+
 def test_sem_a_tabela_de_calculos_a_sugestao_continua_saindo(chamadas):
     class SemTabela(Memoria):
         def ler_calculo(self, entrada_hash):

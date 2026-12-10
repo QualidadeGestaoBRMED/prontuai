@@ -94,6 +94,9 @@ const SEM_SUGESTAO_CARREGADA: Sugestao = {
   contexto_trabalhador: null,
 }
 
+/** Quanto o médico fica no documento antes de a sugestão ser pedida (passar pelas setas não pede). */
+const ESPERA_ANTES_DA_CONDUTA_MS = 350
+
 /** A conduta sugerida pelo modelo (`GET /v1/documents/{id}/conduta-sugerida`); null enquanto calcula. */
 function useCondutaSugerida(documentoId: string | null): Sugestao | null {
   const [sugestao, setSugestao] = useState<Sugestao | null>(null)
@@ -101,7 +104,10 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
     setSugestao(null)
     if (!documentoId) return
     let ativo = true
-    authFetch(API_ENDPOINTS.DOCUMENT_CONDUTA_SUGERIDA(documentoId))
+    const controle = new AbortController()
+    // Pedido só depois de o médico parar no documento: passando pelas setas, cada GET gravava uma exibição na
+    // trilha e podia disparar o cálculo da conduta de um documento que ele nem olhou.
+    const buscar = () => authFetch(API_ENDPOINTS.DOCUMENT_CONDUTA_SUGERIDA(documentoId), { signal: controle.signal })
       .then(async (resposta) => {
         if (!resposta.ok) throw new Error(String(resposta.status))
         const dados = await resposta.json()
@@ -139,8 +145,11 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
         // Rota ou modelo fora do ar: a tela abre sem sugestão, com a mensagem de indisponível.
         if (ativo) setSugestao(SEM_SUGESTAO_CARREGADA)
       })
+    const espera = window.setTimeout(() => buscar(), ESPERA_ANTES_DA_CONDUTA_MS)
     return () => {
       ativo = false
+      window.clearTimeout(espera)
+      controle.abort()
     }
   }, [documentoId])
   return sugestao

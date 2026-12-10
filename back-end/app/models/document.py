@@ -162,6 +162,9 @@ class Document(BaseModel):
     reenvio_de: Optional[str] = None
     # "medico" = enviado pelo médico na Conduta Médica, sem Checagem (migration 026). None = envio de clínica.
     origem: Optional[str] = None
+    # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
+    # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
+    conduta_decisao: Optional[str] = None
     # Nome do arquivo como ele existe no armazenamento (e, portanto, no Drive):
     # "<uuid-do-upload>_<nome-sanitizado>.pdf". É o que Qualidade e Gestão
     # precisa para localizar o PDF no arquivo morto — o `id` do documento NÃO

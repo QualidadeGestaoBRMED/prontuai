@@ -200,6 +200,7 @@ def _in_memory_paged_documents(
     aprovado_from: datetime | None = None,
     aprovado_to: datetime | None = None,
     origem: str | None = None,
+    situacao_conduta: str | None = None,
 ) -> dict[str, Any]:
     normalized_search = (search or "").strip().lower()
 
@@ -276,6 +277,15 @@ def _in_memory_paged_documents(
             filtered = [d for d in filtered if getattr(d, "origem", None) == "medico"]
         elif origem == "checagem":
             filtered = [d for d in filtered if getattr(d, "origem", None) != "medico"]
+        # A decisão gravada do médico: a coluna Situação e o filtro Aguardando/Registrado.
+        por_documento = getattr(user_db, "decisoes_por_documento", None)
+        decisoes = por_documento([d.id for d in filtered]) if callable(por_documento) and filtered else {}
+        for d in filtered:
+            d.conduta_decisao = decisoes.get(d.id)
+        if situacao_conduta == "registrado":
+            filtered = [d for d in filtered if d.conduta_decisao]
+        elif situacao_conduta == "aguardando":
+            filtered = [d for d in filtered if not d.conduta_decisao]
 
     if status_filter == "approved":
         filtered = [d for d in filtered if d.validation_status == "validated"]
@@ -376,6 +386,11 @@ async def list_documents_paged(
         Query(pattern="^(medico|checagem)$",
               description="Fila medico: medico = enviados pelo médico; checagem = aprovados pelo revisor"),
     ] = None,
+    situacao_conduta: Annotated[
+        str | None,
+        Query(pattern="^(aguardando|registrado)$",
+              description="Fila medico: registrado = com decisão do médico; aguardando = sem decisão"),
+    ] = None,
 ):
     """
     Lista documentos com paginação e filtros server-side.
@@ -428,6 +443,7 @@ async def list_documents_paged(
                 aprovado_from=aprovado_from,
                 aprovado_to=aprovado_to,
                 origem=origem,
+                situacao_conduta=situacao_conduta,
             )
         else:
             docs = _load_documents(
@@ -454,6 +470,7 @@ async def list_documents_paged(
                 aprovado_from=aprovado_from,
                 aprovado_to=aprovado_to,
                 origem=origem,
+                situacao_conduta=situacao_conduta,
             )
 
         items = payload.get("items", [])

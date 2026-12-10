@@ -281,3 +281,25 @@ def test_retomar_sem_banco_nao_quebra_o_startup(monkeypatch):
         return entraram
 
     assert asyncio.run(caso()) == 0
+
+
+def test_calculo_roda_nas_threads_da_fila_e_nao_no_executor_padrao(ambiente, monkeypatch):
+    """A fila cheia não pode ocupar o executor padrão do asyncio (5 threads com 1 CPU): ali rodam a abertura da
+    conduta e o dashboard."""
+    nomes = []
+    original = fa.sugerir_para_documento
+
+    def sugerir(document):
+        nomes.append(threading.current_thread().name)
+        return original(document)
+
+    monkeypatch.setattr(fa, "sugerir_para_documento", sugerir)
+
+    async def caso():
+        fila = fa.FilaConduta(paralelo=2)
+        await _rodar(fila, ["a", "b", "c"])
+        await fila.parar()
+        assert fila._executor is None
+
+    asyncio.run(caso())
+    assert nomes and all(n.startswith("conduta-fila") for n in nomes)

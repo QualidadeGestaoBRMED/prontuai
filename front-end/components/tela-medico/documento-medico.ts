@@ -3,7 +3,7 @@ import type { DocumentApi } from "@/types/document"
 import type { Localizacao } from "@/types/localizacao"
 import type { FaltanteEncontrado, ParametroLido } from "@/types/normalidade"
 import type { TabelaComparacaoItem } from "@/types/process"
-import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame } from "./tipos"
+import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame, SituacaoAso } from "./tipos"
 
 /**
  * Ponte entre o que já existe (documento aprovado na Checagem + leitura de
@@ -40,6 +40,7 @@ export function paraDocumentoAprovado(doc: DocumentApi): DocumentoAprovado {
     clinica: doc.origem === "medico" ? "Enviado pelo médico" : (doc.clinic_name ?? null),
     enviado_em: doc.uploaded_at ?? null,
     aprovado_em: doc.reviewed_at ?? (doc.origem === "medico" ? (doc.uploaded_at ?? null) : null),
+    decisao: (doc.conduta_decisao as SituacaoAso | null | undefined) ?? null,
     tipo_exame: texto(brmed.tipo_pedido_exame),
     pedido_exame_id: brmed.pedido_exame_id != null ? String(brmed.pedido_exame_id) : null,
     exames: tabela

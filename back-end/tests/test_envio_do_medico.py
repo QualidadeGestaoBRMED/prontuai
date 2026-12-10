@@ -158,3 +158,37 @@ def test_filtro_origem_chega_ao_banco(monkeypatch):
         uploaded_to=None, previsao_from=None, previsao_to=None, origem="medico",
     ))
     assert banco.recebido["origem"] == "medico"
+
+
+class BancoComDecisoes(BancoFalso):
+    """Decisão gravada do médico em `conduta_decisoes`."""
+
+    def decisoes_por_documento(self, ids):
+        return {i: "LIBERADO" for i in ids if i == "clinica_aprovado"}
+
+
+@pytest.mark.parametrize("situacao, esperado", [
+    (None, ["medico_rejeitado", "clinica_aprovado", "medico_pendente"]),
+    ("registrado", ["clinica_aprovado"]),
+    ("aguardando", ["medico_rejeitado", "medico_pendente"]),
+])
+def test_situacao_vem_da_decisao_gravada(monkeypatch, situacao, esperado):
+    """Registrado/Aguardando pela decisão no banco: vale depois de recarregar e para os outros médicos."""
+    mod = carregar(monkeypatch, BancoComDecisoes())
+    pagina = mod._in_memory_paged_documents(
+        list(DOCS), page=1, page_size=10, queue=mod.DocumentQueue.MEDICO, status_filter=None, search=None,
+        sort_by="reviewed_at", sort_dir="desc", situacao_conduta=situacao,
+    )
+    assert [d.id for d in pagina["items"]] == esperado
+    assert {d.id: d.conduta_decisao for d in pagina["items"]}.get("clinica_aprovado", "LIBERADO") == "LIBERADO"
+
+
+def test_filtro_situacao_chega_ao_banco(monkeypatch):
+    banco = BancoFalso()
+    mod = carregar(monkeypatch, banco)
+    asyncio.run(mod.list_documents_paged(
+        current_user=_usuario(UserRole.ADMIN), queue=mod.DocumentQueue.MEDICO, compact=True, page=1, page_size=10,
+        search=None, status_filter=None, sort_by="reviewed_at", sort_dir="desc", filter_clinic_id=None,
+        uploaded_from=None, uploaded_to=None, previsao_from=None, previsao_to=None, situacao_conduta="registrado",
+    ))
+    assert banco.recebido["situacao_conduta"] == "registrado"

@@ -643,11 +643,21 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       // Enviado pelo médico ("Enviar documento para conduta"): não passa pela Checagem nem aparece no Histórico; o
       // resultado é o documento aberto na Conduta Médica, e as contagens da IA não dizem nada a quem vai decidir.
       const doMedico = !!prev.originPath?.startsWith('/medico')
+      // Falhou no processamento (`rejectionReason` = erro do job): o id é o do navegador, não um documento gravado,
+      // e o link com ele abriria "documento não encontrado".
+      const gravados = results.filter((r) => !r.rejectionReason)
       if (doMedico) {
-        message = results.length === 1
-          ? 'Documento validado. Abra na Conduta Médica para decidir.'
-          : `${results.length} documentos validados. Abra na Conduta Médica para decidir.`
-        variant = 'success'
+        if (gravados.length === 0) {
+          message = results.length === 1
+            ? 'O processamento do documento falhou. Envie de novo pela Conduta Médica.'
+            : 'O processamento dos documentos falhou. Envie de novo pela Conduta Médica.'
+          variant = 'error'
+        } else {
+          message = gravados.length === 1
+            ? 'Documento validado. Abra na Conduta Médica para decidir.'
+            : `${gravados.length} documentos validados. Abra na Conduta Médica para decidir.`
+          variant = gravados.length === results.length ? 'success' : 'warning'
+        }
       }
 
       addNotification({
@@ -657,7 +667,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         read: false,
         variant,
         actionUrl: doMedico
-          ? (results.length > 0 ? `/medico?origem=medico&viewId=${results[0].id}` : '/medico?origem=medico')
+          ? (gravados.length > 0 ? `/medico?origem=medico&viewId=${gravados[0].id}` : '/medico?origem=medico')
           : (results.length > 0 ? `/historico?viewId=${results[0].id}` : '/historico'),
         actionLabel: doMedico ? 'Abrir na Conduta Médica' : 'Ver Resultados',
         metadata: {

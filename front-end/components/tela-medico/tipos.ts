@@ -247,6 +247,8 @@ export interface DocumentoAprovado {
   exames: { exame: string; encontrado: boolean }[]
   /** Exames que vieram além do previsto: entram na revisão se tiverem valor alterado. */
   extras: string[]
+  /** A decisão do médico gravada no banco (de qualquer médico); null = aguardando. */
+  decisao: SituacaoAso | null
 }
 
 /** Corpo do `POST /v1/analises/{analise_id}/decisao`. Não leva nome, CPF nem CRM. */

@@ -82,7 +82,9 @@ export default function Page() {
   const [decisoes, setDecisoes] = useState<Record<string, SituacaoAso>>({})
   // Tamanho da página = linhas que cabem no bloco da tabela (medido pela lista); 10 até a primeira medida.
   const [linhasPorPagina, setLinhasPorPagina] = useState(10)
-  const fila = useDocumentsPaged({ queue: "medico", pageSize: linhasPorPagina })
+  // 30 s, não os 7 s padrão: a lista só muda quando chega aprovado novo, e a decisão do próprio médico já aparece
+  // na hora (estado `decisoes` + refresh ao registrar). Pendentes e Histórico nem atualizam sozinhos.
+  const fila = useDocumentsPaged({ queue: "medico", pageSize: linhasPorPagina, refreshIntervalMs: 30000 })
   const clinicas = useClinicOptions()
   const documentos = useMemo(() => fila.documents.map(paraDocumentoAprovado), [fila.documents])
   // Anterior e próximo na ordem da lista (a página carregada, com busca e filtros), como na Checagem. Aberto por
@@ -141,6 +143,7 @@ export default function Page() {
                 onBuscar={fila.setSearch}
                 data={{ value: fila.dataFilter, onChange: fila.setDataFilter }}
                 origem={{ value: fila.origemFilter, onChange: fila.setOrigemFilter }}
+                situacao={{ value: fila.situacaoFilter, onChange: fila.setSituacaoFilter }}
                 clinica={{
                   value: fila.clinicFilter,
                   onChange: fila.setClinicFilter,
@@ -167,12 +170,14 @@ export default function Page() {
         onOpenChange={(open) => {
           if (!open) setSelecionada(null)
         }}
-        decisaoRegistrada={selecionada ? decisoes[selecionada.documento_id] : null}
+        decisaoRegistrada={selecionada ? (decisoes[selecionada.documento_id] ?? selecionada.decisao) : null}
         entreDocumentos={entreDocumentos}
         onRegistrar={(decisao) => {
           const id = selecionada?.documento_id
           const conduta = decisao.conduta_final.situacao_aso
           if (id && conduta) setDecisoes((d) => ({ ...d, [id]: conduta }))
+          // A lista relê a decisão gravada (e o filtro Aguardando tira o documento decidido).
+          void fila.refresh(true)
         }}
       />
     </RequireRole>
