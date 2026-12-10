@@ -532,13 +532,14 @@ def _exames_no_texto(texto: str) -> list[str]:
     return achados
 
 
-def _conclusoes(entrada: str) -> dict[str, Any]:
-    """Conclusão escrita nos laudos de acuidade, audiometria, ECG e espirometria (qual_*.py)."""
+def _conclusoes(entrada: str, linhas: Optional[list] = None) -> dict[str, Any]:
+    """Conclusão escrita nos laudos de acuidade, audiometria, ECG e espirometria (qual_*.py). `linhas`: o layout do
+    OCR pareado com a entrada; a acuidade lê por ele a grade de Snellen (10/12/2026)."""
     import qual_acuidade, qual_audiometria, qual_ecg, qual_espirometria, qual_rx, qual_eeg, qual_ergometrico, qual_psico, qual_odonto, qual_clinico, qual_urina
     out: dict[str, Any] = {}
     for mod in (qual_acuidade, qual_audiometria, qual_ecg, qual_espirometria, qual_rx, qual_eeg, qual_ergometrico, qual_psico,
                 qual_odonto, qual_clinico, qual_urina):
-        out.update(mod.ler(entrada))
+        out.update(mod.ler(entrada, linhas=linhas) if mod is qual_acuidade else mod.ler(entrada))
     return out
 
 
@@ -568,8 +569,9 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     entrada, blocos = separar_rotulo(md)
     resultados = []
     # A data do documento acerta a idade do paciente, que escolhe a faixa nas tabelas por idade (09/12/2026).
+    linhas_layout = _linhas_do_layout(md, doc.get("layout"), entrada)
     for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data"),
-                                         linhas=_linhas_do_layout(md, doc.get("layout"), entrada),
+                                         linhas=linhas_layout,
                                          correcoes=doc.get("correcoes")).items():
         # Ajustado para normal pelo revisor na Checagem (10/12/2026): montar_features usa a situação dele.
         ajuste = {"situacao": leitura.situacao_corrigida} if getattr(leitura, "situacao_corrigida", None) else {}
@@ -598,7 +600,7 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
         "ficha": _ficha_plana(doc["document_id"]),
     }
     caso["atividades"] = _atividades(entrada, caso["funcao"], caso["riscos"])
-    caso["conclusoes"] = _conclusoes(entrada)
+    caso["conclusoes"] = _conclusoes(entrada, linhas_layout)
     return caso, blocos
 
 
