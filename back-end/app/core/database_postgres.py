@@ -1652,9 +1652,11 @@ class PostgresUserDatabase:
                 )
                 # Só entra com a conduta pronta (10/12/2026): enquanto a fila da aprovação calcula (ficha e
                 # ml-exams), o documento fica por baixo dos panos e, quando aparece, abre na hora. Rede de
-                # segurança: sem conduta depois de CONDUTA_ESPERA_TELA_MIN minutos da aprovação (ou do envio do
-                # médico), aparece mesmo assim (ml-exams fora do ar, tentativas esgotadas) e calcula na abertura,
-                # para nenhum ASO ficar escondido. Sem a fila ligada, nada calcula antes: o filtro não se aplica.
+                # segurança: sem conduta depois de CONDUTA_ESPERA_TELA_MIN minutos da aprovação, aparece mesmo assim
+                # (ml-exams fora do ar, tentativas esgotadas) e calcula na abertura, para nenhum ASO ficar escondido.
+                # O enviado pelo próprio médico entra logo: ele acabou de mandar e espera vê-lo; a abertura mostra
+                # "Calculando a sugestão..." até a fila terminar. Sem a fila ligada, nada calcula antes: o filtro
+                # não se aplica.
                 if os.getenv("CONDUTA_NA_APROVACAO", "true").lower() == "true":
                     # Linha em conduta_calculos só existe com resposta do ml-exams (a falha não grava cálculo).
                     com_conduta = (
@@ -1664,7 +1666,9 @@ class PostgresUserDatabase:
                     )
                     espera = timedelta(minutes=float(os.getenv("CONDUTA_ESPERA_TELA_MIN", "30")))
                     chegada = func.coalesce(DocumentModel.reviewed_at, DocumentModel.uploaded_at)
-                    scoped_query = scoped_query.filter(or_(com_conduta, chegada < datetime.utcnow() - espera))
+                    scoped_query = scoped_query.filter(
+                        or_(DocumentModel.origem == "medico", com_conduta, chegada < datetime.utcnow() - espera)
+                    )
                 if origem == "medico":
                     scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
                 elif origem == "checagem":
