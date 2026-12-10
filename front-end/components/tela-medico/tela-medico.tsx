@@ -11,6 +11,7 @@ import { rotuloTipoExame } from "./documento-medico"
 import { DetalhesModelo } from "./detalhes-modelo"
 import type {
   AlteracaoLaudo,
+  CampoFicha,
   Analise,
   DecisaoMedico,
   ExamePrevisto,
@@ -18,6 +19,7 @@ import type {
   NormalidadeExame,
   ReferenciaCliente,
   RegraDisparada,
+  RegrasManuaisExame,
   SituacaoAso,
   TipoExame,
 } from "./tipos"
@@ -80,36 +82,55 @@ function nomeExame(nome: string): string {
   return baixo.charAt(0).toUpperCase() + baixo.slice(1)
 }
 
-/** Uma regra que disparou: exame, o que foi lido e o texto da regra. */
-function ItemRegra({ d, comAcoes }: { d: RegraDisparada; comAcoes?: boolean }) {
-  return (
-    <li>
-      <b>{nomeExame(d.exame)}</b>
-      {d.lido ? `: ${d.lido}` : ""}
-      <span className="eff">
-        {" "}· regra: {d.motivo}
-        {comAcoes && d.acoes.length > 0 ? ` (${d.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")})` : ""}
-      </span>
-      {d.aviso && <span className="regra-aviso">{d.aviso}</span>}
-    </li>
-  )
+/** O que cada ação de regra vira na etiqueta, e o tom dela. */
+const ACAO_CHIP: Record<string, { texto: string; tom: "bad" | "sec" | "neutro" | "warn" }> = {
+  inapto: { texto: "Inapto", tom: "bad" },
+  reter_aso: { texto: "Reter ASO", tom: "bad" },
+  encaminhar: { texto: "Encaminhar", tom: "sec" },
+  comunicado: { texto: "Comunicar empresa", tom: "neutro" },
+  avaliar_individualmente: { texto: "Avaliar individualmente", tom: "warn" },
 }
 
 /**
- * Seção recolhível do bloco "O que as regras pedem": o título com a contagem fica sempre à vista e o conteúdo abre no
- * clique (algumas regras do cliente têm parágrafos inteiros; 09/12/2026).
+ * A regra que disparou em uma linha (simplificação de 09/12/2026): o critério e, em etiquetas, o que ela pede. É o
+ * único lugar da tela em que a regra aparece; a coluna da decisão só resume encaminhamento e comunicado.
  */
-function Secao({ titulo, qtd, children }: { titulo: string; qtd: number; children: ReactNode }) {
+function LinhaRegra({ criterio, acoes }: { criterio: string; acoes: string[] }) {
   return (
-    <details className="secao">
+    <div className="regra-linha">
+      {criterio && <span className="crit">{normalizarTexto(criterio)}</span>}
+      {criterio && acoes.length > 0 && <Icone nome="arrow" />}
+      {acoes.map((a) => (
+        <span key={a} className={`chip ${ACAO_CHIP[a]?.tom ?? "neutro"}`}>{ACAO_CHIP[a]?.texto ?? a}</span>
+      ))}
+    </div>
+  )
+}
+
+/** Linha recolhida no fim da revisão: ícone, título, um resumo do conteúdo e a seta. */
+function Recolhido({ icone, tom, titulo, resumo, children }: {
+  icone: NomeIcone
+  tom: "ok" | "bad" | "warn" | "neutro"
+  titulo: string
+  resumo?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <details className="recolhido">
       <summary>
+        <span className={`mini ${tom}`}><Icone nome={icone} /></span>
+        <b>{titulo}</b>
+        {resumo && <span className="resumo">{resumo}</span>}
         <Icone nome="chev" />
-        <span>{titulo}</span>
-        <span className="qtd">{qtd}</span>
       </summary>
-      <div className="secao-corpo">{children}</div>
+      <div className="recolhido-corpo">{children}</div>
     </details>
   )
+}
+
+/** Sem acento e maiúsculo, para ligar a regra manual ("AUDIOMETRIA TONAL") ao exame do pedido. */
+function semAcento(texto: string): string {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim()
 }
 
 // Enquanto a API de conduta não existe, toda análise cai aqui.
@@ -122,28 +143,82 @@ function valorParametro(p: ParametroLido): string {
   return `${p.nome} ${valor}${p.unidade && valor ? " " + p.unidade : ""}`.trim()
 }
 
+// Palavras curtas que vêm em caixa alta nas planilhas das empresas ("ACIMA DE 350") e não são sigla.
+const MINUSCULAS = new Set([
+  "A", "O", "E", "AS", "OS", "DE", "DA", "DO", "DAS", "DOS", "EM", "NO", "NA", "NOS", "NAS", "AO", "AOS", "OU",
+  "COM", "SEM", "POR", "PARA", "QUE", "ATE", "ATÉ", "MAIS", "MENOS",
+])
+// Siglas com cinco letras ou mais que ficam como estão.
+const SIGLAS = new Set(["MODEC", "HBA1C"])
+
+/**
+ * Texto de regra e de laudo no padrão da tela: sem caixa alta gritada ("ACIMA DE 350 mg/dL" → "Acima de 350 mg/dL",
+ * siglas curtas como ECG e PSA ficam) e com maiúscula no início e depois de dois-pontos ("achado: alteração da
+ * repolarização" → "Achado: Alteração da repolarização").
+ */
+function normalizarTexto(texto: string | null | undefined): string {
+  if (!texto) return ""
+  return texto
+    .trim()
+    .replace(/[\p{Lu}\d]*\p{Lu}[\p{Lu}\d]*/gu, (w: string, pos: number, todo: string) =>
+      // Letra colada em barra ou hífen é categoria ("C/D/E", "A-B"), não palavra: fica.
+      /\d/.test(w) || SIGLAS.has(w) || /[/-]/.test(todo[pos - 1] ?? "") || /[/-]/.test(todo[pos + w.length] ?? "")
+        ? w
+        : w.length >= 5 || MINUSCULAS.has(w)
+          ? w.toLowerCase()
+          : w,
+    )
+    .replace(/(^|[:.!?]\s+)(\p{Ll})/gu, (_, antes: string, letra: string) => antes + letra.toUpperCase())
+}
+
+/**
+ * O critério da regra repete o que foi lido no laudo ("Achado: Alteração da repolarização" e "Alteração inespecífica
+ * da repolarização ventricular"): as palavras do achado estão todas no critério. Aí só o achado aparece.
+ */
+function criterioRepete(lido: string | null | undefined, criterio: string): boolean {
+  const palavras = (t: string) =>
+    semAcento(t).replace(/^ACHADO:\s*/, "").split(/[^A-Z0-9]+/).filter((w) => w.length >= 4)
+  const doLido = palavras(lido ?? "")
+  const doCriterio = new Set(palavras(criterio))
+  return doLido.length > 0 && doLido.every((w) => doCriterio.has(w))
+}
+
+/** O valor sem o nome do parâmetro quando ele repete o do exame ("Creatinina" → "1,32 mg/dL"). */
+function valorNoExame(p: ParametroLido, exame: string): string {
+  const nome = semAcento(p.nome)
+  const doExame = semAcento(exame)
+  if (nome && (doExame === nome || doExame.startsWith(nome + " ") || nome.startsWith(doExame + " "))) {
+    const valor = p.valor_texto ?? (p.valor != null ? String(p.valor) : "")
+    if (valor) return `${valor}${p.unidade ? " " + p.unidade : ""}`
+  }
+  return valorParametro(p)
+}
+
+// "Conferir no laudo" vem aberto até este número de exames; com mais, fechado com o alerta.
+const CONFERIR_ABERTO = 2
+
+// Regras manuais de um exame à vista antes do "mais N".
+const REGRAS_MANUAIS_VISIVEIS = 3
+
 // Nos exames normais, quantos valores aparecem antes do "+N".
 const VALORES_NORMAIS = 3
-
-const ACAO_REGRA: Record<string, string> = {
-  inapto: "inapto",
-  reter_aso: "reter o ASO",
-  encaminhar: "encaminhar",
-  avaliar_individualmente: "avaliar individualmente",
-  comunicado: "comunicar a empresa",
-}
 
 /**
  * A regra da empresa para o parâmetro, ao lado da faixa do laudo ("Regra Modec: ACIMA DE 350 mg/dL"): a faixa do
  * laboratório diz se o valor é normal; a da empresa, o que ela exige. Disparou: a ação vem junto, em destaque.
  */
-function RegraDoCliente({ empresa, regra }: { empresa: string; regra: ReferenciaCliente }) {
-  return (
-    <div className={regra.disparou ? "cli hit" : "cli"}>
-      Regra {empresa}: {regra.referencia || regra.alteracao}
-      {regra.disparou && regra.acoes.length ? ` → ${regra.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")}` : ""}
-    </div>
-  )
+function RegraDoCliente({ empresa, regra, comDirecao = false }: {
+  empresa: string
+  regra: ReferenciaCliente
+  /** O valor já aparece com "acima/abaixo" e a referência: "Acima do valor de referência" só repetiria. */
+  comDirecao?: boolean
+}) {
+  if (regra.disparou) {
+    const criterio = regra.referencia || regra.alteracao
+    const generico = comDirecao && /^(acima|abaixo) d[oa] (valor|faixa) de refer/i.test(criterio.trim())
+    return <LinhaRegra criterio={generico ? "" : criterio} acoes={regra.acoes} />
+  }
+  return <div className="cli">Regra {empresa}: {normalizarTexto(regra.referencia || regra.alteracao)}</div>
 }
 
 // Exames: o que pede atenção primeiro, normais recolhidos
@@ -157,9 +232,11 @@ interface Item {
   laudo?: AlteracaoLaudo
   /** Regras da empresa que dispararam sobre o que não é exame da lista (PA, IMC, peso, doença da ficha). */
   regras?: RegraDisparada[]
+  /** Regras manuais da empresa sobre este exame: o médico confere no laudo. */
+  manuais?: RegrasManuaisExame[]
 }
 
-type NomeIcone = "check" | "x" | "up" | "down" | "help" | "alert" | "file" | "chev" | "spark"
+type NomeIcone = "check" | "x" | "up" | "down" | "help" | "alert" | "file" | "chev" | "spark" | "arrow" | "user"
 
 function Icone({ nome }: { nome: NomeIcone }) {
   return (
@@ -186,6 +263,11 @@ function SpriteIcones() {
         <path d="M14 2v4a2 2 0 0 0 2 2h4" />
       </symbol>
       <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24">
+        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </symbol>
       <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8Z" /></symbol>
     </svg>
   )
@@ -281,12 +363,53 @@ export function TelaMedico({
     }),
   )
   itens.sort((a, b) => SEVERIDADE[a.tipo] - SEVERIDADE[b.tipo])
-  // Faltante fica fora dos "Pontos de atenção", numa seção recolhida como a dos normais (09/12/2026): o que o médico
-  // decide é a alteração. Ele continua pendência no aviso antes de liberar.
+  // Regras manuais do caso (o ProntuAI não avalia sozinho) vão para a linha do próprio exame, em "Conferir no laudo".
+  // A regra sem avaliação automática só entra ali quando o exame dela está no documento: o back manda todas as da
+  // empresa em todo documento (a Modec tem 21) e o resto fica recolhido.
+  const mesmoExame = (a: string, b: string) => {
+    const x = semAcento(a)
+    const y = semAcento(b)
+    return x === y || (Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x)))
+  }
+  const manuaisSoltas: RegrasManuaisExame[] = []
+  const outrasRegrasCliente: RegrasManuaisExame[] = []
+  for (const g of analise.regras_manuais_do_caso ?? []) {
+    const item = itens.find(
+      (i) => i.tipo !== "faltante" && [i.p.exame, ...(i.laudo?.nomes ?? [])].some((nome) => mesmoExame(nome, g.exame)),
+    )
+    if (item) item.manuais = [...(item.manuais ?? []), g]
+    else if (g.avaliavel) manuaisSoltas.push(g)
+    else outrasRegrasCliente.push(g)
+  }
+  const disparadasNo = (chave: string) =>
+    (analise.regras_disparadas ?? []).filter((d) => (d.chaves ?? []).includes(chave))
+  const temRegra = (i: Item) =>
+    !!i.regras?.length ||
+    (!!i.laudo && disparadasNo(i.laudo.chave).length > 0) ||
+    (i.tipo === "alterado" && (i.n?.parametros ?? []).some((par) => pelaEmpresa(par) === true))
+  // Simplificação de 09/12/2026: o que aciona regra, o que o médico confere no laudo, as outras alterações; o resto
+  // (normais, faltantes, regras sem exame no documento, ficha) fica recolhido no fim. Faltante segue fora dos pontos de
+  // atenção (09/12/2026) e continua pendência no aviso antes de liberar.
   const atencao = itens.filter((i) => i.tipo === "alterado" || i.tipo === "inconclusivo")
+  const acionam = atencao.filter(temRegra)
+  // Todas as regras que dispararam pedem o mesmo (o caso comum: reter, encaminhar, comunicar): diz uma vez no
+  // título do grupo em vez de repetir em cada exame.
+  const acoesDisparadas = [
+    ...(analise.regras_disparadas ?? []).map((d) => d.acoes),
+    ...(refsCliente?.regras ?? []).filter((r) => r.disparou).map((r) => r.acoes),
+  ]
+  const conjuntosDeAcoes = new Set(acoesDisparadas.map((a) => [...a].sort().join("|")))
+  // Na ordem da regra (reter antes de encaminhar), não na alfabética.
+  const acoesDoGrupo =
+    acionam.length > 1 && acoesDisparadas.length > 1 && acoesDisparadas[0].length && conjuntosDeAcoes.size === 1
+      ? acoesDisparadas[0]
+      : null
+  const conferir = itens.filter((i) => i.tipo !== "faltante" && !temRegra(i) && !!i.manuais?.length)
+  const outrasAlteracoes = atencao.filter((i) => !temRegra(i) && !i.manuais?.length)
   const naoEncontrados = itens.filter((i) => i.tipo === "faltante")
-  const normais = itens.filter((i) => i.tipo === "normal")
+  const normais = itens.filter((i) => i.tipo === "normal" && !i.manuais?.length)
   const pendentes = naoEncontrados.length + atencao.filter((i) => i.tipo === "inconclusivo").length
+  const totalConferir = conferir.length + manuaisSoltas.length
 
   // Documento, recolhido por padrão
   const [docAberto, setDocAberto] = useState(false)
@@ -379,67 +502,83 @@ export function TelaMedico({
 
   // As regras da empresa por parâmetro do laudo; cada regra aparece uma vez por exame (a do hemograma inteiro não
   // se repete em cada parâmetro).
-  const regrasDoParametro = (chave: string, mostradas: Set<string>, soDisparadas = false): ReactNode[] =>
+  const regrasDoParametro = (chave: string, mostradas: Set<string>, soDisparadas = false, comDirecao = false): ReactNode[] =>
     (refsCliente?.regras ?? [])
       .filter((r) => r.chaves.includes(chave) && !mostradas.has(r.regra_id) && (!soDisparadas || r.disparou))
       .map((r) => {
         mostradas.add(r.regra_id)
-        return <RegraDoCliente key={r.regra_id} empresa={refsCliente!.empresa} regra={r} />
+        return <RegraDoCliente key={r.regra_id} empresa={refsCliente!.empresa} regra={r} comDirecao={comDirecao} />
       })
 
-  const renderItem = ({ p, n, tipo, laudo: l, regras }: Item) => {
+  const renderItem = (item: Item) => {
+    const { p, n, tipo, laudo: l, regras, manuais } = item
+    // Os avisos de divergência ("o laudo conclui normal") vêm do laudo, da regra e da regra manual: um só por texto.
+    const avisos = new Set<string>()
     let ico: ReactNode
     let detail: ReactNode
     const mostradas = new Set<string>()
     if (l) {
       // Exame de laudo: o que foi lido e as regras da empresa que dispararam sobre ele.
       ico = <span className="ico bad"><Icone nome="alert" /></span>
-      const daEmpresa = (analise.regras_disparadas ?? []).filter((d) => (d.chaves ?? []).includes(l.chave))
       detail = (
         <>
-          <span className="val">{l.texto}</span>
-          {l.aviso && <span className="regra-aviso">{l.aviso}</span>}
-          {daEmpresa.map((d) => (
-            <div key={d.regra_id} className="cli hit">
-              Regra {refsCliente?.empresa ?? "do cliente"}: {d.motivo}
-              {d.acoes.length ? ` → ${d.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")}` : ""}
-            </div>
+          <span className="val">{normalizarTexto(l.texto)}</span>
+          {disparadasNo(l.chave).map((d) => (
+            <LinhaRegra key={d.regra_id} criterio={criterioRepete(l.texto, d.motivo) ? "" : d.motivo} acoes={d.acoes} />
           ))}
         </>
       )
+      ;[l.aviso, ...disparadasNo(l.chave).map((d) => d.aviso)].forEach((a) => a && avisos.add(a))
     } else if (regras) {
       ico = <span className="ico bad"><Icone nome="alert" /></span>
       detail = regras.map((d) => (
         <div key={d.regra_id}>
-          {d.lido && <span className="val">{d.lido} </span>}
-          <span className="cli hit" style={{ display: "inline" }}>
-            Regra {refsCliente?.empresa ?? "do cliente"}: {d.motivo}
-            {d.acoes.length ? ` → ${d.acoes.map((a) => ACAO_REGRA[a] ?? a).join(", ")}` : ""}
-          </span>
+          {d.lido && <span className="val">{normalizarTexto(d.lido)}</span>}
+          <LinhaRegra criterio={criterioRepete(d.lido, d.motivo) ? "" : d.motivo} acoes={d.acoes} />
         </div>
       ))
+      regras.forEach((d) => d.aviso && avisos.add(d.aviso))
     } else if (tipo === "faltante") {
       ico = <span className="ico bad"><Icone nome="x" /></span>
       detail = "Previsto no pedido, não encontrado no documento."
     } else if (tipo === "alterado" && n?.parametros) {
       // Um valor por parâmetro fora da faixa (o hemograma pode ter vários).
       ico = <span className="ico bad"><Icone nome={n.direcao === "abaixo" ? "down" : "up"} /></span>
-      detail = n.parametros.filter(alterado).map((par) => (
-        <div key={par.chave}>
-          <span className="val">{valorParametro(par)}</span>{" "}
-          <span className="dir">{par.situacao === "acima" || par.situacao === "abaixo" ? par.situacao : "alterado"}</span>
-          {/* Com regra da empresa, a referência que decide é a dela (logo abaixo); a do laudo fica só de contexto. */}
-          {par.referencia ? (pelaEmpresa(par) === null ? ` · ref. ${par.referencia}` : ` · laudo: ${par.referencia}`) : ""}
-          {regrasDoParametro(par.chave, mostradas)}
-        </div>
-      ))
+      detail = n.parametros.filter(alterado).map((par) => {
+        // A empresa tem limite próprio ("ACIMA DE 350 mg/dL"): ele é a referência que decide e substitui a do laudo.
+        // Sem limite próprio (a regra usa a faixa do laudo, como a creatinina da Modec), fica a do laudo.
+        const daEmpresa = regrasDaEmpresa(par.chave)
+        const comLimite = daEmpresa.find((r) => r.disparou && r.referencia) ?? daEmpresa.find((r) => r.referencia)
+        if (comLimite) mostradas.add(comLimite.regra_id)
+        return (
+          <div key={par.chave}>
+            <span className="val">{valorNoExame(par, nomeExame(p.exame))}</span>{" "}
+            {/* A seta do exame já diz acima/abaixo. Só o parâmetro que vai para o outro lado (hemograma com um valor
+                acima e outro abaixo) leva a própria seta; sem direção, fica a palavra "alterado". */}
+            {par.situacao !== "acima" && par.situacao !== "abaixo" ? (
+              <span className="dir">alterado</span>
+            ) : par.situacao !== (n.direcao === "abaixo" ? "abaixo" : "acima") ? (
+              <span className="dir-ico" aria-label={par.situacao}><Icone nome={par.situacao === "abaixo" ? "down" : "up"} /></span>
+            ) : (
+              <span className="sr-only">{par.situacao}</span>
+            )}
+            {comLimite ? (
+              <span className="ref"> · ref. {normalizarTexto(comLimite.referencia).replace(/^./, (c) => c.toLowerCase())}</span>
+            ) : par.referencia ? (
+              <span className="ref"> · ref. {par.referencia}</span>
+            ) : null}
+            {comLimite?.disparou && <LinhaRegra criterio="" acoes={comLimite.acoes} />}
+            {regrasDoParametro(par.chave, mostradas, false, true)}
+          </div>
+        )
+      })
     } else if (tipo === "alterado" && n) {
       const abaixo = n.direcao === "abaixo"
       ico = <span className="ico bad"><Icone nome={abaixo ? "down" : "up"} /></span>
       detail = (
         <>
-          <span className="val">{n.valor}{n.unidade ? " " + n.unidade : ""}</span>{" "}
-          <span className="dir">{abaixo ? "abaixo" : "acima"}</span>
+          <span className="val">{n.valor}{n.unidade ? " " + n.unidade : ""}</span>
+          <span className="sr-only">{abaixo ? " abaixo" : " acima"}</span>
           {n.faixa_referencia ? ` · ref. ${n.faixa_referencia.texto}` : ""}
         </>
       )
@@ -457,7 +596,7 @@ export function TelaMedico({
       detail = lidos.length
         ? <>
             <span className="val">
-              {lidos.slice(0, VALORES_NORMAIS).map(valorParametro).join(" · ")}
+              {lidos.slice(0, VALORES_NORMAIS).map((par) => valorNoExame(par, nomeExame(p.exame))).join(" · ")}
               {lidos.length > VALORES_NORMAIS ? ` · +${lidos.length - VALORES_NORMAIS}` : ""}
             </span>
             {disparadas}
@@ -469,6 +608,47 @@ export function TelaMedico({
             : n && n.valor
         ? <span className="val">{n.valor}{n.unidade ? " " + n.unidade : ""}</span>
         : "Sem alteração"
+    }
+
+    let regrasManuais: ReactNode = null
+    if (manuais?.length) {
+      // O exame tem regra manual: o que foi lido nele e o que a regra pede, para conferir no laudo. Quando uma regra
+      // automática já disparou no exame, ela decide e as manuais ficam recolhidas (a Modec tem 18 só de ECG).
+      const lidoManual = manuais.map((g) => normalizarTexto(g.lido)).filter(Boolean).join(" · ")
+      manuais.forEach((g) => g.aviso && avisos.add(g.aviso))
+      if (tipo === "normal") {
+        ico = <span className="ico warn"><Icone nome="help" /></span>
+        detail = lidoManual ? <span className="val">{lidoManual}</span> : null
+      }
+      const textos = Array.from(new Set(manuais.flatMap((g) => g.regras.map(normalizarTexto))))
+      const visiveis = temRegra(item) ? 0 : REGRAS_MANUAIS_VISIVEIS
+      regrasManuais = (
+        <>
+          {visiveis > 0 && (
+            <ul className="regras-manuais">{textos.slice(0, visiveis).map((r) => <li key={r}>{r}</li>)}</ul>
+          )}
+          {textos.length > visiveis && (
+            <details className="mais-regras">
+              <summary>
+                <Icone nome="chev" />
+                {visiveis > 0
+                  ? `mais ${textos.length - visiveis} regra${textos.length - visiveis > 1 ? "s" : ""} do cliente`
+                  : `${textos.length} ${textos.length > 1 ? "regras manuais" : "regra manual"} do cliente para este exame`}
+              </summary>
+              <ul className="regras-manuais">{textos.slice(visiveis).map((r) => <li key={r}>{r}</li>)}</ul>
+            </details>
+          )}
+        </>
+      )
+    }
+    if (avisos.size || regrasManuais) {
+      detail = (
+        <>
+          {detail}
+          {Array.from(avisos).map((a) => <span key={a} className="aviso-laudo"><Icone nome="alert" />{normalizarTexto(a)}</span>)}
+          {regrasManuais}
+        </>
+      )
     }
 
     const id = p.exame_id
@@ -537,7 +717,7 @@ export function TelaMedico({
     return (
       <li key={id} className={ativo ? "issue active" : "issue"} data-pg={p.pagina || ""}>
         {ico}
-        <span className="name">{p.exame}</span>
+        <span className="name">{nomeExame(p.exame)}</span>
         {page}
         <div className="detail">{detail}</div>
         {origem}
@@ -546,9 +726,26 @@ export function TelaMedico({
     )
   }
 
-  // Trabalhador e ficha
+  // Trabalhador e ficha. Desde 09/12/2026 a conduta manda a ficha já em texto: sinais vitais e hábitos com o valor
+  // ("120x80 mmHg", "ex-fumante") e, do resto, só o que está marcado ("Hipertensão": "sim"). A função e o tipo de
+  // exame já estão no cabeçalho.
+  const nomeCampo = (f: CampoFicha) => CAMPO_FICHA[f.campo] || f.campo
+  const HABITOS = new Set(["Tabagismo", "Etilismo", "Atividade física"])
+  const marcadosFicha = ctx.ficha_medica.filter((f) => f.valor === "sim" && !HABITOS.has(f.campo))
+  const habitos = ctx.ficha_medica.filter((f) => HABITOS.has(f.campo))
+  const sinaisVitais = ctx.ficha_medica.filter(
+    (f) => f.valor !== "sim" && f.valor !== "nao" && f.valor !== "nao_informado" && !HABITOS.has(f.campo),
+  )
+  // Formato antigo (sim/não por campo, do protótipo): continua como antes.
+  const fichaAntiga = ctx.ficha_medica.filter((f) => f.valor === "nao" || f.valor === "nao_informado")
+  const pares = (campos: CampoFicha[]) =>
+    campos.map((f) => (
+      <span key={f.campo} className="pair">
+        <span>{nomeCampo(f)}:</span>{" "}
+        <b className={f.valor === "nao_informado" ? "na" : ""}>{VALOR_FICHA[f.valor] || f.valor}</b>
+      </span>
+    ))
   const kv: [string, ReactNode][] = [
-    ["Riscos", ctx.riscos.join(", ") || "Nenhum"],
     [
       "Atividade crítica",
       ctx.atividades_criticas.length
@@ -557,17 +754,32 @@ export function TelaMedico({
           ))
         : "Nenhuma",
     ],
-    [
-      "Ficha médica",
-      ctx.ficha_medica.map((f) => (
-        <span key={f.campo} className="pair">
-          <span>{CAMPO_FICHA[f.campo] || f.campo}:</span>{" "}
-          <b className={f.valor === "nao_informado" ? "na" : ""}>{VALOR_FICHA[f.valor] || f.valor}</b>
-        </span>
-      )),
-    ],
+    ["Riscos", ctx.riscos.length ? ctx.riscos.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(", ") : "Nenhum"],
   ]
-  if (ctx.particularidades.length) kv.push(["Regra do cliente", ctx.particularidades.join("; ")])
+  if (sinaisVitais.length) kv.push(["Sinais vitais", pares(sinaisVitais)])
+  if (habitos.length) kv.push(["Hábitos", pares(habitos)])
+  // Ficha sem nenhum campo (nem PA, nem peso): não foi lida no documento, o que não é o mesmo que "nada marcado".
+  const fichaNaoLida = ctx.ficha_medica.length === 0
+  kv.push([
+    fichaNaoLida ? "Ficha médica" : "Marcado na ficha",
+    fichaNaoLida
+      ? "Não lida no documento. Consulte o PDF."
+      : marcadosFicha.length
+        ? marcadosFicha.map((f) => <span key={f.campo} className="badge warn">{nomeCampo(f)}</span>)
+        : "Nada marcado",
+  ])
+  if (fichaAntiga.length) kv.push(["Ficha médica", pares(fichaAntiga)])
+  // A regra do cliente que disparou já está em "Acionam regra"; não se repete aqui.
+  const valorFicha = (campo: string) => ctx.ficha_medica.find((f) => f.campo === campo)?.valor
+  const resumoTrabalhador = [
+    ctx.atividades_criticas.map((a) => ATIVIDADE[a] || a).join(", "),
+    marcadosFicha.map(nomeCampo).join(", "),
+    valorFicha("PA") && `PA ${valorFicha("PA")}`,
+    valorFicha("IMC") && `IMC ${valorFicha("IMC")}`,
+    ctx.riscos.length ? `${ctx.riscos.length} risco${ctx.riscos.length > 1 ? "s" : ""}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")
 
   // Documento
   const exameDestacado = destaque ? exames.find((p) => p.exame_id === destaque.exame) : undefined
@@ -621,18 +833,35 @@ export function TelaMedico({
   const libera = escolha === "LIBERADO" || escolha === "LIBERADO_COM_ENCAMINHAMENTO"
   // Exigência de regra (contrato v3.1): outra conduta, inclusive mais rígida, só com justificativa.
   const exigencia = analise.acao_obrigatoria ?? null
-  // O que as regras pedem (contrato v6): as que exigem a conduta vão no bloco da exigência; as demais, no resumo.
+  // Exigência do Protocolo BR MED (empresa sem regra própria) não é "do cliente": a dica fica neutra.
+  const dicaExigencia = exigencia?.origem.some((id) => id.startsWith("empresa."))
+    ? "Exigida pela regra do cliente. Outra conduta exige justificativa."
+    : "Exigida pela regra. Outra conduta exige justificativa."
+  // As regras aparecem só nos pontos de atenção; a coluna da decisão resume encaminhamento e comunicado.
   const disparadas = analise.regras_disparadas ?? []
-  const exigiram = exigencia ? disparadas.filter((d) => exigencia.origem.includes(d.regra_id)) : []
-  const outrasRegras = disparadas.filter((d) => !exigiram.includes(d))
-  // Na sugestão, só as regras do cliente que não estão já na exigência (senão a mesma regra aparece duas vezes).
+  // Na sugestão, só as regras do cliente que não estão nos pontos de atenção (senão a mesma regra aparece duas vezes).
   const regrasCliente = (sug?.regras_cliente ?? []).filter((r) => !disparadas.some((d) => d.regra_id === r.exame_id))
   // A sugestão é a própria exigência da regra (como no artifact das regras por empresa): "Reter o ASO".
   const sugestaoExigida = !!exigencia && !!sug && sug.situacao_aso === exigencia.situacao_aso
   const comunicar = Array.from(new Set(disparadas.filter((d) => d.acoes.includes("comunicado")).map((d) => d.exame)))
   const especialidades = analise.especialidades_sugeridas ?? []
-  const manuais = (analise.regras_manuais_do_caso ?? []).filter((g) => g.avaliavel)
-  const manuaisSemAvaliacao = (analise.regras_manuais_do_caso ?? []).filter((g) => !g.avaliavel)
+  // Encaminhamento e comunicado em duas linhas: é o que o médico precisa levar para a decisão.
+  const resumoAcoes = (especialidades.length > 0 || comunicar.length > 0) && (
+    <dl className="resumo-acoes">
+      {especialidades.length > 0 && (
+        <>
+          <dt>Encaminhar para</dt>
+          <dd>{especialidades.map((e) => e.nome.charAt(0).toUpperCase() + e.nome.slice(1)).join(", ")}</dd>
+        </>
+      )}
+      {comunicar.length > 0 && (
+        <>
+          <dt>Comunicar à empresa</dt>
+          <dd>{comunicar.map(nomeExame).join(", ")}</dd>
+        </>
+      )}
+    </dl>
+  )
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
   const footHint = condutaCarregando
@@ -734,60 +963,139 @@ export function TelaMedico({
           <div className="body">
             {/* Revisão */}
             <div className="review">
-              <section aria-labelledby="h-att">
-                <h2 className="eyebrow" id="h-att">
-                  Pontos de atenção {atencao.length > 0 && <span className="badge bad">{atencao.length}</span>}
-                </h2>
-                <ul className="issues">
-                  {atencao.length ? (
-                    atencao.map(renderItem)
-                  ) : (
-                    <li className="issue">
-                      <span className="ico ok"><Icone nome="check" /></span>
-                      <span className="name">Nada fora do esperado</span>
-                    </li>
-                  )}
-                </ul>
-                {naoEncontrados.length > 0 && (
-                  <details className="more">
+              <section aria-label="Pontos de atenção">
+                {acionam.length > 0 && (
+                  <div className={acoesDoGrupo ? "grupo acoes-no-titulo" : "grupo"}>
+                    <h2 className="eyebrow">
+                      Acionam regra <span className="badge bad">{acionam.length}</span>
+                      {/* Protocolo BR MED é o padrão: só a regra de empresa ganha o nome no título. */}
+                      {refsCliente?.empresa && <span className="eyebrow-sub">Regras de {refsCliente.empresa}</span>}
+                    </h2>
+                    {acoesDoGrupo && (
+                      <div className="regra-linha acoes-grupo">
+                        <span className="crit">As {acionam.length} pedem</span>
+                        <Icone nome="arrow" />
+                        {acoesDoGrupo.map((a) => (
+                          <span key={a} className={`chip ${ACAO_CHIP[a]?.tom ?? "neutro"}`}>{ACAO_CHIP[a]?.texto ?? a}</span>
+                        ))}
+                      </div>
+                    )}
+                    <ul className="issues">{acionam.map(renderItem)}</ul>
+                  </div>
+                )}
+                {totalConferir > 0 && (
+                  // Expansivo: aberto com até CONFERIR_ABERTO exames, fechado com mais. Fechado, o alerta lembra que a regra
+                  // manual não foi avaliada pelo ProntuAI e precisa ser conferida antes de decidir.
+                  <details className="grupo grupo-expansivo" open={totalConferir <= CONFERIR_ABERTO}>
                     <summary>
+                      <h2 className="eyebrow">
+                        Conferir no laudo <span className="badge warn">{totalConferir}</span>
+                        <span className="eyebrow-sub">Regra manual: o ProntuAI não decide sozinho</span>
+                      </h2>
+                      <span className="resumo alerta"><Icone nome="alert" />Confira antes de decidir</span>
                       <Icone nome="chev" />
-                      <span>
-                        {`${naoEncontrados.length} exame${naoEncontrados.length > 1 ? "s" : ""} não encontrado${
-                          naoEncontrados.length > 1 ? "s" : ""
-                        }`}
-                      </span>
                     </summary>
-                    <ul className="issues">{naoEncontrados.map(renderItem)}</ul>
+                    <ul className="issues">
+                      {conferir.map(renderItem)}
+                      {manuaisSoltas.map((g) =>
+                        renderItem({
+                          p: { exame_id: `manual-${g.exame}`, exame: nomeExame(g.exame), encontrado: true, pagina: null },
+                          n: undefined,
+                          tipo: "normal",
+                          manuais: [g],
+                        }),
+                      )}
+                    </ul>
                   </details>
                 )}
-                {normais.length > 0 && (
-                  <details className="more">
-                    <summary>
-                      <Icone nome="chev" />
-                      <span>{`${normais.length} exame${normais.length > 1 ? "s" : ""} sem alteração`}</span>
-                    </summary>
-                    <ul className="issues">{normais.map(renderItem)}</ul>
-                  </details>
+                {outrasAlteracoes.length > 0 && (
+                  <div className="grupo">
+                    <h2 className="eyebrow">
+                      {acionam.length || totalConferir ? "Outras alterações" : "Pontos de atenção"}{" "}
+                      <span className="badge bad">{outrasAlteracoes.length}</span>
+                    </h2>
+                    <ul className="issues">{outrasAlteracoes.map(renderItem)}</ul>
+                  </div>
                 )}
-              </section>
+                {!acionam.length && !totalConferir && !outrasAlteracoes.length && (
+                  <div className="grupo">
+                    <h2 className="eyebrow">Pontos de atenção</h2>
+                    <ul className="issues">
+                      <li className="issue">
+                        <span className="ico ok"><Icone nome="check" /></span>
+                        <span className="name">Nada fora do esperado</span>
+                      </li>
+                    </ul>
+                  </div>
+                )}
 
-              <section aria-labelledby="h-ctx">
-                <h2 className="eyebrow" id="h-ctx">Trabalhador e ficha médica</h2>
-                {analise.contexto_disponivel === false ? (
-                  <p className="sugg-expl">
-                    Riscos, atividade crítica e ficha médica ainda não chegam ao ProntuAI. Consulte o documento.
-                  </p>
-                ) : (
-                  <dl className="kv">
-                    {kv.map(([k, v]) => (
-                      <Fragment key={k}>
-                        <dt>{k}</dt>
-                        <dd>{v}</dd>
-                      </Fragment>
-                    ))}
-                  </dl>
-                )}
+                <div className="recolhidos">
+                  {normais.length > 0 && (
+                    <Recolhido
+                      icone="check"
+                      tom="ok"
+                      titulo={`${normais.length} exame${normais.length > 1 ? "s" : ""} sem alteração`}
+                      resumo={normais.map((i) => nomeExame(i.p.exame)).join(" · ")}
+                    >
+                      <ul className="issues">{normais.map(renderItem)}</ul>
+                    </Recolhido>
+                  )}
+                  {naoEncontrados.length > 0 && (
+                    <Recolhido
+                      icone="x"
+                      tom="bad"
+                      titulo={`${naoEncontrados.length} exame${naoEncontrados.length > 1 ? "s" : ""} não encontrado${
+                        naoEncontrados.length > 1 ? "s" : ""
+                      }`}
+                      resumo={naoEncontrados.map((i) => nomeExame(i.p.exame)).join(" · ")}
+                    >
+                      <ul className="issues">{naoEncontrados.map(renderItem)}</ul>
+                    </Recolhido>
+                  )}
+                  {outrasRegrasCliente.length > 0 && (
+                    <Recolhido
+                      icone="help"
+                      tom="neutro"
+                      titulo={`${outrasRegrasCliente.reduce((t, g) => t + g.regras.length, 0)} regras do cliente sem avaliação automática`}
+                      resumo="exames fora deste documento"
+                    >
+                      <ul className="regras-outras">
+                        {outrasRegrasCliente.map((g) => (
+                          <li key={g.exame}>
+                            <b>{nomeExame(g.exame)}</b>
+                            <ul className="regras-manuais">{g.regras.map((r) => <li key={r}>{normalizarTexto(r)}</li>)}</ul>
+                          </li>
+                        ))}
+                      </ul>
+                    </Recolhido>
+                  )}
+                  <Recolhido
+                    icone="user"
+                    tom="neutro"
+                    titulo="Trabalhador e ficha médica"
+                    resumo={
+                      analise.contexto_disponivel === false
+                        ? "ainda não chega ao ProntuAI"
+                        : [resumoTrabalhador, fichaNaoLida && "ficha não lida"].filter(Boolean).join(" · ") ||
+                          "nada marcado"
+                    }
+                  >
+                    {analise.contexto_disponivel === false ? (
+                      <p className="sugg-expl">
+                        Riscos, atividade crítica e ficha médica ainda não chegam ao ProntuAI. Consulte o documento.
+                      </p>
+                    ) : (
+                      <dl className="kv">
+                        {kv.map(([k, v]) => (
+                          <Fragment key={k}>
+                            <dt>{k}</dt>
+                            <dd>{v}</dd>
+                          </Fragment>
+                        ))}
+                      </dl>
+                    )}
+                  </Recolhido>
+                </div>
               </section>
 
               <DetalhesModelo documentoId={analise.analise_id} sugestaoId={analise.sugestao_id ?? null} />
@@ -843,14 +1151,8 @@ export function TelaMedico({
                     <div className={`sugg-val ${exigencia.situacao_aso}`}>
                       {ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[exigencia.situacao_aso]}
                     </div>
-                    {exigiram.length > 0 ? (
-                      <ul className="regras-lista">
-                        {exigiram.map((d) => <ItemRegra key={d.regra_id} d={d} />)}
-                      </ul>
-                    ) : (
-                      exigencia.motivo && <p className="sugg-expl">{exigencia.motivo}</p>
-                    )}
-                    <p className="exig-hint">Para registrar outra conduta, a justificativa é obrigatória.</p>
+                    <p className="exig-hint">{dicaExigencia}</p>
+                    {resumoAcoes}
                   </div>
                 )}
                 {(sug || !exigencia) && (
@@ -867,59 +1169,35 @@ export function TelaMedico({
                         {sugestaoExigida ? ACAO_EXIGIDA[exigencia.acao] ?? CONDUTA[sug.situacao_aso] : CONDUTA[sug.situacao_aso]}
                       </div>
                       {sugestaoExigida && (
-                        <p className="exig-hint">
-                          Exigida pela regra do cliente: para registrar outra conduta, a justificativa é obrigatória.
-                        </p>
+                        <p className="exig-hint">{dicaExigencia}</p>
                       )}
+                      {resumoAcoes}
+                      {!especialidades.length && sug.explicacao && <p className="sugg-expl">{sug.explicacao}</p>}
+                      {/* Sem regra que exija, quem sugere é o modelo: a probabilidade explica a sugestão. */}
                       {!sugestaoExigida && medidor}
-                      {disparadas.length > 0 && (
+                      {/* O que pesou aparece também com a regra exigindo: mostra o que mais o médico deve olhar. */}
+                      {sug.fatores.length > 0 && (
                         <>
-                          <h3>Alterações</h3>
-                          <ul className="regras-lista">
-                            {disparadas.map((d) => <ItemRegra key={d.regra_id} d={d} comAcoes />)}
-                          </ul>
-                        </>
-                      )}
-                      {sug.explicacao && (
-                        <>
-                          {disparadas.length > 0 && <h3>Encaminhamento a especialista</h3>}
-                          <p className={disparadas.length > 0 ? "sugg-expl junto" : "sugg-expl"}>{sug.explicacao}</p>
-                        </>
-                      )}
-                      {comunicar.length > 0 && (
-                        <>
-                          <h3>Comunicado de alteração</h3>
-                          <p className="sugg-expl junto">Enviar à empresa: {comunicar.map(nomeExame).join(", ")}</p>
-                        </>
-                      )}
-                      {sugestaoExigida && (
-                        <>
-                          <h3>Modelo</h3>
-                          {medidor}
-                        </>
-                      )}
-                      <h3>O que pesou</h3>
-                      <ul>
-                        {sug.fatores.map((f) => <li key={f}>{f}</li>)}
-                      </ul>
-                      {!!sug.contexto?.length && (
-                        <>
-                          <h3>Contexto considerado</h3>
+                          <h3>O que pesou</h3>
                           <ul>
-                            {sug.contexto.map((f) => <li key={f}>{f}</li>)}
+                            {sug.fatores.map((f) => <li key={f}>{f}</li>)}
                           </ul>
                         </>
                       )}
-                      {regrasCliente.length > 0 && (
+                      {!sugestaoExigida && (
                         <>
-                          <h3>Regra do cliente aplicada</h3>
-                          <ul>
-                            {regrasCliente.map((r) => (
-                              <li key={`${r.exame_id}-${r.regra}`}>
-                                {r.regra} <span className="eff">→ {CONDUTA[r.efeito] || r.efeito}</span>
-                              </li>
-                            ))}
-                          </ul>
+                          {regrasCliente.length > 0 && (
+                            <>
+                              <h3>Regra do cliente aplicada</h3>
+                              <ul>
+                                {regrasCliente.map((r) => (
+                                  <li key={`${r.exame_id}-${r.regra}`}>
+                                    {r.regra} <span className="eff">→ {CONDUTA[r.efeito] || r.efeito}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </>
+                          )}
                         </>
                       )}
                     </>
@@ -933,88 +1211,10 @@ export function TelaMedico({
                       {analise.restricao_examinador && (
                         <p className="sugg-expl junto">No documento: “{analise.restricao_examinador}”</p>
                       )}
+                      {resumoAcoes}
                     </>
                   )}
                 </div>
-                )}
-                {((!sug && (especialidades.length > 0 || outrasRegras.length > 0 || comunicar.length > 0)) ||
-                  manuais.length > 0 ||
-                  manuaisSemAvaliacao.length > 0) && (
-                  <div className="sugg regras">
-                    <h2 className="eyebrow"><Icone nome="alert" />O que as regras pedem</h2>
-                    {!sug && especialidades.length > 0 && (
-                      <Secao titulo="Encaminhar para" qtd={especialidades.length}>
-                        <ul>
-                          {especialidades.map((e) => (
-                            <li key={e.especialidade}>
-                              {e.nome}
-                              <span className="eff">
-                                {e.pela_regra
-                                  ? " · regra"
-                                  : ` · modelo${e.prob_modelo != null ? ` (${Math.round(e.prob_modelo * 100)}%)` : ""}`}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </Secao>
-                    )}
-                    {!sug && comunicar.length > 0 && (
-                      <Secao titulo="Comunicar a empresa" qtd={comunicar.length}>
-                        <ul>
-                          {comunicar.map((e) => <li key={e}>{nomeExame(e)}</li>)}
-                        </ul>
-                      </Secao>
-                    )}
-                    {!sug && outrasRegras.length > 0 && (
-                      <Secao titulo="Outras regras que dispararam" qtd={outrasRegras.length}>
-                        <ul className="regras-lista">
-                          {outrasRegras.map((d) => <ItemRegra key={d.regra_id} d={d} comAcoes />)}
-                        </ul>
-                      </Secao>
-                    )}
-                    {manuais.length > 0 && (
-                      <Secao titulo="Regra manual do cliente: conferir no laudo" qtd={manuais.length}>
-                        <ul className="regras-lista">
-                          {manuais.map((g) => (
-                            <li key={g.exame}>
-                              {/* Cada exame abre as regras dele: na linha, só o exame e o que foi lido. */}
-                              <details className="item-regra">
-                                <summary>
-                                  <Icone nome="chev" />
-                                  <span>
-                                    <b>{nomeExame(g.exame)}</b>
-                                    {g.lido ? `: ${g.lido}` : ""}
-                                  </span>
-                                </summary>
-                                {g.aviso && <span className="regra-aviso">{g.aviso}</span>}
-                                <ul className="regra-manual">{g.regras.map((r) => <li key={r}>{r}</li>)}</ul>
-                              </details>
-                            </li>
-                          ))}
-                        </ul>
-                      </Secao>
-                    )}
-                    {manuaisSemAvaliacao.length > 0 && (
-                      <Secao
-                        titulo="Regras do cliente sem avaliação automática"
-                        qtd={manuaisSemAvaliacao.reduce((n, g) => n + g.regras.length, 0)}
-                      >
-                        <ul className="regras-lista">
-                          {manuaisSemAvaliacao.map((g) => (
-                            <li key={g.exame}>
-                              <details className="item-regra">
-                                <summary>
-                                  <Icone nome="chev" />
-                                  <span><b>{nomeExame(g.exame)}</b> · {g.regras.length}</span>
-                                </summary>
-                                <ul className="regra-manual">{g.regras.map((r) => <li key={r}>{r}</li>)}</ul>
-                              </details>
-                            </li>
-                          ))}
-                        </ul>
-                      </Secao>
-                    )}
-                  </div>
                 )}
                 <div className="decide">
                   <h2 id="h-dec">Sua decisão</h2>
