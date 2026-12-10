@@ -68,6 +68,14 @@ const data = {
           roles: ["ADMIN", "SENDER", "CURATOR"],
         },
         {
+          // O "Anexar Prontuário" do médico: o envio da Conduta Médica ("Enviar documento para conduta"), sem Checagem. Só para
+          // quem não tem o Anexar da clínica, senão o menu teria dois itens com o mesmo nome.
+          title: "Anexar Prontuário",
+          url: "/medico/enviar",
+          icon: RiUploadLine,
+          roles: ["MEDICO"],
+        },
+        {
           title: "Pendentes",
           url: "/pendentes",
           icon: RiHistoryLine,
@@ -114,6 +122,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // nem para a gestão, que veria a Checagem repetida no menu.
     if (item.url === "/filial") return isFilial;
     if (item.url === "/anexar-prontuario" && isFilial) return false;
+    if (item.url === "/medico/enviar") {
+      const temAnexarDaClinica = isManagement || roles.some((r) => ["ADMIN", "SENDER", "CURATOR"].includes(r));
+      return roles.includes("MEDICO") && !temAnexarDaClinica;
+    }
     if (isManagement) return true;
     if (!roles.length) return false;
     if (!item.roles || item.roles.length === 0) return true;
@@ -143,7 +155,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarGroupContent className="px-2">
               <SidebarMenu>
                 {visibleItems.map((item) => (
-                  <SidebarMenuItem key={item.title}>
+                  <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton
                       asChild
                       className="group/menu-button font-medium gap-3 h-9 rounded-md data-[active=true]:hover:bg-transparent data-[active=true]:bg-gradient-to-b data-[active=true]:from-sidebar-primary data-[active=true]:to-sidebar-primary/70 data-[active=true]:shadow-[0_1px_2px_0_rgb(0_0_0/.05),inset_0_1px_0_0_rgb(255_255_255/.12)] [&>svg]:size-auto"

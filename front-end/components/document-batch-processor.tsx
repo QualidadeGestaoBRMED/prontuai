@@ -8,6 +8,7 @@ import { Badge } from "./ui/badge"
 import { Progress } from "./ui/progress"
 import { FileIcon, AlertCircleIcon, CheckCircle2Icon } from "lucide-react"
 import { formatBytes } from "@/hooks/use-file-upload"
+import type { OrigemEnvio } from "@/hooks/use-async-job"
 import { useNotifications } from "@/hooks/use-notifications"
 import {
   DocumentProcessingResult,
@@ -26,6 +27,8 @@ interface DocumentBatchProcessorProps {
   useAsync?: boolean
   /** Uma faixa por documento, para dividir a tela com outro conteúdo. */
   compacto?: boolean
+  /** "medico": envio do médico pela Conduta Médica, sem Checagem. */
+  origem?: OrigemEnvio
 }
 
 const ETAPA_COMPACTA: Partial<Record<ProcessingDocumentState["stage"], string>> = {
@@ -42,6 +45,7 @@ export function DocumentBatchProcessor({
   submittedBy,
   useAsync = true,
   compacto = false,
+  origem,
 }: DocumentBatchProcessorProps) {
   const { startBackgroundProcessing, processingDocuments } = useNotifications()
   const hasInitializedRef = useRef(false)
@@ -60,8 +64,9 @@ export function DocumentBatchProcessor({
     startBackgroundProcessing(validFiles.map((f) => f.file as File), {
       submittedBy,
       originPath: typeof window !== "undefined" ? window.location.pathname : undefined,
+      origem,
     })
-  }, [files, startBackgroundProcessing, submittedBy, useAsync])
+  }, [files, startBackgroundProcessing, submittedBy, useAsync, origem])
 
   useEffect(() => {
     if (processingDocuments.length === 0) return

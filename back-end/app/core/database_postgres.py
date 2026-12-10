@@ -1409,6 +1409,7 @@ class PostgresUserDatabase:
             mandatory_coverage=model.mandatory_coverage,
             archived_at=_as_utc(getattr(model, "archived_at", None)),
             reenvio_de=getattr(model, "reenvio_de", None),
+            origem=getattr(model, "origem", None),
             storage_filename=(getattr(model, "file_path", None) or "").rsplit("/", 1)[-1] or None,
             created_at=_as_utc(model.created_at),
             updated_at=_as_utc(model.updated_at)
@@ -1460,19 +1461,19 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
-    def get_all_documents(self, use_compact_payload: bool = False) -> List[Document]:
-        """Obtém todos os documentos (para CHECKER/ADMIN)."""
+    def get_all_documents(self, use_compact_payload: bool = False, incluir_medico: bool = False) -> List[Document]:
+        """Obtém todos os documentos (para CHECKER/ADMIN). Sem `incluir_medico`, sai o enviado pelo médico
+        (`origem = 'medico'`): ele não é envio de clínica e não entra em lista nem contagem de envios."""
         session = self._get_session()
         try:
             t_query = time.perf_counter()
             query_options = [defer(DocumentModel.ocr_markdown)]
             if use_compact_payload:
                 query_options.append(defer(DocumentModel.result_payload))
-            models = (
-                session.query(DocumentModel)
-                .options(*query_options)
-                .all()
-            )
+            query = session.query(DocumentModel).options(*query_options)
+            if not incluir_medico:
+                query = query.filter(DocumentModel.origem.is_(None))
+            models = query.all()
             query_elapsed = time.perf_counter() - t_query
             t_map = time.perf_counter()
             docs = [
@@ -1517,9 +1518,13 @@ class PostgresUserDatabase:
         previsao_to: Optional[date] = None,
         aprovado_from: Optional[datetime] = None,
         aprovado_to: Optional[datetime] = None,
+        origem: Optional[str] = None,
     ) -> dict:
         """
         Lista documentos paginados com escopo por role e filtros de fila.
+
+        `origem` é o filtro Origem da fila `medico`: "medico" = só os enviados pelo médico, "checagem" = só os
+        aprovados pelo revisor. Nas outras filas o enviado pelo médico já não entra.
 
         `uploaded_from`/`uploaded_to` recortam pela data de envio num intervalo
         semiaberto [de, até), em UTC sem fuso — o mesmo formato de
@@ -1578,13 +1583,21 @@ class PostgresUserDatabase:
             if filtros_previsao:
                 scoped_query = scoped_query.filter(*filtros_previsao)
 
+            # Quando o documento chegou ao médico: a aprovação do revisor ou, no enviado pelo médico (sem revisor),
+            # o envio.
+            chegada_ao_medico = func.coalesce(DocumentModel.reviewed_at, DocumentModel.uploaded_at)
             filtros_aprovacao = []
             if aprovado_from:
-                filtros_aprovacao.append(DocumentModel.reviewed_at >= aprovado_from)
+                filtros_aprovacao.append(chegada_ao_medico >= aprovado_from)
             if aprovado_to:
-                filtros_aprovacao.append(DocumentModel.reviewed_at < aprovado_to)
+                filtros_aprovacao.append(chegada_ao_medico < aprovado_to)
             if filtros_aprovacao:
                 scoped_query = scoped_query.filter(*filtros_aprovacao)
+
+            # O documento enviado pelo médico só existe na fila dele: fora dela, nenhuma lista nem card de contagem
+            # o mostra, para não mexer nos números das clínicas.
+            if queue != "medico":
+                scoped_query = scoped_query.filter(DocumentModel.origem.is_(None))
 
             if queue == "pendentes":
                 # Reenvio de prontuário já liberado não espera nada da clínica:
@@ -1609,10 +1622,6 @@ class PostgresUserDatabase:
             elif queue == "medico":
                 # Só o aprovado pelo revisor: o "validated" sem `reviewed_by` é a
                 # IA aprovando sozinha, ainda à espera da Checagem.
-                scoped_query = scoped_query.filter(
-                    DocumentModel.validation_status == "validated",
-                    DocumentModel.reviewed_by.isnot(None),
-                )
                 # E só o com alteração (04/12/2026): sai o documento calculado com a
                 # lista vazia. Sem linha (ainda não calculado), continua aparecendo.
                 sem_alteracao = (
@@ -1623,7 +1632,22 @@ class PostgresUserDatabase:
                     )
                     .exists()
                 )
-                scoped_query = scoped_query.filter(~sem_alteracao)
+                # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
+                # ele não passou pela Checagem e foi o médico que pediu a análise.
+                scoped_query = scoped_query.filter(
+                    or_(
+                        DocumentModel.origem == "medico",
+                        and_(
+                            DocumentModel.validation_status == "validated",
+                            DocumentModel.reviewed_by.isnot(None),
+                            ~sem_alteracao,
+                        ),
+                    )
+                )
+                if origem == "medico":
+                    scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
+                elif origem == "checagem":
+                    scoped_query = scoped_query.filter(DocumentModel.origem.is_(None))
 
             if status_filter == "approved":
                 scoped_query = scoped_query.filter(DocumentModel.validation_status == "validated")
@@ -1700,7 +1724,8 @@ class PostgresUserDatabase:
                 "cpf": DocumentModel.cpf,
                 "status": DocumentModel.validation_status,
                 "previsao": DocumentModel.data_previsao_liberacao,
-                "reviewed_at": DocumentModel.reviewed_at,
+                # Sem revisor (enviado pelo médico), vale o envio: senão o nulo ficaria sempre no topo do desc.
+                "reviewed_at": chegada_ao_medico,
             }
             sort_column = sort_columns.get(sort_by, DocumentModel.uploaded_at)
             ordem = sort_column.asc() if sort_dir.lower() == "asc" else sort_column.desc()
@@ -2305,8 +2330,9 @@ class PostgresUserDatabase:
         quality_score: Optional[float] = None,
         mandatory_coverage: Optional[float] = None,
         reenvio_de: Optional[str] = None,
+        origem: Optional[str] = None,
     ) -> Document:
-        """Cria um novo documento."""
+        """Cria um novo documento. `origem='medico'`: enviado pelo médico, sem clínica (migration 026)."""
         session = self._get_session()
         try:
             import uuid
@@ -2339,6 +2365,7 @@ class PostgresUserDatabase:
                 data_previsao_liberacao=previsao_liberacao_do_payload(result_payload),
                 pedido_exame_id=pedido_exame_id_do_payload(result_payload),
                 reenvio_de=reenvio_de,
+                origem=origem,
                 uploaded_at=datetime.utcnow(),
                 exams_found=exams_found,
                 exams_ocr=exams_ocr,
@@ -2705,8 +2732,8 @@ class PostgresUserDatabase:
 
     def aprovados_sem_conduta(self, desde: datetime, limite: int = 500) -> list[str]:
         """Aprovados por revisor desde `desde` que estão na Conduta Médica sem conduta calculada nem decisão: os que a
-        fila da aprovação perdeu num restart. Fora o que a alteração tirou da tela (lista vazia). Mais recentes
-        primeiro."""
+        fila da aprovação perdeu num restart. Fora o que a alteração tirou da tela (lista vazia). Entra também o
+        enviado pelo médico (`origem = 'medico'`), que chega à Conduta Médica no envio. Mais recentes primeiro."""
         session = self._get_session()
         try:
             com_calculo = session.query(CondutaCalculoModel.document_id).filter(
@@ -2716,11 +2743,18 @@ class PostgresUserDatabase:
             sem_alteracao = session.query(DocumentoAlteracaoModel.document_id).filter(
                 DocumentoAlteracaoModel.document_id == DocumentModel.id,
                 func.jsonb_array_length(DocumentoAlteracaoModel.alteracoes) == 0).exists()
+            # O enviado pelo médico também está na Conduta Médica, sem revisor e com ou sem alteração; chegou lá no
+            # envio.
+            chegada = func.coalesce(DocumentModel.reviewed_at, DocumentModel.uploaded_at)
+            na_conduta = or_(
+                DocumentModel.origem == "medico",
+                and_(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None),
+                     ~sem_alteracao),
+            )
             q = (
                 session.query(DocumentModel.id)
-                .filter(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None),
-                        DocumentModel.reviewed_at >= desde, ~com_calculo, ~com_decisao, ~sem_alteracao)
-                .order_by(DocumentModel.reviewed_at.desc())
+                .filter(na_conduta, chegada >= desde, ~com_calculo, ~com_decisao)
+                .order_by(chegada.desc())
                 .limit(limite)
             )
             return [d for (d,) in q.all()]

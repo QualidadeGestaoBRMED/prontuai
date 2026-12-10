@@ -78,7 +78,8 @@ class DocumentModel(Base):
     __tablename__ = "documents"
 
     id = Column(String, primary_key=True)
-    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=False)
+    # NULL só no documento enviado pelo médico (migration 026): não é de nenhuma clínica.
+    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=True)
     uploaded_by_user_id = Column(String, ForeignKey('users.id'), nullable=False)
     uploaded_by_user_email = Column(String, nullable=True, index=True)
     content_hash = Column(String, nullable=True, index=True)
@@ -129,6 +130,9 @@ class DocumentModel(Base):
     # Documento já liberado de que este é reenvio; vem com
     # validation_status = 'reenvio' (app/services/reenvio_service.py).
     reenvio_de = Column(String, nullable=True, index=True)
+    # 'medico' = enviado pelo médico na Conduta Médica (migration 026): sem Checagem, fora dos números das clínicas.
+    # NULL = envio de clínica, como sempre.
+    origem = Column(String(20), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

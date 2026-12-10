@@ -1,6 +1,9 @@
 "use client"
 
-import { Suspense, useMemo, useState } from "react"
+import { Suspense, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
+import { UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 import { AppSidebar } from "@/components/app-sidebar"
 import { NotificationBell } from "@/components/notification-bell"
@@ -11,10 +14,11 @@ import { ListaAnalises } from "@/components/tela-medico/lista-analises"
 import { ModalRevisaoAso } from "@/components/tela-medico/modal-revisao-aso"
 import type { DocumentoAprovado, SituacaoAso } from "@/components/tela-medico/tipos"
 import type { DocumentApi } from "@/types/document"
+import { Button } from "@/components/ui/button"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import UserDropdown from "@/components/user-dropdown"
 import { useClinicOptions } from "@/hooks/use-clinic-options"
-import { useDocumentsPaged } from "@/hooks/use-documents-paged"
+import { type FiltroOrigem, useDocumentsPaged } from "@/hooks/use-documents-paged"
 import { useDocumentoDoLink } from "@/hooks/use-documento-do-link"
 import { useNotifications } from "@/hooks/use-notifications"
 
@@ -22,7 +26,8 @@ import { useNotifications } from "@/hooks/use-notifications"
  * Tela do médico: a lista dos documentos que um revisor aprovou na Checagem
  * (fila `medico`) e, ao clicar, a Revisão do ASO em modal, como na Checagem. O
  * fluxo é clínica envia → revisor aprova → médico decide; rejeitado e o
- * aprovado só pela IA não chegam aqui. A normalidade é a leitura que já existe;
+ * aprovado só pela IA não chegam aqui. O documento que o próprio médico envia
+ * ("Enviar documento para conduta", `/medico/enviar`) entra direto, sem Checagem. A normalidade é a leitura que já existe;
  * a sugestão de conduta ainda não (a API não existe), e a decisão fica só na
  * memória da página. ADMIN, MANAGER e MEDICO (`CONDUTA_ROLES`).
  */
@@ -30,7 +35,7 @@ import { useNotifications } from "@/hooks/use-notifications"
  * `?viewId=<id>` (o "Copiar link" da Revisão do ASO) abre o documento. À parte,
  * dentro de um `<Suspense>`, por causa do `useSearchParams`. Só abre o que está
  * na fila do médico: um documento ainda não aprovado pelo revisor não chega
- * aqui por link também.
+ * aqui por link também; o enviado pelo médico, sim.
  */
 function AbrirDoLink({
   documentos,
@@ -45,13 +50,29 @@ function AbrirDoLink({
     carregando,
     naPagina: (id) => documentos.find((d) => d.id === id),
     abrir: (doc) => {
-      if (doc.validation_status !== "validated" || !doc.reviewed_by) {
+      const aprovadoPeloRevisor = doc.validation_status === "validated" && !!doc.reviewed_by
+      if (!aprovadoPeloRevisor && doc.origem !== "medico") {
         toast.error("Este documento não está na Conduta Médica: ele ainda não foi aprovado por um revisor.")
         return
       }
       onAbrir(paraDocumentoAprovado(doc))
     },
   })
+  return null
+}
+
+/**
+ * `?origem=medico` (o fim do envio em "Enviar documento para conduta") abre a lista já filtrada nos enviados pelo médico,
+ * junto com o `?viewId=` do documento enviado. Aplicado uma vez: depois o filtro é do médico.
+ */
+function OrigemDoLink({ onOrigem }: { onOrigem: (origem: FiltroOrigem) => void }) {
+  const origem = useSearchParams().get("origem")
+  const aplicadoRef = useRef(false)
+  useEffect(() => {
+    if (aplicadoRef.current) return
+    aplicadoRef.current = true
+    if (origem === "medico" || origem === "checagem") onOrigem(origem)
+  }, [origem, onOrigem])
   return null
 }
 
@@ -101,7 +122,16 @@ export default function Page() {
           </header>
 
           <div className="flex flex-col h-[calc(100svh-4rem)] bg-[hsl(240_5%_92.16%)] md:rounded-s-3xl md:group-peer-data-[state=collapsed]/sidebar-inset:rounded-s-none transition-all ease-in-out duration-300">
-            <div className="flex-1 min-h-0 flex flex-col p-4 md:p-6 lg:p-8 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col gap-4 p-4 md:p-6 lg:p-8 overflow-hidden">
+              {/* O médico envia um documento pelo mesmo fluxo da clínica, sem Checagem: ele cai direto nesta lista. */}
+              <div className="flex shrink-0 justify-end">
+                <Button asChild>
+                  <Link href="/medico/enviar">
+                    <UploadIcon aria-hidden="true" />
+                    Validar outro documento
+                  </Link>
+                </Button>
+              </div>
               <ListaAnalises
                 documentos={documentos}
                 carregando={fila.loading}
@@ -110,6 +140,7 @@ export default function Page() {
                 onAbrir={setSelecionada}
                 onBuscar={fila.setSearch}
                 data={{ value: fila.dataFilter, onChange: fila.setDataFilter }}
+                origem={{ value: fila.origemFilter, onChange: fila.setOrigemFilter }}
                 clinica={{
                   value: fila.clinicFilter,
                   onChange: fila.setClinicFilter,
@@ -128,6 +159,7 @@ export default function Page() {
       </SidebarProvider>
 
       <Suspense fallback={null}>
+        <OrigemDoLink onOrigem={fila.setOrigemFilter} />
         <AbrirDoLink documentos={fila.documents} carregando={fila.loading} onAbrir={setSelecionada} />
       </Suspense>
       <ModalRevisaoAso

@@ -162,6 +162,7 @@ class FilaConduta:
         self._avulsas: set[asyncio.Task] = set()
         # Tentativas já refeitas por documento (ml-exams ou ficha sem resposta).
         self._tentativas: dict[str, int] = {}
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     def iniciar(self) -> None:
         """Chamado no startup: a fila e os eventos nascem no loop da aplicação (primitivas do asyncio ficam presas
@@ -169,6 +170,7 @@ class FilaConduta:
         if self._fila is not None:
             return
         self._fila = asyncio.Queue()
+        self._loop = asyncio.get_running_loop()
         self._tarefas = [asyncio.create_task(self._trabalhar(i)) for i in range(self.paralelo)]
         logger.info(f"[CONDUTA] Fila da aprovação iniciada: {self.paralelo} documento(s) em paralelo")
 
@@ -231,6 +233,15 @@ class FilaConduta:
         tarefa.add_done_callback(self._avulsas.discard)
         logger.info(f"[CONDUTA] Documento {document_id}: {motivo}; tentativa {feitas + 1} de {CONDUTA_RETENTATIVAS} "
                     f"em {CONDUTA_RETENTAR_S:.0f} s")
+
+    def enfileirar_de_outra_thread(self, document_id: str) -> bool:
+        """`enfileirar` chamado fora do loop da aplicação, como o job de envio, que roda em thread e loop próprios
+        (`v1_brmed._run_background_job_in_thread`): a fila e os eventos são do loop da aplicação e só podem ser
+        mexidos nele. False se a fila está desligada."""
+        if self._fila is None or self._loop is None or self._loop.is_closed():
+            return False
+        self._loop.call_soon_threadsafe(self.enfileirar, document_id)
+        return True
 
     async def aguardar(self, document_id: str, timeout: float = CONDUTA_ESPERA_ABERTURA) -> None:
         """Se o documento está na fila, espera ele sair dela. Ainda esperando a vez, ele fura a fila: o médico abriu e

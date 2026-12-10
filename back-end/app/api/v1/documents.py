@@ -88,9 +88,11 @@ def _load_documents(
     clinic_id: str | None,
     compact: bool,
     user_id: str | None = None,
+    incluir_medico: bool = False,
 ) -> List[Document]:
     if role in GLOBAL_READ_ROLES:
-        documents = user_db.get_all_documents(use_compact_payload=compact)
+        # O enviado pelo médico só entra quando a fila é a dele (ver `list_documents_paged`).
+        documents = user_db.get_all_documents(use_compact_payload=compact, incluir_medico=incluir_medico)
         logger.debug(f"[DOCUMENTS] {role.value} listou {len(documents)} documentos (todas clínicas)")
     else:
         if not clinic_id:
@@ -197,6 +199,7 @@ def _in_memory_paged_documents(
     previsao_to: date | None = None,
     aprovado_from: datetime | None = None,
     aprovado_to: datetime | None = None,
+    origem: str | None = None,
 ) -> dict[str, Any]:
     normalized_search = (search or "").strip().lower()
 
@@ -234,12 +237,17 @@ def _in_memory_paged_documents(
 
         filtered = [d for d in filtered if _na_previsao(d)]
     if aprovado_from or aprovado_to:
+        # Quando chegou ao médico: a aprovação do revisor ou, no enviado pelo médico, o envio.
         filtered = [
             d for d in filtered
-            if d.reviewed_at
-            and (not aprovado_from or _utc_sem_fuso(d.reviewed_at) >= aprovado_from)
-            and (not aprovado_to or _utc_sem_fuso(d.reviewed_at) < aprovado_to)
+            if (d.reviewed_at or d.uploaded_at)
+            and (not aprovado_from or _utc_sem_fuso(d.reviewed_at or d.uploaded_at) >= aprovado_from)
+            and (not aprovado_to or _utc_sem_fuso(d.reviewed_at or d.uploaded_at) < aprovado_to)
         ]
+
+    # O enviado pelo médico só existe na fila dele, como em `list_documents_paged` do Postgres.
+    if queue != DocumentQueue.MEDICO:
+        filtered = [d for d in filtered if getattr(d, "origem", None) is None]
 
     summary_counts ={"approved": 0, "rejected": 0, "pending_review": 0, "total": len(filtered)}
     for doc in filtered:
@@ -254,12 +262,20 @@ def _in_memory_paged_documents(
             or (d.validation_status == "rejected" and not d.reviewed_by)
         ]
     elif queue == DocumentQueue.MEDICO:
+        # O enviado pelo próprio médico entra direto, sem revisor e com ou sem alteração.
+        do_medico = [d for d in filtered if getattr(d, "origem", None) == "medico"]
         filtered = [d for d in filtered if d.validation_status == "validated" and d.reviewed_by]
         # Só o com alteração, como no banco: sai o calculado sem nenhuma alteração.
         sem_alteracao = getattr(user_db, "documentos_sem_alteracao", None)
         if callable(sem_alteracao) and filtered:
             fora = sem_alteracao([d.id for d in filtered])
             filtered = [d for d in filtered if d.id not in fora]
+        filtered = do_medico + [d for d in filtered if getattr(d, "origem", None) != "medico"]
+        # Filtro Origem da tela: só os enviados pelo médico ou só os que vieram da Checagem.
+        if origem == "medico":
+            filtered = [d for d in filtered if getattr(d, "origem", None) == "medico"]
+        elif origem == "checagem":
+            filtered = [d for d in filtered if getattr(d, "origem", None) != "medico"]
 
     if status_filter == "approved":
         filtered = [d for d in filtered if d.validation_status == "validated"]
@@ -280,7 +296,7 @@ def _in_memory_paged_documents(
     if sort_by == "updated_at":
         filtered.sort(key=lambda d: _to_ts(d.updated_at), reverse=reverse)
     elif sort_by == "reviewed_at":
-        filtered.sort(key=lambda d: _to_ts(d.reviewed_at), reverse=reverse)
+        filtered.sort(key=lambda d: _to_ts(d.reviewed_at or d.uploaded_at), reverse=reverse)
     elif sort_by == "filename":
         filtered.sort(key=lambda d: (d.filename or "").lower(), reverse=reverse)
     elif sort_by == "cpf":
@@ -355,6 +371,11 @@ async def list_documents_paged(
     aprovado_to: Annotated[
         datetime | None, Query(description="Aprovados pelo revisor antes deste instante (exclusive), ISO 8601")
     ] = None,
+    origem: Annotated[
+        str | None,
+        Query(pattern="^(medico|checagem)$",
+              description="Fila medico: medico = enviados pelo médico; checagem = aprovados pelo revisor"),
+    ] = None,
 ):
     """
     Lista documentos com paginação e filtros server-side.
@@ -406,6 +427,7 @@ async def list_documents_paged(
                 previsao_to=previsao_to,
                 aprovado_from=aprovado_from,
                 aprovado_to=aprovado_to,
+                origem=origem,
             )
         else:
             docs = _load_documents(
@@ -413,6 +435,7 @@ async def list_documents_paged(
                 clinic_id,
                 compact,
                 user_id=user_id,
+                incluir_medico=queue == DocumentQueue.MEDICO,
             )
             payload = _in_memory_paged_documents(
                 docs,
@@ -430,6 +453,7 @@ async def list_documents_paged(
                 previsao_to=previsao_to,
                 aprovado_from=aprovado_from,
                 aprovado_to=aprovado_to,
+                origem=origem,
             )
 
         items = payload.get("items", [])

@@ -709,12 +709,28 @@ async def require_sender(
     )
 
 
+# Quem envia documento: a clínica (SENDER), a gestão e o MEDICO, que envia pela Conduta Médica. O MEDICO só envia
+# com `origem=medico` (o documento vai direto para a fila dele, sem Checagem); quem confere é a rota de envio.
+ENVIO_ROLES = (UserRole.SENDER, UserRole.ADMIN, UserRole.MANAGER, UserRole.MEDICO)
+
+
+async def require_envio(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Requer um papel que envia documento (ver `ENVIO_ROLES`): emite o token de upload."""
+    return _exigir_papel(
+        request, current_user, ENVIO_ROLES,
+        "Apenas enviadores, médicos ou administradores podem enviar documentos",
+    )
+
+
 async def require_upload_sender(
     request: Request,
     current_user: User = Depends(get_current_upload_user),
 ) -> User:
-    """Requer token curto de upload para role SENDER, ADMIN ou MANAGER."""
+    """Requer token curto de upload para um papel de `ENVIO_ROLES`."""
     return _exigir_papel(
-        request, current_user, (UserRole.SENDER, UserRole.ADMIN, UserRole.MANAGER),
-        "Apenas enviadores ou administradores podem enviar documentos",
+        request, current_user, ENVIO_ROLES,
+        "Apenas enviadores, médicos ou administradores podem enviar documentos",
     )

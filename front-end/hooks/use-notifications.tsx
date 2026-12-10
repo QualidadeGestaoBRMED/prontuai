@@ -21,7 +21,7 @@ import {
 } from '@/types/document-processing'
 import { API_ENDPOINTS } from '@/lib/config'
 import { authFetch } from '@/lib/auth-fetch'
-import { useAsyncJob } from '@/hooks/use-async-job'
+import { useAsyncJob, type OrigemEnvio } from '@/hooks/use-async-job'
 import { useVisibleInterval } from '@/hooks/use-visible-interval'
 import { Job } from '@/types/job'
 import { mensagemReenvio } from '@/lib/reenvio'
@@ -29,6 +29,8 @@ import { mensagemReenvio } from '@/lib/reenvio'
 type StartBackgroundProcessingOptions = {
   submittedBy?: string
   originPath?: string
+  /** "medico": envio do médico pela Conduta Médica, sem Checagem. */
+  origem?: OrigemEnvio
 }
 
 // Interface do contexto
@@ -638,14 +640,26 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         variant = 'warning'
       }
 
+      // Enviado pelo médico ("Enviar documento para conduta"): não passa pela Checagem nem aparece no Histórico; o
+      // resultado é o documento aberto na Conduta Médica, e as contagens da IA não dizem nada a quem vai decidir.
+      const doMedico = !!prev.originPath?.startsWith('/medico')
+      if (doMedico) {
+        message = results.length === 1
+          ? 'Documento validado. Abra na Conduta Médica para decidir.'
+          : `${results.length} documentos validados. Abra na Conduta Médica para decidir.`
+        variant = 'success'
+      }
+
       addNotification({
         type: 'process_completed',
         title: 'Processamento Concluído',
         message,
         read: false,
         variant,
-        actionUrl: results.length > 0 ? `/historico?viewId=${results[0].id}` : '/historico',
-        actionLabel: 'Ver Resultados',
+        actionUrl: doMedico
+          ? (results.length > 0 ? `/medico?origem=medico&viewId=${results[0].id}` : '/medico?origem=medico')
+          : (results.length > 0 ? `/historico?viewId=${results[0].id}` : '/historico'),
+        actionLabel: doMedico ? 'Abrir na Conduta Médica' : 'Ver Resultados',
         metadata: {
           processId,
           batchId: prev.batchId,
@@ -883,7 +897,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           return
         }
 
-        startJob(doc.file, [])
+        startJob(doc.file, [], options.origem)
           .then((jobId) => {
             updateProcessingDocument(doc.id, (current) => ({
               ...current,

@@ -30,6 +30,9 @@ export type CampoData = "envio" | "previsao" | "aprovacao"
 
 export type FiltroData = { campo: CampoData; periodo: PeriodoDias } | null
 
+/** De onde o documento chegou à Conduta Médica: aprovado na Checagem ou enviado pelo médico (só a fila `medico`). */
+export type FiltroOrigem = "all" | "checagem" | "medico"
+
 /**
  * Meia-noite LOCAL do dia, deslocada em `dias`. O back-end guarda `uploaded_at`
  * em UTC; quem sabe onde o dia do revisor começa é o browser — meia-noite em
@@ -56,6 +59,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "rejected" | "pending_review">("all")
   const [clinicFilter, setClinicFilter] = useState("all")
   const [dataFilter, setDataFilter] = useState<FiltroData>(null)
+  const [origemFilter, setOrigemFilter] = useState<FiltroOrigem>("all")
   const [summaryCounts, setSummaryCounts] = useState<DocumentSummaryCounts>({
     approved: 0,
     rejected: 0,
@@ -97,6 +101,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         if (search.trim()) url.searchParams.set("search", search.trim())
         if (statusFilter !== "all") url.searchParams.set("status_filter", statusFilter)
         if (clinicFilter !== "all") url.searchParams.set("clinic_id", clinicFilter)
+        if (queue === "medico" && origemFilter !== "all") url.searchParams.set("origem", origemFilter)
         const periodo = dataFilter?.periodo
         if (dataFilter?.campo === "envio" && periodo) {
           // Intervalo semiaberto: o fim é a meia-noite do dia SEGUINTE ao último
@@ -165,7 +170,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         }
       }
     },
-    [session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter],
+    [session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter],
   )
 
   useEffect(() => {
@@ -222,6 +227,11 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setPage(1)
   }, [])
 
+  const aplicarOrigemFilter = useCallback((valor: FiltroOrigem) => {
+    setOrigemFilter(valor)
+    setPage(1)
+  }, [])
+
   // `queue` e `pageSize` vêm das opções do hook, não de um setter daqui.
   useEffect(() => {
     setPage(1)
@@ -245,6 +255,8 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setClinicFilter: aplicarClinicFilter,
     dataFilter,
     setDataFilter: aplicarDataFilter,
+    origemFilter,
+    setOrigemFilter: aplicarOrigemFilter,
     summaryCounts,
     refresh: fetchPage,
   }

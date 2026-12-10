@@ -284,6 +284,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 025 necessária: coluna campos_manuais das regras de conduta não existe")
             migrations_needed.append("025_add_campos_manuais_regras.sql")
 
+        # Verificar migration 026: documento enviado pelo médico, sem Checagem e sem clínica (10/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='origem'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 026 necessária: coluna origem de documents não existe")
+            migrations_needed.append("026_add_documento_origem.sql")
+
         cursor.close()
         conn.close()
 

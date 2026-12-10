@@ -36,9 +36,10 @@ export function paraDocumentoAprovado(doc: DocumentApi): DocumentoAprovado {
     filename: doc.filename,
     paciente_cpf: cpf || null,
     paciente_nome: texto(payload.patient_name),
-    clinica: doc.clinic_name ?? null,
+    // O enviado pelo médico não é de clínica e não passou por revisor: chegou à Conduta Médica quando foi enviado.
+    clinica: doc.origem === "medico" ? "Enviado pelo médico" : (doc.clinic_name ?? null),
     enviado_em: doc.uploaded_at ?? null,
-    aprovado_em: doc.reviewed_at ?? null,
+    aprovado_em: doc.reviewed_at ?? (doc.origem === "medico" ? (doc.uploaded_at ?? null) : null),
     tipo_exame: texto(brmed.tipo_pedido_exame),
     pedido_exame_id: brmed.pedido_exame_id != null ? String(brmed.pedido_exame_id) : null,
     exames: tabela
