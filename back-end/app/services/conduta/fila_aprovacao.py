@@ -83,7 +83,7 @@ def sugerir_para_documento(document, regras: Optional[particularidades.Regras] =
     return cs.sugerir(document.ocr_markdown or "", data, ausentes, document.exams_ocr or [],
                       document.exams_brnet or [], Guardada(document.id), conhecidos,
                       regras if regras is not None else regras_atuais(), layout_do_documento(document.id),
-                      qualquer_guardado=qualquer_guardado)
+                      qualquer_guardado=qualquer_guardado, correcoes=correcoes_do_documento(document.id))
 
 
 def conduta_para_abertura(document) -> dict[str, Any]:
@@ -103,6 +103,15 @@ def conduta_para_abertura(document) -> dict[str, Any]:
     else:
         out["referencias_cliente"] = referencias_para_documento(document)
     return out
+
+
+def correcoes_do_documento(document_id: str) -> dict[str, float]:
+    """Os valores corrigidos pelo revisor na Checagem, no lugar dos lidos. Falhou: segue com o valor lido."""
+    try:
+        return user_db.correcoes_normalidade(document_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Correções do revisor não lidas: {type(exc).__name__}")
+        return {}
 
 
 def layout_do_documento(document_id: str) -> Optional[dict]:
@@ -130,7 +139,7 @@ def referencias_para_documento(document) -> Optional[dict[str, Any]]:
         data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
         return cs.referencias_do_documento(document.ocr_markdown or "", data, document.exams_ocr or [],
                                            document.exams_brnet or [], regras_atuais(),
-                                           layout_do_documento(document.id))
+                                           layout_do_documento(document.id), correcoes_do_documento(document.id))
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[CONDUTA] Referências do cliente não calculadas: {type(exc).__name__}")
         return None

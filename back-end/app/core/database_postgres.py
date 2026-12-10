@@ -61,6 +61,7 @@ from app.core.db.models import (
     CondutaSugestaoModel,
     CondutaCalculoModel,
     DocumentoAlteracaoModel,
+    NormalidadeCorrecaoModel,
     CondutaExibicaoModel,
     CondutaDecisaoModel,
 )
@@ -2727,6 +2728,40 @@ class PostgresUserDatabase:
             if not todos:
                 q = q.filter(or_(DocumentoAlteracaoModel.document_id.is_(None), DocumentoAlteracaoModel.versao != versao))
             return [d for (d,) in q.order_by(DocumentModel.reviewed_at.desc()).all()]
+        finally:
+            session.close()
+
+    def correcoes_normalidade(self, document_id: str) -> dict[str, float]:
+        """Os valores corrigidos pelo revisor no documento, por parâmetro ({} sem correção)."""
+        session = self._get_session()
+        try:
+            linhas = session.query(NormalidadeCorrecaoModel).filter(
+                NormalidadeCorrecaoModel.document_id == document_id).all()
+            return {m.parametro: m.valor for m in linhas}
+        finally:
+            session.close()
+
+    def gravar_correcao_normalidade(self, document_id: str, parametro: str, valor: Optional[float],
+                                    valor_lido: Optional[str], user_id: Optional[str],
+                                    user_email: Optional[str]) -> None:
+        """Grava (ou troca) o valor corrigido do parâmetro; `valor` None apaga a correção e volta ao lido."""
+        session = self._get_session()
+        try:
+            m = session.get(NormalidadeCorrecaoModel, (document_id, parametro))
+            if valor is None:
+                if m is not None:
+                    session.delete(m)
+            elif m is None:
+                session.add(NormalidadeCorrecaoModel(
+                    document_id=document_id, parametro=parametro, valor=valor, valor_lido=valor_lido,
+                    corrigido_por_id=user_id, corrigido_por_email=user_email, corrigido_em=datetime.utcnow()))
+            else:
+                m.valor, m.corrigido_por_id, m.corrigido_por_email = valor, user_id, user_email
+                m.corrigido_em = datetime.utcnow()
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
         finally:
             session.close()
 

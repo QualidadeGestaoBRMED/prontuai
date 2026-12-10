@@ -529,6 +529,20 @@ class DocumentoAlteracaoModel(Base):
     calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class NormalidadeCorrecaoModel(Base):
+    """Valor de laboratório corrigido pelo revisor na Checagem (migration 027): substitui o lido pelo OCR na Checagem,
+    na tela do médico, na fila do médico e na conduta. A faixa continua a do laudo."""
+    __tablename__ = "normalidade_correcoes"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    parametro = Column(String, primary_key=True)
+    valor = Column(Float, nullable=False)
+    valor_lido = Column(String, nullable=True)
+    corrigido_por_id = Column(String, nullable=True)
+    corrigido_por_email = Column(String, nullable=True)
+    corrigido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class CondutaExibicaoModel(Base):
     """Cada vez que a tela Conduta Médica mostrou a sugestão (ou a falta dela) a alguém (migration 020)."""
     __tablename__ = "conduta_exibicoes"

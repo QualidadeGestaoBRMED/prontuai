@@ -42,6 +42,8 @@ class ParametroLido(BaseModel):
     valor: Optional[float] = None
     # Como saiu no laudo ("8,9", "148.000", "Reagente 1/4").
     valor_texto: Optional[str] = None
+    # Corrigido pelo revisor na Checagem: o que o ProntuAI tinha lido. None = valor do laudo.
+    valor_lido: Optional[str] = None
     referencia: str
     situacao: SituacaoParametro
     # Onde o valor está no PDF (página e caixas do valor e do nome). None sem
@@ -67,6 +69,12 @@ class FaltanteEncontrado(BaseModel):
     # valor_lido: algum parâmetro tem valor lido no laudo; revisor: o revisor marcou "faltante incorreto".
     motivo: Literal["valor_lido", "revisor"]
     parametros: List[ParametroLido] = []
+
+
+class CorrecaoValor(BaseModel):
+    """Valor corrigido pelo revisor na Checagem; `valor` null desfaz e volta ao lido."""
+    parametro: str
+    valor: Optional[float] = None
 
 
 class NormalidadeDocumento(BaseModel):

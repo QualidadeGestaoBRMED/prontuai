@@ -593,7 +593,10 @@ export function TelaMedico({
         if (comLimite) mostradas.add(comLimite.regra_id)
         return (
           <div key={par.chave}>
-            <span className="val">{valorNoExame(par, nomeExame(p.exame))}</span>{" "}
+            {/* Corrigido pelo revisor na Checagem: a dica diz o que o OCR tinha lido (sem etiqueta ao lado do valor). */}
+            <span className="val" title={par.valor_lido ? `Corrigido na Checagem · lido no laudo: ${par.valor_lido}` : undefined}>
+              {valorNoExame(par, nomeExame(p.exame))}
+            </span>{" "}
             {/* A seta do exame já diz acima/abaixo. Só o parâmetro que vai para o outro lado (hemograma com um valor
                 acima e outro abaixo) leva a própria seta; sem direção, fica a palavra "alterado". */}
             {par.situacao !== "acima" && par.situacao !== "abaixo" ? (

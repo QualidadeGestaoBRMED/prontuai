@@ -569,7 +569,8 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     resultados = []
     # A data do documento acerta a idade do paciente, que escolhe a faixa nas tabelas por idade (09/12/2026).
     for chave, leitura in ne.ler_valores(entrada, data_documento=doc.get("data"),
-                                         linhas=_linhas_do_layout(md, doc.get("layout"), entrada)).items():
+                                         linhas=_linhas_do_layout(md, doc.get("layout"), entrada),
+                                         correcoes=doc.get("correcoes")).items():
         if leitura.valor is None:
             resultados.append({"parametro": chave, "texto": leitura.valor_texto})
         else:

@@ -294,6 +294,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 026 necessária: coluna origem de documents não existe")
             migrations_needed.append("026_add_documento_origem.sql")
 
+        # Verificar migration 027: valor de laboratório corrigido pelo revisor na Checagem (10/12/2026).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='normalidade_correcoes'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 027 necessária: tabela normalidade_correcoes não existe")
+            migrations_needed.append("027_add_normalidade_correcoes.sql")
+
         cursor.close()
         conn.close()
 

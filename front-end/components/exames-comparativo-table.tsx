@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
 import { CheckIcon, XIcon, InfoIcon, AlertTriangleIcon } from "lucide-react"
 
 import {
@@ -59,6 +59,11 @@ export interface ExamesComparativoTableProps {
     onLocalizarValor?: (exame: string, parametro: ParametroLido) => void;
   };
   /**
+   * Liga a correção do valor lido (o revisor na Checagem, 10/12/2026): `valor` null desfaz e volta ao lido.
+   * Resolve com a mensagem de erro, ou null quando gravou. Sem a prop, o valor é só leitura.
+   */
+  corrigir?: (parametro: ParametroLido, valor: number | null) => Promise<string | null>;
+  /**
    * Para a tabela dos exames além do previsto no BRNET: o cabeçalho da primeira
    * coluna e o status no lugar de "Extra no OCR". Sem eles, fica como antes.
    */
@@ -90,13 +95,105 @@ function priorizarParametros(parametros: ParametroLido[]): ParametroLido[] {
   return [...parametros].sort((a, b) => peso(a) - peso(b));
 }
 
-export function CelulaNormalidade({ faltante = false, parametros, carregando, onLocalizar, ativo }: {
+/** "1,5" ou "1.5" → 1.5; "3.500" (milhar) → 3500. Vazio ou inválido → null. */
+function lerNumero(texto: string): number | null {
+  let t = texto.trim().replace(/\s/g, "");
+  if (!t) return null;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "");
+  t = t.replace(",", ".");
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+}
+
+/** "Corrigir" ao lado do valor: abre o campo para o revisor digitar o valor certo do laudo. */
+function CorrecaoDoValor({ parametro, onCorrigir }: {
+  parametro: ParametroLido;
+  onCorrigir: NonNullable<ExamesComparativoTableProps["corrigir"]>;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [gravando, setGravando] = useState(false);
+  const parar = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
+  const gravar = async (valor: number | null) => {
+    setGravando(true);
+    const falha = await onCorrigir(parametro, valor);
+    setGravando(false);
+    setErro(falha);
+    if (!falha) setAberto(false);
+  };
+  const salvar = () => {
+    const valor = lerNumero(texto);
+    if (valor === null) return setErro("Digite um número.");
+    void gravar(valor);
+  };
+  const link = "text-[11px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50";
+  if (!aberto) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2" onClick={parar}>
+        {parametro.valor_lido && (
+          <span className="text-[11px] text-muted-foreground">
+            Corrigido · lido no laudo: {parametro.valor_lido}
+          </span>
+        )}
+        <button
+          type="button"
+          className={link}
+          onClick={() => {
+            setTexto(parametro.valor_texto ?? "");
+            setErro(null);
+            setAberto(true);
+          }}
+        >
+          {parametro.valor_lido ? "Alterar" : "Corrigir"}
+        </button>
+        {parametro.valor_lido && (
+          <button type="button" className={cn(link, "text-muted-foreground")} disabled={gravando} onClick={() => void gravar(null)}>
+            Desfazer
+          </button>
+        )}
+        {erro && <span className="text-[11px] text-red-700">{erro}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="mt-1 inline-flex flex-wrap items-center gap-2" onClick={parar} onKeyDown={parar}>
+      <label className="text-[11px] text-muted-foreground" htmlFor={`corrigir-${parametro.chave}`}>
+        Valor no laudo
+      </label>
+      <input
+        id={`corrigir-${parametro.chave}`}
+        autoFocus
+        inputMode="decimal"
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") salvar();
+          if (e.key === "Escape") setAberto(false);
+        }}
+        className="h-7 w-24 rounded border px-1.5 text-xs"
+        aria-invalid={!!erro}
+      />
+      {parametro.unidade && <span className="text-[11px] text-muted-foreground">{parametro.unidade}</span>}
+      <button type="button" className={link} disabled={gravando} onClick={salvar}>
+        {gravando ? "Salvando…" : "Salvar"}
+      </button>
+      <button type="button" className={cn(link, "text-muted-foreground")} disabled={gravando} onClick={() => setAberto(false)}>
+        Cancelar
+      </button>
+      {erro && <span className="w-full text-[11px] text-red-700">{erro}</span>}
+    </span>
+  );
+}
+
+export function CelulaNormalidade({ faltante = false, parametros, carregando, onLocalizar, ativo, onCorrigir }: {
   /** Exame faltante não tem laudo para ler: a célula fica com "—". */
   faltante?: boolean; parametros?: ParametroLido[]; carregando: boolean;
   /** Leva ao valor no PDF. Sem ela, ou sem posição do valor, o valor é texto. */
   onLocalizar?: (parametro: ParametroLido) => void;
   /** `chave` do parâmetro destacado no PDF agora. */
   ativo?: string | null;
+  /** Correção do valor lido; só aparece em valor numérico. */
+  onCorrigir?: ExamesComparativoTableProps["corrigir"];
 }) {
   const [visiveis, setVisiveis] = useState(PASSO_PARAMETROS);
   if (faltante) return <span className="text-muted-foreground">—</span>;
@@ -149,6 +246,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
+            {onCorrigir && p.valor !== null && <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />}
           </div>
         );
       })}
@@ -332,6 +430,7 @@ export default function ExamesComparativoTable({
   mostrarEvidencia = false,
   normalidade,
   localizar,
+  corrigir,
   rotuloColunaExame = "Exame Previsto",
   rotuloExtra,
 }: ExamesComparativoTableProps) {
@@ -431,6 +530,7 @@ export default function ExamesComparativoTable({
                           : undefined
                       }
                       ativo={localizar?.ativo?.exame === item.exame ? localizar.ativo.parametro : null}
+                      onCorrigir={corrigir}
                     />
                   </TableCell>
                 )}

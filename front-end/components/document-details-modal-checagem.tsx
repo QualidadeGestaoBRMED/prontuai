@@ -26,6 +26,8 @@ import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visua
 import { TagNovo } from "@/components/tag-novo"
 import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { cn } from "@/lib/utils"
+import { authFetch } from "@/lib/auth-fetch"
+import { API_ENDPOINTS } from "@/lib/config"
 import { AvisoDeReenvio, EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { TagReenvio } from "@/components/tag-reenvio"
 import { centralizarDepoisDoPdf } from "@/lib/rolagem"
@@ -206,7 +208,28 @@ export function DocumentDetailsModalChecagem({
   // Atalho "clicar no exame e ir até ele no PDF". Os hooks vêm antes do
   // `return null` abaixo: a ordem deles não pode depender de haver documento.
   const localizacoes = useLocalizacoes(open ? result?.id : null)
-  const normalidade = useNormalidade(open ? result?.id : null)
+  // Sobe a cada correção do revisor: a coluna Normalidade relê o documento com o valor corrigido.
+  const [versaoNormalidade, setVersaoNormalidade] = useState(0)
+  const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
+  // O revisor corrige o valor que o OCR leu errado (10/12/2026). Vale na Checagem, na tela do médico e na conduta.
+  const corrigirValor = async (parametro: ParametroLido, valor: number | null): Promise<string | null> => {
+    if (!result?.id) return "Documento indisponível."
+    try {
+      const resposta = await authFetch(API_ENDPOINTS.DOCUMENT_NORMALIDADE_CORRECAO(result.id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parametro: parametro.chave, valor }),
+      })
+      if (!resposta.ok) {
+        const corpo = await resposta.json().catch(() => null)
+        return typeof corpo?.detail === "string" ? corpo.detail : "Não foi possível salvar a correção."
+      }
+      setVersaoNormalidade((v) => v + 1)
+      return null
+    } catch {
+      return "Não foi possível salvar a correção."
+    }
+  }
   // `parametro` quando o destaque é um valor da coluna Normalidade.
   const [destaque, setDestaque] = useState<
     (Destaque & { alvo: Alvo; indice: number; parametro?: string }) | null
@@ -641,7 +664,12 @@ export function DocumentDetailsModalChecagem({
               <Separator />
 
               {/* Exames previstos no BR NET e, à parte, os além do previsto, com a coluna de normalidade */}
-              <ComparacaoDetalhada tabela={tabela} estado={normalidade} localizar={localizar} />
+              <ComparacaoDetalhada
+                tabela={tabela}
+                estado={normalidade}
+                localizar={localizar}
+                corrigir={somenteLeitura ? undefined : corrigirValor}
+              />
                 </div>
               </ScrollArea>
 
@@ -853,7 +881,12 @@ export function DocumentDetailsModalChecagem({
                 <Separator />
 
                 {/* Exames previstos no BR NET e, à parte, os além do previsto, com a coluna de normalidade */}
-                <ComparacaoDetalhada tabela={tabela} estado={normalidade} localizar={localizar} />
+                <ComparacaoDetalhada
+                tabela={tabela}
+                estado={normalidade}
+                localizar={localizar}
+                corrigir={somenteLeitura ? undefined : corrigirValor}
+              />
               </div>
             </ScrollArea>
           )}

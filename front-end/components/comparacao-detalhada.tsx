@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import ExamesComparativoTable, {
   CelulaNormalidade,
@@ -34,11 +34,14 @@ export type EstadoNormalidade =
  * antes do `return null` (os hooks não podem depender de haver documento) e
  * para seguir a ordem da tabela no botão que passa de exame em exame.
  */
-export function useNormalidade(documentId?: string | null): EstadoNormalidade {
+export function useNormalidade(documentId?: string | null, versao = 0): EstadoNormalidade {
   const [estado, setEstado] = useState<EstadoNormalidade>({ fase: "carregando" })
+  // `versao` muda depois de uma correção do revisor: relê o mesmo documento sem voltar a "Lendo…".
+  const ultimoDocumento = useRef<string | null | undefined>(undefined)
 
   useEffect(() => {
-    setEstado({ fase: "carregando" })
+    if (ultimoDocumento.current !== documentId) setEstado({ fase: "carregando" })
+    ultimoDocumento.current = documentId
     if (!documentId) return
     let ativo = true
     authFetch(API_ENDPOINTS.DOCUMENT_NORMALIDADE(documentId))
@@ -61,7 +64,7 @@ export function useNormalidade(documentId?: string | null): EstadoNormalidade {
     return () => {
       ativo = false
     }
-  }, [documentId])
+  }, [documentId, versao])
 
   return estado
 }
@@ -86,16 +89,19 @@ export function ComparacaoDetalhada({
   tabela,
   estado,
   localizar,
+  corrigir,
 }: {
   tabela: TabelaComparacaoItem[]
   estado: EstadoNormalidade
   localizar?: ExamesComparativoTableProps["localizar"]
+  /** Liga a correção do valor lido (o revisor na Checagem). */
+  corrigir?: ExamesComparativoTableProps["corrigir"]
 }) {
   // Sem exames do BR NET (expedição já fechada, pedido não encontrado, consulta
   // fora do ar) não há o que comparar, mas o laudo está no PDF: os valores lidos
   // aparecem numa lista à parte, pelos exames que o próprio documento traz.
-  if (tabela.length === 0) return <ValoresLidosSemBrnet estado={estado} localizar={localizar} />
-  return <ComparacaoComBrnet tabela={tabela} estado={estado} localizar={localizar} />
+  if (tabela.length === 0) return <ValoresLidosSemBrnet estado={estado} localizar={localizar} corrigir={corrigir} />
+  return <ComparacaoComBrnet tabela={tabela} estado={estado} localizar={localizar} corrigir={corrigir} />
 }
 
 function SeloForaDaFaixa({ estado }: { estado: EstadoNormalidade }) {
@@ -118,9 +124,11 @@ function SeloForaDaFaixa({ estado }: { estado: EstadoNormalidade }) {
 function ValoresLidosSemBrnet({
   estado,
   localizar,
+  corrigir,
 }: {
   estado: EstadoNormalidade
   localizar?: ExamesComparativoTableProps["localizar"]
+  corrigir?: ExamesComparativoTableProps["corrigir"]
 }) {
   const itens = estado.fase === "pronta" ? Object.entries(estado.porExame) : []
   const comPosicao = itens.some(([, parametros]) => parametros.some((p) => p.localizacao))
@@ -166,6 +174,7 @@ function ValoresLidosSemBrnet({
                           localizar?.onLocalizarValor ? (p) => localizar.onLocalizarValor?.(exame, p) : undefined
                         }
                         ativo={localizar?.ativo?.exame === exame ? localizar.ativo.parametro : null}
+                        onCorrigir={corrigir}
                       />
                     </TableCell>
                   </TableRow>
@@ -182,10 +191,12 @@ function ComparacaoComBrnet({
   tabela,
   estado,
   localizar,
+  corrigir,
 }: {
   tabela: TabelaComparacaoItem[]
   estado: EstadoNormalidade
   localizar?: ExamesComparativoTableProps["localizar"]
+  corrigir?: ExamesComparativoTableProps["corrigir"]
 }) {
   const previstos = tabela.filter((item) => item.status !== "extra_no_ocr")
   const alem = tabela.filter((item) => item.status === "extra_no_ocr")
@@ -219,7 +230,13 @@ function ComparacaoComBrnet({
       )}
       {previstos.length > 0 && (
         <div className="mb-4">
-          <ExamesComparativoTable tabela={previstos} mostrarEvidencia normalidade={normalidade} localizar={localizar} />
+          <ExamesComparativoTable
+            tabela={previstos}
+            mostrarEvidencia
+            normalidade={normalidade}
+            localizar={localizar}
+            corrigir={corrigir}
+          />
         </div>
       )}
       {alem.length > 0 && (
@@ -239,6 +256,7 @@ function ComparacaoComBrnet({
               tabela={alem}
               normalidade={normalidade}
               localizar={localizar}
+              corrigir={corrigir}
               rotuloColunaExame="Exame no prontuário"
               rotuloExtra="Além do previsto"
             />
