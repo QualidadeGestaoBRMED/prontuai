@@ -1163,11 +1163,14 @@ async def update_document(
                 logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
         # Aprovado sem encaminhar: a conduta "Liberado" do ML vira a decisão do revisor (origem 'checagem'), e o
         # documento não entra na fila do médico. Falhou a gravação: ele vai ao médico, como se tivesse encaminhado.
+        # `concordou_com_sugestao` fica vazio de propósito: a concordância medida é a do médico com o modelo, e o
+        # revisor só confirmou o Liberado. `sugestao_exibida` é verdade (ele viu a sugestão), o que também tira estes
+        # casos do shadow, que só usa decisão tomada sem ver a sugestão.
         if sem_medico:
             try:
                 user_db.registrar_conduta_decisao(
                     document_id=document_id, exibicao_id=None, sugestao_exibida=True, situacao_sugerida="LIBERADO",
-                    concordou_com_sugestao=True, situacao_final="LIBERADO", observacao=None, normalidade_final=[],
+                    concordou_com_sugestao=None, situacao_final="LIBERADO", observacao=None, normalidade_final=[],
                     versao_modelo=None, decidido_em=datetime.utcnow(), user_id=current_user.id,
                     user_email=current_user.email, origem="checagem",
                 )

@@ -59,6 +59,8 @@ def test_sem_encaminhar_grava_a_decisao_do_revisor_e_nao_vai_ao_medico(monkeypat
     (decisao,) = banco.decisoes
     assert decisao["origem"] == "checagem"
     assert decisao["situacao_final"] == "LIBERADO" and decisao["situacao_sugerida"] == "LIBERADO"
+    # Fora da concordância médico × modelo (só o médico concorda ou não) e fora do shadow (o revisor viu a sugestão).
+    assert decisao["concordou_com_sugestao"] is None and decisao["sugestao_exibida"] is True
     assert decisao["user_email"] == "revisora@grupobrmed.com.br"
     # Já decidido: nada de recalcular a conduta para o médico.
     assert enfileirados == []
