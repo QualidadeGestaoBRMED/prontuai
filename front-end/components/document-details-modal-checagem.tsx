@@ -161,6 +161,10 @@ interface DocumentDetailsModalChecagemProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   result: ProcessResult | null
+  /** A sugestão do ML conferida no back-end ao abrir (vale sobre a da lista, que pode estar velha). */
+  liberadoPeloMl?: boolean
+  /** O ML ainda não respondeu: o modal mostra "calculando…" e se atualiza quando a resposta chega. */
+  sugestaoMlCalculando?: boolean
   /**
    * Pede à página que abra o diálogo de decisão. A confirmação (e o parecer
    * sobre a IA) mora lá: o parecer precisa aparecer ANTES da aprovação, e
@@ -201,6 +205,8 @@ export function DocumentDetailsModalChecagem({
   open,
   onOpenChange,
   result,
+  liberadoPeloMl,
+  sugestaoMlCalculando,
   onSolicitarDecisao,
   onViewDocument,
   entreDocumentos,
@@ -481,7 +487,8 @@ export function DocumentDetailsModalChecagem({
     onSolicitarDecisao?.(decisao, encaminharMedico)
   }
   // O ML liberou logo após o envio: o revisor escolhe entre encaminhar ao médico ou aprovar sem encaminhar.
-  const escolheEncaminhamento = isPending && !!result.liberadoPeloMl
+  const escolheEncaminhamento = isPending && !!(liberadoPeloMl ?? result.liberadoPeloMl)
+  const sugestaoCalculando = isPending && !escolheEncaminhamento && !!sugestaoMlCalculando
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -637,6 +644,9 @@ export function DocumentDetailsModalChecagem({
                       <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
                         Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                       </p>
+                    )}
+                    {sugestaoCalculando && (
+                      <p className="mt-1 text-sm text-muted-foreground leading-relaxed">Sugestão de conduta: calculando…</p>
                     )}
                     <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
                   </div>
@@ -850,6 +860,9 @@ export function DocumentDetailsModalChecagem({
                           <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
                             Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                           </p>
+                        )}
+                        {sugestaoCalculando && (
+                          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">Sugestão de conduta: calculando…</p>
                         )}
                         <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
                       </div>

@@ -43,18 +43,6 @@ export function divergenciasDoCampo(lista: DivergenciaPagina[], campo: string): 
 }
 
 /**
- * Resumo para quem não vê a Checklist (tela do médico): outra pessoa, venha do
- * CPF ou do nome, e laudo sem o nome. "Sem nome e sem CPF" já está dentro de
- * "sem o nome".
- */
-export function divergenciasDoDocumento(lista: DivergenciaPagina[]): GrupoDivergencia[] {
-  return agrupar(
-    lista.filter((d) => d.tipo === "diferente" || d.campo === "nome_paciente"),
-    (d) => (d.tipo === "diferente" ? "Dados de outra pessoa" : "Laudo sem o nome do paciente"),
-  )
-}
-
-/**
  * "⚠ Laudo sem o nome nas págs. 3 e 4 · Nome de outra pessoa na pág. 5". Com
  * `onPagina`, cada número leva o documento à página.
  */
