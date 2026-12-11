@@ -7,6 +7,10 @@ export type DocumentApi = {
   origem?: string | null
   /** Só na fila `medico`: a conduta da última decisão do médico gravada no banco; null = aguardando. */
   conduta_decisao?: string | null
+  /** Só na fila `checagem` e no documento aberto por link: a conduta que o ML sugeriu logo após o envio. */
+  conduta_ml?: string | null
+  /** O ML liberou (LIBERADO, sem regra que exija reter): o revisor pode aprovar sem encaminhar ao médico. */
+  liberado_pelo_ml?: boolean | null
   uploaded_by_user_id: string
   uploaded_by_user_email?: string | null
   filename: string

@@ -19,6 +19,7 @@ export type DocumentoChecagem = {
   decisaoIA?: 'approved' | 'rejected'; // Indica se IA aprovou ou rejeitou (antes de revisão humana)
   submittedBy?: string; // Email do usuário que enviou
   reenvio?: ReenvioLiberado | null; // Prontuário já liberado ou em revisão: vira a tag
+  liberadoPeloMl?: boolean; // O ML_Exams liberou logo após o envio: tag "Liberado pelo ML" e aprovar sem ir ao médico
 };
 
 export type AcaoChecagem = "aprovar" | "rejeitar";

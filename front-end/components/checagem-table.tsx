@@ -47,6 +47,7 @@ import {
 import type { DocumentoChecagem, StatusDocumento } from "@/types/checagem";
 import { ClinicFilter } from "@/components/clinic-filter";
 import { TagReenvio } from "@/components/tag-reenvio";
+import { TagLiberadoPeloMl } from "@/components/tag-liberado-pelo-ml";
 import { DateFilter } from "@/components/date-filter";
 import type { ClinicOption } from "@/hooks/use-clinic-options";
 import type { FiltroData } from "@/hooks/use-documents-paged";
@@ -104,7 +105,17 @@ type CheckagemTableProps = {
     value: FiltroData;
     onChange: (value: FiltroData) => void;
   };
+  /** Conduta do ML logo após o envio (11/12/2026): "liberado" = só os que o ML liberou. */
+  serverMl?: {
+    value: "all" | "liberado";
+    onChange: (value: "all" | "liberado") => void;
+  };
 };
+
+const SERVER_ML_OPTIONS: Array<{ value: "all" | "liberado"; label: string }> = [
+  { value: "all", label: "Todos" },
+  { value: "liberado", label: "Liberado pelo ML" },
+];
 
 const SERVER_STATUS_OPTIONS: Array<{
   value: "all" | "approved" | "rejected" | "pending_review";
@@ -171,6 +182,7 @@ export function CheckagemTable({
   serverStatus,
   serverClinic,
   serverDate,
+  serverMl,
 }: CheckagemTableProps) {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -322,11 +334,14 @@ export function CheckagemTable({
             );
           }
 
-          // Reenvio: a tag fica ao lado do status, para o revisor ver já na lista.
+          // Reenvio: a tag fica ao lado do status, para o revisor ver já na lista. O ML liberou logo após o envio:
+          // o revisor pode aprovar sem encaminhar ao médico (11/12/2026).
           return (
             <div className="flex flex-wrap items-center gap-1">
               {badge}
               <TagReenvio reenvio={row.original.reenvio} />
+              {/* Só enquanto espera o revisor: `decisaoIA` some depois da revisão humana. */}
+              {row.original.liberadoPeloMl && decisaoIA ? <TagLiberadoPeloMl /> : null}
             </div>
           );
         },
@@ -467,6 +482,23 @@ export function CheckagemTable({
           )}
         </div>
         {serverDate ? <DateFilter value={serverDate.value} onChange={serverDate.onChange} /> : null}
+        {serverMl ? (
+          <div className="w-44 space-y-2">
+            <Label htmlFor="server-ml-select">Sugestão do ML</Label>
+            <Select value={serverMl.value} onValueChange={(value) => serverMl.onChange(value as typeof serverMl.value)}>
+              <SelectTrigger id="server-ml-select" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SERVER_ML_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
         {serverClinic ? (
           <ClinicFilter
             value={serverClinic.value}

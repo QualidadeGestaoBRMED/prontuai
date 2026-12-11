@@ -60,6 +60,8 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
     setClinicFilter,
     dataFilter,
     setDataFilter,
+    mlFilter,
+    setMlFilter,
     summaryCounts,
     refresh,
   } = useDocumentsPaged({
@@ -138,6 +140,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
               : (result.status as "approved" | "rejected"),
         submittedBy: result.submittedBy,
         reenvio: result.result.reenvio,
+        liberadoPeloMl: result.liberadoPeloMl,
       })),
     [dbResults],
   )
@@ -527,6 +530,10 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
             serverStatus={{
               value: statusFilter,
               onChange: setStatusFilter,
+            }}
+            serverMl={{
+              value: mlFilter,
+              onChange: setMlFilter,
             }}
             serverDate={{
               value: dataFilter,
