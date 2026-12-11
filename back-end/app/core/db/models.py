@@ -545,6 +545,23 @@ class NormalidadeCorrecaoModel(Base):
     corrigido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class DocumentoCondutaMlModel(Base):
+    """A conduta sugerida que vale para o documento: a do último cálculo da fila (migration 028). O ML_Exams roda logo
+    após o envio da clínica (11/12/2026), e a Checagem mostra "Liberado pelo ML" e filtra por aqui, sem remontar as
+    features documento a documento. A situação é a final do ProntuAI, depois das regras do contrato, não a resposta
+    crua do modelo. Sem nome, CPF nem valor."""
+    __tablename__ = "documento_conduta_ml"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    # LIBERADO | LIBERADO_COM_ENCAMINHAMENTO | RETIDO | INAPTO; NULL = sem sugestão (ver motivo_sem_sugestao).
+    situacao_aso = Column(String, nullable=True, index=True)
+    motivo_sem_sugestao = Column(String, nullable=True)
+    # reter_aso | inapto: a regra exige; o documento nunca conta como liberado pelo ML.
+    acao_obrigatoria = Column(String, nullable=True)
+    sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="SET NULL"), nullable=True)
+    calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class CondutaExibicaoModel(Base):
     """Cada vez que a tela Conduta Médica mostrou a sugestão (ou a falta dela) a alguém (migration 020)."""
     __tablename__ = "conduta_exibicoes"
@@ -565,7 +582,8 @@ class CondutaExibicaoModel(Base):
 
 
 class CondutaDecisaoModel(Base):
-    """Cada decisão do médico na tela Conduta Médica, com a sugestão que ele viu (migration 020). A última vale."""
+    """Cada decisão do médico na tela Conduta Médica, com a sugestão que ele viu (migration 020). A última vale.
+    Desde a migration 028, também a do revisor que aprova sem encaminhar ao médico (`origem='checagem'`)."""
     __tablename__ = "conduta_decisoes"
     __table_args__ = (Index("ix_conduta_decisoes_documento", "document_id", "registrado_em"),)
 
@@ -583,6 +601,9 @@ class CondutaDecisaoModel(Base):
     user_id = Column(String, nullable=True)
     user_email = Column(String, nullable=True)
     registrado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Quem decidiu (migration 028): NULL = o médico; 'checagem' = o revisor aprovou sem encaminhar ao médico o
+    # documento que o ML liberou (11/12/2026). Com decisão da Checagem, o documento não entra na fila do médico.
+    origem = Column(String, nullable=True)
 
 
 # Tipos de exame aceitos em `conduta_regras_empresa.tipos_exame` (o CHECK da migration 022).

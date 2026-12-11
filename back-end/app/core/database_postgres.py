@@ -61,6 +61,7 @@ from app.core.db.models import (
     CondutaSugestaoModel,
     CondutaCalculoModel,
     DocumentoAlteracaoModel,
+    DocumentoCondutaMlModel,
     NormalidadeCorrecaoModel,
     CondutaExibicaoModel,
     CondutaDecisaoModel,
@@ -2739,6 +2740,35 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
+    def registrar_conduta_ml(self, document_id: str, situacao_aso: Optional[str], motivo_sem_sugestao: Optional[str],
+                             acao_obrigatoria: Optional[str], sugestao_id: Optional[int]) -> None:
+        """A conduta sugerida que vale para o documento (documento_conduta_ml); calculada de novo, vale a última."""
+        session = self._get_session()
+        try:
+            session.merge(DocumentoCondutaMlModel(
+                document_id=document_id, situacao_aso=situacao_aso, motivo_sem_sugestao=motivo_sem_sugestao,
+                acao_obrigatoria=acao_obrigatoria, sugestao_id=sugestao_id, calculado_em=datetime.utcnow(),
+            ))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def obter_conduta_ml(self, document_id: str) -> Optional[dict]:
+        """A conduta sugerida que vale para o documento, ou None quando a fila ainda não a calculou."""
+        session = self._get_session()
+        try:
+            m = session.get(DocumentoCondutaMlModel, document_id)
+            if not m:
+                return None
+            return {"situacao_aso": m.situacao_aso, "motivo_sem_sugestao": m.motivo_sem_sugestao,
+                    "acao_obrigatoria": m.acao_obrigatoria, "sugestao_id": m.sugestao_id,
+                    "calculado_em": m.calculado_em}
+        finally:
+            session.close()
+
     @staticmethod
     def _decisoes_por_documento(session, document_ids: list[str]) -> dict[str, str]:
         """A conduta da última decisão de cada documento dado (os sem decisão ficam de fora)."""
@@ -2938,16 +2968,17 @@ class PostgresUserDatabase:
         self, document_id: str, exibicao_id: Optional[int], sugestao_exibida: bool,
         situacao_sugerida: Optional[str], concordou_com_sugestao: Optional[bool], situacao_final: str,
         observacao: Optional[str], normalidade_final: list, versao_modelo: Optional[str], decidido_em: datetime,
-        user_id: Optional[str], user_email: Optional[str],
+        user_id: Optional[str], user_email: Optional[str], origem: Optional[str] = None,
     ) -> dict:
-        """Grava a decisão do médico. Devolve {id, registrado_em}."""
+        """Grava a decisão do médico, ou a do revisor que aprova sem encaminhar (`origem='checagem'`). Devolve
+        {id, registrado_em}."""
         agora = datetime.utcnow()
         id_ = self._inserir(
             CondutaDecisaoModel, document_id=document_id, exibicao_id=exibicao_id, sugestao_exibida=sugestao_exibida,
             situacao_sugerida=situacao_sugerida, concordou_com_sugestao=concordou_com_sugestao,
             situacao_final=situacao_final, observacao=observacao, normalidade_final=normalidade_final,
             versao_modelo=versao_modelo, decidido_em=decidido_em, user_id=user_id, user_email=user_email,
-            registrado_em=agora,
+            registrado_em=agora, origem=origem,
         )
         return {"id": id_, "registrado_em": agora}
 
@@ -2965,7 +2996,7 @@ class PostgresUserDatabase:
                 return None
             return {"id": m.id, "situacao_final": m.situacao_final, "observacao": m.observacao,
                     "concordou_com_sugestao": m.concordou_com_sugestao, "user_email": m.user_email,
-                    "decidido_em": m.decidido_em, "registrado_em": m.registrado_em}
+                    "decidido_em": m.decidido_em, "registrado_em": m.registrado_em, "origem": m.origem}
         finally:
             session.close()
 

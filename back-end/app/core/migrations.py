@@ -304,6 +304,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 027 necessária: coluna situacao de normalidade_correcoes não existe")
             migrations_needed.append("027_add_normalidade_correcoes.sql")
 
+        # Verificar migration 028: conduta do ML na Checagem e decisão do revisor que aprova sem encaminhar (11/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='conduta_decisoes' AND column_name='origem'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 028 necessária: coluna origem de conduta_decisoes não existe")
+            migrations_needed.append("028_conduta_ml_na_checagem.sql")
+
         cursor.close()
         conn.close()
 
