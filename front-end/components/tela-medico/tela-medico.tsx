@@ -802,20 +802,19 @@ export function TelaMedico({
       </div>
     ) : null
 
+    // Como na Checagem (11/12/2026): o clique no exame leva o documento até ele (de novo, à próxima ocorrência) e
+    // abre os valores. O "Pág. N" fica só como indicação de onde o exame está.
+    const vaiAoDocumento = !!p.pagina && !!p.ocorrencias?.length
+    const clicavel = comValores || vaiAoDocumento
+    const abrirExame = () => {
+      if (vaiAoDocumento) irPara(p)
+      if (comValores) avancar()
+    }
     const page = p.pagina ? (
-      <button
-        className="btn page-btn"
-        type="button"
-        aria-label={`Ver ${p.exame} na página ${p.pagina}`}
-        onClick={() => {
-          irPara(p)
-          // Ir ao documento abre os valores como o 1º clique no exame.
-          if (comValores && nivel === "fechada") avancar()
-        }}
-      >
+      <span className="page-ind" title={`Página ${p.pagina} do documento`}>
         <Icone nome="file" />
         Pág. {p.pagina}
-      </button>
+      </span>
     ) : null
 
     const ativo = docAberto && destaque?.exame === id
@@ -830,18 +829,19 @@ export function TelaMedico({
     return (
       <li
         key={id}
-        className={cn("issue", ativo && "active", comValores && "abre")}
+        className={cn("issue", ativo && "active", clicavel && "abre")}
         data-pg={p.pagina || ""}
-        onClick={comValores ? (e) => {
+        onClick={clicavel ? (e) => {
           // Botões, seleção e expansões dentro do exame têm ação própria.
           if ((e.target as HTMLElement).closest("button, select, summary, a, label")) return
-          avancar()
+          abrirExame()
         } : undefined}
-        tabIndex={comValores ? 0 : undefined}
-        onKeyDown={comValores ? (e) => {
+        tabIndex={clicavel ? 0 : undefined}
+        aria-label={vaiAoDocumento ? `${nomeExame(p.exame)}: ver na página ${p.pagina} do documento` : undefined}
+        onKeyDown={clicavel ? (e) => {
           if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return
           e.preventDefault()
-          avancar()
+          abrirExame()
         } : undefined}
       >
         {ico}

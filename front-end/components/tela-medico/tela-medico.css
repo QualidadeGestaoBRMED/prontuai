@@ -113,7 +113,8 @@
 .tm .issue .fix { grid-column: 2; margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .tm .issue .fix select { font-size: 13px; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .tm .issue .fix select.changed { border-color: var(--secondary); color: var(--secondary); }
-.tm .page-btn { grid-row: 1; grid-column: 3; align-self: center; height: 30px; padding: 0 10px; font-size: 12px; }
+/* Onde o exame está no documento: só indicação; quem leva até lá é o clique no exame. */
+.tm .page-ind { grid-row: 1; grid-column: 3; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--muted-fg); white-space: nowrap; }
 
 .tm details.more { margin-top: 4px; }
 .tm details.more > summary { list-style: none; cursor: pointer; color: var(--muted-fg); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; }
@@ -325,9 +326,9 @@
 .tm .issue .detail { margin-top: 0; font-size: 13.5px; }
 .tm .issue .detail .val { font-weight: 500; }
 
-.tm .page-btn { height: 24px; padding: 0 6px; border: 0; background: none; color: var(--muted-fg); font-size: 12px; font-weight: 500; }
-.tm .page-btn:hover { background: var(--secondary-soft); color: var(--secondary); }
-.tm .page-btn svg.i { width: 13px; height: 13px; }
+.tm .page-ind { height: 24px; padding: 0 6px; }
+.tm .issue.abre:hover .page-ind, .tm .issue.active .page-ind { color: var(--secondary); }
+.tm .page-ind svg.i { width: 13px; height: 13px; }
 
 /* Corrigir leitura: embaixo do "Pág.", aparece ao passar o mouse ou com o foco do teclado; aberto, ocupa a linha. */
 .tm .issue .fix { grid-column: 3; grid-row: 2; justify-self: end; margin-top: 0; opacity: 0; transition: opacity .12s; }
