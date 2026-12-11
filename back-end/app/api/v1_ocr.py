@@ -5,6 +5,8 @@ from app.models.user import User
 import logging
 
 router = APIRouter()
+from app.core.pii import mask_filename
+
 logger = logging.getLogger(__name__)
 
 
@@ -17,7 +19,7 @@ async def processar_ocr(
         logger.warning("Arquivo não enviado na requisição OCR.")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo não enviado.")
     try:
-        logger.info(f"Usuário {current_user.email} ({current_user.role.value}) processando OCR para {arquivo.filename}")
+        logger.info(f"Usuário {current_user.email} ({current_user.role.value}) processando OCR para {mask_filename(arquivo.filename)}")
         resultado = await ocr_service.ocr_pipeline(arquivo)
         if "erro" in resultado:
             logger.error(f"Erro no OCR: {resultado['erro']}")
