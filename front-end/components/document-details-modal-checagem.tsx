@@ -19,12 +19,14 @@ import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
+import type { DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { TagNovo } from "@/components/tag-novo"
-import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { PaginasDivergentes, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -208,6 +210,8 @@ export function DocumentDetailsModalChecagem({
   // Atalho "clicar no exame e ir até ele no PDF". Os hooks vêm antes do
   // `return null` abaixo: a ordem deles não pode depender de haver documento.
   const localizacoes = useLocalizacoes(open ? result?.id : null)
+  // Em que página o CPF ou o nome não bate (11/12/2026): embaixo do campo, na Checklist.
+  const divergencias = useDivergenciasPagina(open ? result?.id : null)
   // Sobe a cada correção do revisor: a coluna Normalidade relê o documento com o valor corrigido.
   const [versaoNormalidade, setVersaoNormalidade] = useState(0)
   const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
@@ -301,6 +305,24 @@ export function DocumentDetailsModalChecagem({
   // Clicar de novo no mesmo exame (ou campo) passa para a próxima ocorrência.
   const irPara = (alvo: Alvo) =>
     mostrarOcorrencia(alvo, destaque && ehOAlvo(alvo) && !destaque.parametro ? destaque.indice + 1 : 0)
+  // A página do aviso de divergência: leva à página, com o trecho (outra pessoa) ou o título do laudo marcado. O
+  // alvo é próprio, para o botão flutuante não oferecer as ocorrências do campo.
+  const irParaDivergencia = (d: DivergenciaPagina) => {
+    setDestaque({ pagina: d.pagina, caixas: d.caixas, alvo: { tipo: "campo", nome: `divergencia:${d.campo}` }, indice: -1, chave: Date.now() })
+    if (!documentUrl && !documentLoading) onViewDocument?.()
+  }
+  const itemDoCampo = (item: FieldCheck) => (
+    <div key={item.field} className="flex flex-col gap-1">
+      <ItemChecklist
+        localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
+        selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
+        onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
+      >
+        <ConteudoCampo item={item} />
+      </ItemChecklist>
+      <PaginasDivergentes grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} className="px-1" />
+    </div>
+  )
   // O valor lido na coluna Normalidade: leva ao número no laudo, com o nome do
   // parâmetro marcado junto.
   const irParaValor = (exame: string, parametro: ParametroLido) => {
@@ -618,16 +640,7 @@ export function DocumentDetailsModalChecagem({
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-2">
-                      {fieldChecks.map((item) => (
-                        <ItemChecklist
-                          key={item.field}
-                          localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                          selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                          onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                        >
-                          <ConteudoCampo item={item} />
-                        </ItemChecklist>
-                      ))}
+                      {fieldChecks.map(itemDoCampo)}
                       {pessoasSemExame.map((pessoa) => (
                         <ItemChecklist
                           key={pessoa.chave}
@@ -835,16 +848,7 @@ export function DocumentDetailsModalChecagem({
                         </p>
                       )}
                       <div className="grid grid-cols-2 gap-2">
-                        {fieldChecks.map((item) => (
-                          <ItemChecklist
-                            key={item.field}
-                            localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                            selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                            onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                          >
-                            <ConteudoCampo item={item} />
-                          </ItemChecklist>
-                        ))}
+                        {fieldChecks.map(itemDoCampo)}
                         {pessoasSemExame.map((pessoa) => (
                           <ItemChecklist
                             key={pessoa.chave}

@@ -7,6 +7,8 @@ import { CheckIcon, LinkIcon, Loader2 } from "lucide-react"
 import { useCopiarLink } from "@/components/botao-copiar-link"
 import { VisualizadorPdf, type ControleNavegacao, type Destaque } from "@/components/visualizador-pdf"
 import type { ParametroLido } from "@/types/normalidade"
+import type { DivergenciaPagina } from "@/types/localizacao"
+import { PaginasDivergentes, divergenciasDoDocumento } from "@/components/divergencias-pagina"
 import { rotuloTipoExame } from "./documento-medico"
 import { DetalhesModelo } from "./detalhes-modelo"
 import type {
@@ -305,6 +307,8 @@ interface TelaMedicoProps {
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
   /** Avisa quando o documento abre ou fecha: a tela alarga, e as setas de fora acompanham a borda. */
   onDocumentoAberto?: (aberto: boolean) => void
+  /** Em que página o CPF ou o nome do paciente não bate; vai no cabeçalho, embaixo do paciente. */
+  divergencias?: DivergenciaPagina[]
 }
 
 /** O formato dos Pontos de atenção enquanto a conduta chega: título, três exames e a lista recolhida. */
@@ -343,6 +347,7 @@ export function TelaMedico({
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
+  divergencias = [],
 }: TelaMedicoProps) {
   const ctx = analise.contexto
   const sug = analise.conduta_sugerida
@@ -523,6 +528,12 @@ export function TelaMedico({
   // para o próximo alterado. Exame sem alteração vai sempre ao mesmo lugar.
   const irPara = (p: ExamePrevisto) =>
     mostrarOcorrencia(p, p.ocorrencias_alteradas && destaque?.exame === p.exame_id ? destaque.indice + 1 : 0)
+  // A página do aviso de identificação: abre o documento nela, com o trecho de outra pessoa ou o título do laudo
+  // marcado. O `exame` não é de nenhum exame: o botão flutuante não oferece ocorrências.
+  const irParaDivergencia = (d: DivergenciaPagina) => {
+    setDestaque((atual) => ({ pagina: d.pagina, caixas: d.caixas, exame: `divergencia:${d.campo}`, indice: -1, chave: (atual?.chave ?? 0) + 1 }))
+    setDocAberto(true)
+  }
 
   const mostrarToast = (texto: string, ok: boolean) => {
     setToastMsg({ texto, ok, visivel: true })
@@ -964,6 +975,7 @@ export function TelaMedico({
                     </Fragment>
                   ))}
               </div>
+              <PaginasDivergentes grupos={divergenciasDoDocumento(divergencias)} onPagina={irParaDivergencia} className="ident" />
             </div>
             <div className="tools">
               <button

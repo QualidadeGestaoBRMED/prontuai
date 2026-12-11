@@ -70,6 +70,7 @@ export const API_ENDPOINTS = {
   // Onde cada exame e cada campo da checklist aparecem no PDF (página e caixa).
   DOCUMENT_LOCALIZACOES: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/localizacoes`,
   // Texto do OCR com a posição de cada linha, para a busca no documento.
+  DOCUMENT_DIVERGENCIAS_PAGINA: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/divergencias-pagina`,
   DOCUMENT_TEXTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/texto`,
 
 

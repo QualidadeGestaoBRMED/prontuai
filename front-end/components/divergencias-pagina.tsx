@@ -1,0 +1,99 @@
+"use client"
+
+import { Fragment } from "react"
+import { AlertTriangleIcon } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+import type { DivergenciaPagina } from "@/types/localizacao"
+
+/**
+ * Em que página o CPF ou o nome do paciente não bate (11/12/2026). Aparece na
+ * Checklist de Campos da Checagem e do Histórico/Pendentes, embaixo do campo, e
+ * no cabeçalho da tela do médico. É aviso: não muda status nem decisão.
+ */
+export type GrupoDivergencia = { frase: string; paginas: DivergenciaPagina[] }
+
+const FRASE_DO_CAMPO: Record<DivergenciaPagina["campo"], Record<DivergenciaPagina["tipo"], string>> = {
+  cpf: { diferente: "CPF de outra pessoa", ausente: "Laudo sem nome e sem CPF" },
+  nome_paciente: { diferente: "Nome de outra pessoa", ausente: "Laudo sem o nome" },
+}
+
+function agrupar(lista: DivergenciaPagina[], frase: (d: DivergenciaPagina) => string): GrupoDivergencia[] {
+  const grupos = new Map<string, DivergenciaPagina[]>()
+  for (const d of lista) {
+    const chave = frase(d)
+    const paginas = grupos.get(chave) ?? []
+    if (!paginas.some((p) => p.pagina === d.pagina)) paginas.push(d)
+    grupos.set(chave, paginas)
+  }
+  return Array.from(grupos, ([texto, paginas]) => ({
+    frase: texto,
+    paginas: paginas.sort((a, b) => a.pagina - b.pagina),
+  }))
+}
+
+/** Os avisos de um campo da Checklist de Campos (cpf ou nome_paciente). */
+export function divergenciasDoCampo(lista: DivergenciaPagina[], campo: string): GrupoDivergencia[] {
+  return agrupar(
+    lista.filter((d) => d.campo === campo),
+    (d) => FRASE_DO_CAMPO[d.campo][d.tipo],
+  )
+}
+
+/**
+ * Resumo para quem não vê a Checklist (tela do médico): outra pessoa, venha do
+ * CPF ou do nome, e laudo sem o nome. "Sem nome e sem CPF" já está dentro de
+ * "sem o nome".
+ */
+export function divergenciasDoDocumento(lista: DivergenciaPagina[]): GrupoDivergencia[] {
+  return agrupar(
+    lista.filter((d) => d.tipo === "diferente" || d.campo === "nome_paciente"),
+    (d) => (d.tipo === "diferente" ? "Dados de outra pessoa" : "Laudo sem o nome do paciente"),
+  )
+}
+
+/**
+ * "⚠ Laudo sem o nome nas págs. 3 e 4 · Nome de outra pessoa na pág. 5". Com
+ * `onPagina`, cada número leva o documento à página.
+ */
+export function PaginasDivergentes({
+  grupos,
+  onPagina,
+  className,
+}: {
+  grupos: GrupoDivergencia[]
+  onPagina?: (d: DivergenciaPagina) => void
+  className?: string
+}) {
+  if (!grupos.length) return null
+  return (
+    <p className={cn("flex items-start gap-1.5 text-xs text-amber-800", className)}>
+      <AlertTriangleIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span>
+        {grupos.map((g, i) => (
+          <Fragment key={g.frase}>
+            {i > 0 && " · "}
+            {g.frase} {g.paginas.length === 1 ? "na pág." : "nas págs."}{" "}
+            {g.paginas.map((d, j) => (
+              <Fragment key={d.pagina}>
+                {j > 0 && (j === g.paginas.length - 1 ? " e " : ", ")}
+                {onPagina ? (
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 rounded-sm"
+                    onClick={() => onPagina(d)}
+                    aria-label={`Ver a página ${d.pagina} no documento`}
+                  >
+                    {d.pagina}
+                  </button>
+                ) : (
+                  d.pagina
+                )}
+              </Fragment>
+            ))}
+          </Fragment>
+        ))}
+      </span>
+    </p>
+  )
+}
