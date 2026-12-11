@@ -70,6 +70,28 @@ class Guardada:
                                                   **particularidades)
 
 
+def gravar_conduta_ml(document_id: str, out: dict[str, Any]) -> None:
+    """Guarda a conduta que vale para o documento (documento_conduta_ml), para a Checagem mostrar "Liberado pelo ML"
+    e decidir se o revisor pode aprovar sem encaminhar ao médico. Falhou: a Checagem segue sem a etiqueta, e o
+    documento só tem o "Aprovar" que encaminha."""
+    try:
+        user_db.registrar_conduta_ml(
+            document_id,
+            (out.get("conduta_sugerida") or {}).get("situacao_aso"),
+            out.get("motivo_sem_sugestao"),
+            (out.get("acao_obrigatoria") or {}).get("acao"),
+            out.get("sugestao_id"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Conduta do ML do documento {document_id} não gravada: {type(exc).__name__}")
+
+
+def liberado_pelo_ml(conduta_ml: Optional[dict]) -> bool:
+    """O ML liberou o documento: sugestão LIBERADO, sem regra que exija reter ou inapto. Só nesse caso o revisor pode
+    aprovar sem encaminhar ao médico (11/12/2026)."""
+    return bool(conduta_ml) and conduta_ml.get("situacao_aso") == "LIBERADO" and not conduta_ml.get("acao_obrigatoria")
+
+
 def sugerir_para_documento(document, regras: Optional[particularidades.Regras] = None,
                            qualquer_guardado: bool = False, so_guardado: bool = False) -> dict[str, Any]:
     """`cs.sugerir` com o que o documento tem; síncrono (leitura + HTTP). Mesmo caminho na fila e na abertura, para
@@ -223,8 +245,10 @@ class FilaConduta:
         if dias <= 0 or limite <= 0:
             return 0
         try:
+            # Com o ML logo após o envio, entram também os que esperam a Checagem (ver v1_brmed.CONDUTA_NO_ENVIO).
+            com_checagem = os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true"
             ids = await asyncio.to_thread(user_db.aprovados_sem_conduta, datetime.utcnow() - timedelta(days=dias),
-                                          limite)
+                                          limite, com_checagem)
         except Exception as exc:  # noqa: BLE001 — sem a lista, esses documentos calculam na abertura
             logger.warning(f"[CONDUTA] Aprovados sem conduta não lidos: {type(exc).__name__}")
             return 0
@@ -321,6 +345,7 @@ class FilaConduta:
                 self._tentar_de_novo(document_id, "ficha pelo 4o mini falhou")
             else:
                 self._tentativas.pop(document_id, None)
+                await self._na_thread(gravar_conduta_ml, document_id, out)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — um documento ruim não para a fila

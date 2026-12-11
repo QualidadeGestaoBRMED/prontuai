@@ -146,6 +146,21 @@ def _origem_do_envio(origem: str | None, user: User) -> str | None:
     return None
 
 
+# O ML_Exams roda logo após o envio da clínica (11/12/2026): a Checagem já recebe a conduta sugerida e, no documento
+# que o ML liberou, o revisor pode aprovar sem encaminhar ao médico. CONDUTA_NO_ENVIO=false volta a calcular só na
+# aprovação.
+CONDUTA_NO_ENVIO = os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true"
+# Status da IA com que o documento vai à Checagem. O rejeitado volta à clínica e o reenvio de documento já liberado
+# fica no Histórico: nenhum dos dois precisa de conduta.
+_STATUS_COM_CONDUTA_NO_ENVIO = ("pending", "validated")
+
+
+def _enfileirar_conduta_no_envio(document_id: str, validation_status: str | None) -> None:
+    """O documento da clínica entra na fila da conduta assim que é gravado, menos o que a IA rejeitou."""
+    if CONDUTA_NO_ENVIO and validation_status in _STATUS_COM_CONDUTA_NO_ENVIO:
+        _enfileirar_conduta(document_id)
+
+
 def _enfileirar_conduta(document_id: str) -> None:
     """O enviado pelo médico vai para a fila da conduta assim que é gravado, como o aprovado na Checagem. Falhou: a
     abertura calcula sozinha."""
@@ -324,6 +339,7 @@ async def processar_documento_completo_api(
                 logger.info(f"[DB] Documento salvo com ID: {document.id}")
                 resultado['document_id'] = document.id
                 _gravar_layout(document.id, layout)
+                _enfileirar_conduta_no_envio(document.id, validation_status)
                 try:
                     set_audit_context(
                         {
@@ -912,6 +928,8 @@ async def process_document_background(
             _gravar_layout(document.id, layout)
             if do_medico:
                 _enfileirar_conduta(document.id)
+            else:
+                _enfileirar_conduta_no_envio(document.id, validation_status)
             try:
                 resultado["document_id"] = document.id
             except Exception:

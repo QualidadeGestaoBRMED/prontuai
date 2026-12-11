@@ -2862,10 +2862,12 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
-    def aprovados_sem_conduta(self, desde: datetime, limite: int = 500) -> list[str]:
+    def aprovados_sem_conduta(self, desde: datetime, limite: int = 500, com_checagem: bool = False) -> list[str]:
         """Aprovados por revisor desde `desde` que estão na Conduta Médica sem conduta calculada nem decisão: os que a
         fila da aprovação perdeu num restart. Fora o que a alteração tirou da tela (lista vazia). Entra também o
-        enviado pelo médico (`origem = 'medico'`), que chega à Conduta Médica no envio. Mais recentes primeiro."""
+        enviado pelo médico (`origem = 'medico'`), que chega à Conduta Médica no envio. Mais recentes primeiro.
+        `com_checagem` (ML logo após o envio, 11/12/2026): também os que esperam a Checagem, com o status da IA que
+        vai à Checagem (pendente ou aprovado pela IA), sem revisor."""
         session = self._get_session()
         try:
             com_calculo = session.query(CondutaCalculoModel.document_id).filter(
@@ -2883,6 +2885,11 @@ class PostgresUserDatabase:
                 and_(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None),
                      ~sem_alteracao),
             )
+            if com_checagem:
+                na_conduta = or_(na_conduta, and_(
+                    DocumentModel.origem.is_(None), DocumentModel.reviewed_by.is_(None),
+                    DocumentModel.validation_status.in_(("pending", "validated")),
+                ))
             q = (
                 session.query(DocumentModel.id)
                 .filter(na_conduta, chegada >= desde, ~com_calculo, ~com_decisao)

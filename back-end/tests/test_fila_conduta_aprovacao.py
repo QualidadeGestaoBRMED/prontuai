@@ -230,8 +230,8 @@ def test_ficha_que_falhou_tambem_tenta_de_novo(monkeypatch):
 def test_retomar_poe_os_aprovados_sem_conduta_na_fila(monkeypatch):
     feitos, pedidos = [], []
 
-    def aprovados(desde, limite=500):
-        pedidos.append(desde)
+    def aprovados(desde, limite=500, com_checagem=False):
+        pedidos.append((desde, com_checagem))
         return ["a", "b", "a"]
 
     monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", aprovados, raising=False)
@@ -249,10 +249,12 @@ def test_retomar_poe_os_aprovados_sem_conduta_na_fila(monkeypatch):
     assert asyncio.run(caso()) == 2  # repetido não entra duas vezes
     assert sorted(feitos) == ["a", "b"]
     assert len(pedidos) == 1
+    # Com o ML logo após o envio (padrão), a retomada também pega os que esperam a Checagem.
+    assert pedidos[0][1] is True
 
 
 def test_retomar_com_zero_dias_nao_consulta(monkeypatch):
-    def nao_chama(desde, limite=500):
+    def nao_chama(desde, limite=500, com_checagem=False):
         raise AssertionError("não deveria consultar")
 
     monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", nao_chama, raising=False)
@@ -268,7 +270,7 @@ def test_retomar_com_zero_dias_nao_consulta(monkeypatch):
 
 
 def test_retomar_sem_banco_nao_quebra_o_startup(monkeypatch):
-    def quebra(desde, limite=500):
+    def quebra(desde, limite=500, com_checagem=False):
         raise RuntimeError("banco fora")
 
     monkeypatch.setattr(fa.user_db, "aprovados_sem_conduta", quebra, raising=False)
