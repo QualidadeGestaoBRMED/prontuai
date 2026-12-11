@@ -37,9 +37,6 @@ export type FiltroOrigem = "all" | "checagem" | "medico"
 /** Decisão do médico gravada no banco (só a fila `medico`): aguardando = sem decisão, registrado = com. */
 export type FiltroSituacaoConduta = "all" | "aguardando" | "registrado"
 
-/** Conduta do ML logo após o envio (só a fila `checagem`): liberado = só os que o ML liberou. */
-export type FiltroCondutaMl = "all" | "liberado"
-
 /**
  * Meia-noite LOCAL do dia, deslocada em `dias`. O back-end guarda `uploaded_at`
  * em UTC; quem sabe onde o dia do revisor começa é o browser — meia-noite em
@@ -72,7 +69,6 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const [dataFilter, setDataFilter] = useState<FiltroData>(null)
   const [origemFilter, setOrigemFilter] = useState<FiltroOrigem>("all")
   const [situacaoFilter, setSituacaoFilter] = useState<FiltroSituacaoConduta>("all")
-  const [mlFilter, setMlFilter] = useState<FiltroCondutaMl>("all")
   const [summaryCounts, setSummaryCounts] = useState<DocumentSummaryCounts>({
     approved: 0,
     rejected: 0,
@@ -117,7 +113,6 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         if (clinicFilter !== "all") url.searchParams.set("clinic_id", clinicFilter)
         if (queue === "medico" && origemFilter !== "all") url.searchParams.set("origem", origemFilter)
         if (queue === "medico" && situacaoFilter !== "all") url.searchParams.set("situacao_conduta", situacaoFilter)
-        if (queue === "checagem" && mlFilter !== "all") url.searchParams.set("conduta_ml", mlFilter)
         const periodo = dataFilter?.periodo
         if (dataFilter?.campo === "envio" && periodo) {
           // Intervalo semiaberto: o fim é a meia-noite do dia SEGUINTE ao último
@@ -186,7 +181,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         }
       }
     },
-    [pronto, session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter, situacaoFilter, mlFilter],
+    [pronto, session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter, situacaoFilter],
   )
 
   useEffect(() => {
@@ -253,11 +248,6 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setPage(1)
   }, [])
 
-  const aplicarMlFilter = useCallback((valor: FiltroCondutaMl) => {
-    setMlFilter(valor)
-    setPage(1)
-  }, [])
-
   // `queue` e `pageSize` vêm das opções do hook, não de um setter daqui.
   useEffect(() => {
     setPage(1)
@@ -285,8 +275,6 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setOrigemFilter: aplicarOrigemFilter,
     situacaoFilter,
     setSituacaoFilter: aplicarSituacaoFilter,
-    mlFilter,
-    setMlFilter: aplicarMlFilter,
     summaryCounts,
     refresh: fetchPage,
   }
