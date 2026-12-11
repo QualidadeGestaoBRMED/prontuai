@@ -65,6 +65,22 @@ def _compact_result_payload(payload: dict | None) -> dict | None:
         compact["ocr_result"] = ocr_result
     return compact
 
+def _juntar_payload(existente: dict, recebido: dict) -> dict:
+    """O que a atualização manda por cima do que o documento já tem, sem apagar o resto (11/12/2026). A Checagem
+    manda o payload da lista, que vem compacto (`ocr_result.text` nulo), e, no documento aberto pelo link fora da
+    página carregada, só quem revisou e quando: substituir apagava o nome do paciente, a comparação e o OCR.
+    Dicionário dentro de dicionário junta do mesmo jeito; nulo recebido não apaga o valor guardado."""
+    junto = dict(existente)
+    for chave, valor in recebido.items():
+        atual = junto.get(chave)
+        if isinstance(valor, dict) and isinstance(atual, dict):
+            junto[chave] = _juntar_payload(atual, valor)
+        elif valor is None and atual is not None:
+            continue
+        else:
+            junto[chave] = valor
+    return junto
+
 def _get_cache_entry(cache_key: str) -> dict | None:
     with _DOCS_CACHE_LOCK:
         return _DOCS_CACHE.get(cache_key)
@@ -1028,6 +1044,8 @@ async def update_document(
             merged_payload["reviewed_at"] = reviewed_at
             payload.result_payload = merged_payload
             payload_result = merged_payload
+        if isinstance(payload.result_payload, dict) and existing_result:
+            payload.result_payload = _juntar_payload(existing_result, payload.result_payload)
         reviewed_at_dt = None
         if reviewed_at:
             try:
