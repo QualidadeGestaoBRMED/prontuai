@@ -31,6 +31,7 @@ import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { AvisoDeReenvio, EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { TagReenvio } from "@/components/tag-reenvio"
+import { TagLiberadoPeloMl } from "@/components/tag-liberado-pelo-ml"
 import { centralizarDepoisDoPdf } from "@/lib/rolagem"
 
 // O que o destaque no PDF aponta: um exame (previsto no BRNET ou além do
@@ -165,7 +166,8 @@ interface DocumentDetailsModalChecagemProps {
    * sobre a IA) mora lá: o parecer precisa aparecer ANTES da aprovação, e
    * empilhar mais um diálogo em cima deste daria três telas em sequência.
    */
-  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
+  /** `encaminharMedico` false: aprovar sem encaminhar ao médico, só no documento que o ML liberou (11/12/2026). */
+  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => void
   onViewDocument?: () => void
   /**
    * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
@@ -475,9 +477,11 @@ export function DocumentDetailsModalChecagem({
   // quando o parecer pergunta "em quais exames?".
   //
   // Quem fecha os dois é a página, e só depois da decisão gravada.
-  const pedirDecisao = (decisao: "aprovado" | "rejeitado") => {
-    onSolicitarDecisao?.(decisao)
+  const pedirDecisao = (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => {
+    onSolicitarDecisao?.(decisao, encaminharMedico)
   }
+  // O ML liberou logo após o envio: o revisor escolhe entre encaminhar ao médico ou aprovar sem encaminhar.
+  const escolheEncaminhamento = isPending && !!result.liberadoPeloMl
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -522,6 +526,7 @@ export function DocumentDetailsModalChecagem({
               )}
               <BotaoCopiarLink documentoId={result.id} />
               <TagReenvio reenvio={result.result.reenvio} />
+              {escolheEncaminhamento && <TagLiberadoPeloMl />}
               {getStatusBadge(result)}
             </div>
           </DialogHeader>
@@ -952,13 +957,35 @@ export function DocumentDetailsModalChecagem({
                     <XIcon className="size-4 mr-2" />
                     Rejeitar
                   </Button>
-                  <Button
-                    onClick={() => pedirDecisao("aprovado")}
-                    className="bg-green-600 hover:bg-green-700"
-                  >
-                    <CheckIcon className="size-4 mr-2" />
-                    Aprovar
-                  </Button>
+                  {escolheEncaminhamento ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        onClick={() => pedirDecisao("aprovado", true)}
+                        className="text-green-700 hover:text-green-800 hover:bg-green-50"
+                        title="Aprova e manda o documento à Conduta Médica, como sempre"
+                      >
+                        <CheckIcon className="size-4 mr-2" />
+                        Aprovar e encaminhar ao médico
+                      </Button>
+                      <Button
+                        onClick={() => pedirDecisao("aprovado", false)}
+                        className="bg-green-600 hover:bg-green-700"
+                        title="O ML liberou: aprova e registra a conduta Liberado, sem ir ao médico"
+                      >
+                        <CheckIcon className="size-4 mr-2" />
+                        Aprovar sem encaminhar
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      onClick={() => pedirDecisao("aprovado")}
+                      className="bg-green-600 hover:bg-green-700"
+                    >
+                      <CheckIcon className="size-4 mr-2" />
+                      Aprovar
+                    </Button>
+                  )}
                 </>
               )}
               <Button variant="ghost" onClick={() => onOpenChange(false)}>

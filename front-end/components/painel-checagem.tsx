@@ -192,7 +192,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    * salto sem explicação no dia do deploy — `fechar` guarda o acumulado, então
    * cancelar e voltar não perde nada (ver docs/tempo-de-revisao-desenho.md).
    */
-  const solicitarDecisao = (decisao: "aprovado" | "rejeitado") => {
+  const solicitarDecisao = (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => {
     if (isReadOnly || !selectedResult) return
     const result = selectedResult
     reviewTimer.fechar(result.id)
@@ -202,6 +202,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
       cpf: result.cpf,
       modo: "decisao",
       decisao,
+      ...(decisao === "aprovado" && encaminharMedico === false ? { encaminharMedico: false } : {}),
       ia: decisaoDaIA(result.result),
       exames: examesDoResultado(result.result),
     })
@@ -239,7 +240,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   const confirmarDecisao = async ({ parecer, rejeicao, aprovacao }: DecisaoConfirmada) => {
     const alvo = feedbackAlvo
     if (!alvo) return
-    if (alvo.decisao === "aprovado") await handleAprovar(alvo.documentId, aprovacao?.motivo)
+    if (alvo.decisao === "aprovado") await handleAprovar(alvo.documentId, aprovacao?.motivo, alvo.encaminharMedico)
     else await handleRejeitar(alvo.documentId, rejeicao)
 
     // Decisão gravada: fecha o diálogo e o modal de detalhes que ficou atrás.
@@ -272,7 +273,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
 
   // `approvalReason` é opcional: o modal de decisão só manda texto quando o
   // revisor libera o que a IA rejeitou por motivo externo.
-  const handleAprovar = async (id: string, approvalReason?: string) => {
+  // `encaminharMedico` false: aprovar sem encaminhar ao médico, só no documento que o ML liberou (11/12/2026). O
+  // back-end confere de novo e recusa (422/409) se o ML não liberou ou se a sugestão está sendo recalculada.
+  const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico?: boolean) => {
     const reviewTiming = reviewTimer.encerrar(id)
     const result = dbResults.find((r) => r.id === id)
     const approvalReasonValue = approvalReason?.trim() || ""
@@ -289,6 +292,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
         body: JSON.stringify({
           validation_status: "validated",
           approval_reason: approvalReasonNormalized,
+          ...(encaminharMedico === false ? { encaminhar_medico: false } : {}),
           ...(reviewTiming ? { review_timing: reviewTiming } : {}),
           result_payload: {
             ...(result?.result || {}),
@@ -300,6 +304,16 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
       })
       const text = await response.text().catch(() => "")
       console.info("[CHECAGEM] Resposta aprovação", { status: response.status, ok: response.ok, body: text })
+      if (!response.ok && encaminharMedico === false) {
+        // Recusado: nada foi gravado. O diálogo fica aberto, e o revisor pode aprovar encaminhando.
+        let detalhe = "Não foi possível aprovar sem encaminhar ao médico."
+        try {
+          detalhe = JSON.parse(text)?.detail || detalhe
+        } catch {}
+        toast.error(detalhe)
+        await refresh(true)
+        throw new Error(detalhe)
+      }
       await refresh(true)
     } catch (error) {
       console.error("[CHECAGEM] Falha ao aprovar documento", error)
