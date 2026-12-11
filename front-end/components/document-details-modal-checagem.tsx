@@ -3,7 +3,8 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Dialog,
   DialogContent,
@@ -968,25 +969,33 @@ export function DocumentDetailsModalChecagem({
                     Rejeitar
                   </Button>
                   {escolheEncaminhamento ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        onClick={() => pedirDecisao("aprovado", true)}
-                        className="text-green-700 hover:text-green-800 hover:bg-green-50"
-                        title="Aprova e manda o documento à Conduta Médica, como sempre"
-                      >
-                        <CheckIcon className="size-4 mr-2" />
-                        Aprovar e encaminhar ao médico
-                      </Button>
-                      <Button
-                        onClick={() => pedirDecisao("aprovado", false)}
-                        className="bg-green-600 hover:bg-green-700"
-                        title="O ML liberou: aprova e registra a conduta Liberado, sem ir ao médico"
-                      >
-                        <CheckIcon className="size-4 mr-2" />
-                        Aprovar sem encaminhar
-                      </Button>
-                    </>
+                    // Um botão só, que se expande nas duas formas de aprovar (11/12/2026). Encaminhar vem primeiro: é
+                    // o caminho de sempre, e liberar errado é pior que revisar.
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button className="bg-green-600 hover:bg-green-700">
+                          <CheckIcon className="size-4 mr-2" />
+                          Aprovar
+                          <ChevronDownIcon className="size-4 ml-1.5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" side="top" className="w-80">
+                        <DropdownMenuItem
+                          className="group flex-col items-start gap-0.5 py-2"
+                          onSelect={() => pedirDecisao("aprovado", true)}
+                        >
+                          <span className="font-medium">Aprovar e encaminhar ao médico</span>
+                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Vai à Conduta Médica, como sempre.</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="group flex-col items-start gap-0.5 py-2"
+                          onSelect={() => pedirDecisao("aprovado", false)}
+                        >
+                          <span className="font-medium">Aprovar sem encaminhar</span>
+                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Não é encaminhado para o médico.</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   ) : (
                     <Button
                       onClick={() => pedirDecisao("aprovado")}
