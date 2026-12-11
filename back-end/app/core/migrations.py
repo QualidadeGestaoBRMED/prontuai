@@ -308,10 +308,12 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
         cursor.execute("""
             SELECT column_name
             FROM information_schema.columns
-            WHERE table_name='conduta_decisoes' AND column_name='origem'
+            WHERE (table_name='conduta_decisoes' AND column_name='origem')
+               OR (table_name='documento_conduta_ml' AND column_name='recalculo_pedido_em')
         """)
-        if not cursor.fetchone():
-            logger.warning("⚠️  Migration 028 necessária: coluna origem de conduta_decisoes não existe")
+        if len(cursor.fetchall()) < 2:
+            logger.warning("⚠️  Migration 028 necessária: coluna origem de conduta_decisoes ou recalculo_pedido_em de "
+                           "documento_conduta_ml não existe")
             migrations_needed.append("028_conduta_ml_na_checagem.sql")
 
         cursor.close()

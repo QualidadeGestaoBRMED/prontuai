@@ -1707,6 +1707,19 @@ class PostgresUserDatabase:
                     scoped_query = scoped_query.filter(
                         or_(DocumentModel.origem == "medico", com_conduta, chegada < datetime.utcnow() - espera)
                     )
+                    # Recálculo pedido e ainda não terminado (o revisor corrigiu um valor, deixou parecer ou acabou de
+                    # aprovar, 11/12/2026): a conduta guardada é de antes, e o médico veria a sugestão velha. Espera a
+                    # fila, com a mesma rede de segurança: passado CONDUTA_ESPERA_TELA_MIN do pedido, aparece.
+                    recalculo_pendente = (
+                        session.query(DocumentoCondutaMlModel.document_id)
+                        .filter(
+                            DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                            DocumentoCondutaMlModel.recalculo_pedido_em > DocumentoCondutaMlModel.calculado_em,
+                            DocumentoCondutaMlModel.recalculo_pedido_em >= datetime.utcnow() - espera,
+                        )
+                        .exists()
+                    )
+                    scoped_query = scoped_query.filter(or_(DocumentModel.origem == "medico", ~recalculo_pendente))
                 if origem == "medico":
                     scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
                 elif origem == "checagem":
@@ -2794,13 +2807,35 @@ class PostgresUserDatabase:
 
     def registrar_conduta_ml(self, document_id: str, situacao_aso: Optional[str], motivo_sem_sugestao: Optional[str],
                              acao_obrigatoria: Optional[str], sugestao_id: Optional[int]) -> None:
-        """A conduta sugerida que vale para o documento (documento_conduta_ml); calculada de novo, vale a última."""
+        """A conduta sugerida que vale para o documento (documento_conduta_ml); calculada de novo, vale a última. Não
+        mexe em `recalculo_pedido_em`: ele fica para trás sozinho quando `calculado_em` passa dele."""
         session = self._get_session()
         try:
-            session.merge(DocumentoCondutaMlModel(
-                document_id=document_id, situacao_aso=situacao_aso, motivo_sem_sugestao=motivo_sem_sugestao,
-                acao_obrigatoria=acao_obrigatoria, sugestao_id=sugestao_id, calculado_em=datetime.utcnow(),
-            ))
+            m = session.get(DocumentoCondutaMlModel, document_id)
+            if m is None:
+                m = DocumentoCondutaMlModel(document_id=document_id)
+                session.add(m)
+            m.situacao_aso = situacao_aso
+            m.motivo_sem_sugestao = motivo_sem_sugestao
+            m.acao_obrigatoria = acao_obrigatoria
+            m.sugestao_id = sugestao_id
+            m.calculado_em = datetime.utcnow()
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def pedir_recalculo_conduta(self, document_id: str) -> None:
+        """Marca que a conduta guardada ficou para trás (aprovação, correção de valor, parecer): até a fila terminar o
+        novo cálculo, o documento não aparece ao médico. Sem conduta guardada (documento de antes do ML no envio), não
+        marca nada."""
+        session = self._get_session()
+        try:
+            session.query(DocumentoCondutaMlModel).filter(
+                DocumentoCondutaMlModel.document_id == document_id
+            ).update({DocumentoCondutaMlModel.recalculo_pedido_em: datetime.utcnow()}, synchronize_session=False)
             session.commit()
         except Exception:
             session.rollback()

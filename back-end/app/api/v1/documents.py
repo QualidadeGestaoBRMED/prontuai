@@ -1156,7 +1156,9 @@ async def update_document(
         if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO \
                 and not sem_medico:
             try:
-                fila_conduta.fila.enfileirar(document_id)
+                # Marca o recálculo: o médico só vê o documento depois dele (o parecer, gravado logo depois, também
+                # pede o seu).
+                fila_conduta.pedir_recalculo(document_id)
             except Exception as fila_error:  # noqa: BLE001 — a fila nunca impede a aprovação
                 logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
         # Aprovado sem encaminhar: a conduta "Liberado" do ML vira a decisão do revisor (origem 'checagem'), e o

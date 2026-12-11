@@ -154,3 +154,47 @@ def test_fila_sem_resposta_do_ml_nao_guarda(monkeypatch):
 ])
 def test_liberado_pelo_ml(conduta_ml, liberado):
     assert fa.liberado_pelo_ml(conduta_ml) is liberado
+
+
+def test_pedido_durante_o_calculo_recalcula_depois(monkeypatch):
+    """O revisor deixa o parecer enquanto a fila calcula a aprovação: o cálculo em andamento leu o documento antes do
+    parecer, e o documento volta para a fila quando ele termina, em vez de o pedido se perder."""
+    chamadas = []
+    liberar = None
+
+    def sugerir(doc):
+        chamadas.append(doc.id)
+        return {"sugestao_id": len(chamadas)}
+
+    monkeypatch.setattr(fa.user_db, "get_document_by_id", lambda i: SimpleNamespace(id=i), raising=False)
+    monkeypatch.setattr(fa.user_db, "registrar_conduta_ml", lambda *a: None, raising=False)
+    monkeypatch.setattr(fa, "sugerir_para_documento", sugerir)
+
+    async def caso():
+        nonlocal liberar
+        fila = fa.FilaConduta(paralelo=1)
+        fila.iniciar()
+        fila._em_andamento.add("doc1")  # como se um trabalhador já estivesse nele
+        assert fila.enfileirar("doc1") is True  # o pedido não se perde
+        fila._pendentes["doc1"] = asyncio.Event()
+        await fila._calcular("doc1", "teste")  # o cálculo em andamento termina e devolve o documento à fila
+        await asyncio.wait_for(fila._fila.join(), 5)
+        await fila.parar()
+
+    asyncio.run(caso())
+    assert chamadas == ["doc1", "doc1"]
+
+
+def test_pedir_recalculo_marca_antes_de_enfileirar(monkeypatch):
+    ordem = []
+    monkeypatch.setattr(fa, "CONDUTA_NA_APROVACAO", True)
+    monkeypatch.setattr(fa.user_db, "pedir_recalculo_conduta", lambda i: ordem.append(("marca", i)), raising=False)
+    monkeypatch.setattr(fa.fila, "enfileirar", lambda i: ordem.append(("fila", i)) or True)
+    assert fa.pedir_recalculo("doc1") is True
+    assert ordem == [("marca", "doc1"), ("fila", "doc1")]
+
+
+def test_pedir_recalculo_com_a_fila_desligada_nao_faz_nada(monkeypatch):
+    monkeypatch.setattr(fa, "CONDUTA_NA_APROVACAO", False)
+    monkeypatch.setattr(fa.user_db, "pedir_recalculo_conduta", lambda i: pytest.fail("não deveria marcar"), raising=False)
+    assert fa.pedir_recalculo("doc1") is False

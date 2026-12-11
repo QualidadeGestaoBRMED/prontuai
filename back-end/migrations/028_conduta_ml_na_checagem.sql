@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS documento_conduta_ml (
     calculado_em TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_documento_conduta_ml_situacao ON documento_conduta_ml (situacao_aso);
+-- Recálculo pedido (aprovação, correção de valor) e ainda não terminado: a fila do médico espera, para o médico não
+-- ver a sugestão de antes do que o revisor mudou.
+ALTER TABLE documento_conduta_ml ADD COLUMN IF NOT EXISTS recalculo_pedido_em TIMESTAMP;
 
 ALTER TABLE conduta_decisoes ADD COLUMN IF NOT EXISTS origem VARCHAR;
 

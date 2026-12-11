@@ -86,6 +86,20 @@ def gravar_conduta_ml(document_id: str, out: dict[str, Any]) -> None:
         logger.warning(f"[CONDUTA] Conduta do ML do documento {document_id} não gravada: {type(exc).__name__}")
 
 
+def pedir_recalculo(document_id: str, de_outra_thread: bool = False) -> bool:
+    """O revisor mudou algo que entra na conduta (aprovou, corrigiu um valor, deixou parecer): marca no banco que a
+    conduta guardada ficou para trás, e a fila do médico espera o novo cálculo (11/12/2026), e põe o documento na
+    fila. Com a mesma entrada, a fila só reaproveita o guardado e limpa a marca. `de_outra_thread`: chamada de rota
+    síncrona, fora do loop da aplicação. Falhou a marca: segue enfileirando, como antes."""
+    if not CONDUTA_NA_APROVACAO:
+        return False
+    try:
+        user_db.pedir_recalculo_conduta(document_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[CONDUTA] Pedido de recálculo de {document_id} não marcado: {type(exc).__name__}")
+    return fila.enfileirar_de_outra_thread(document_id) if de_outra_thread else fila.enfileirar(document_id)
+
+
 def liberado_pelo_ml(conduta_ml: Optional[dict]) -> bool:
     """O ML liberou o documento: sugestão LIBERADO, sem regra que exija reter ou inapto. Só nesse caso o revisor pode
     aprovar sem encaminhar ao médico (11/12/2026)."""
@@ -196,6 +210,9 @@ class FilaConduta:
         self._pendentes: dict[str, asyncio.Event] = {}
         # Já sendo calculados, por um trabalhador da fila ou pela abertura que furou a fila.
         self._em_andamento: set[str] = set()
+        # Pedidos de novo enquanto já calculavam: o cálculo em andamento leu o documento antes do que mudou (correção,
+        # parecer), e o documento volta para a fila quando ele termina (11/12/2026).
+        self._de_novo: set[str] = set()
         self._tarefas: list[asyncio.Task] = []
         self._avulsas: set[asyncio.Task] = set()
         # Tentativas já refeitas por documento (ml-exams ou ficha sem resposta).
@@ -228,6 +245,7 @@ class FilaConduta:
         self._avulsas.clear()
         self._pendentes.clear()
         self._em_andamento.clear()
+        self._de_novo.clear()
         self._tentativas.clear()
 
     def pendente(self, document_id: str) -> bool:
@@ -235,8 +253,14 @@ class FilaConduta:
         return document_id in self._pendentes or document_id in self._em_andamento
 
     def enfileirar(self, document_id: str) -> bool:
-        """True se entrou; False se a fila está desligada ou o documento já está nela."""
-        if self._fila is None or document_id in self._pendentes:
+        """True se entrou (ou vai entrar de novo quando o cálculo em andamento terminar); False se a fila está
+        desligada ou o documento já espera a vez nela."""
+        if self._fila is None:
+            return False
+        if document_id in self._em_andamento:
+            self._de_novo.add(document_id)
+            return True
+        if document_id in self._pendentes:
             return False
         self._pendentes[document_id] = asyncio.Event()
         self._fila.put_nowait(document_id)
@@ -359,6 +383,9 @@ class FilaConduta:
             evento = self._pendentes.pop(document_id, None)
             if evento is not None:
                 evento.set()
+            if document_id in self._de_novo:
+                self._de_novo.discard(document_id)
+                self.enfileirar(document_id)
 
 
 fila = FilaConduta()

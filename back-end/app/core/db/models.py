@@ -560,6 +560,9 @@ class DocumentoCondutaMlModel(Base):
     acao_obrigatoria = Column(String, nullable=True)
     sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="SET NULL"), nullable=True)
     calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Recálculo pedido (aprovação, correção de valor) depois de `calculado_em`: a conduta guardada é de antes do que o
+    # revisor mudou, e a fila do médico espera o novo cálculo.
+    recalculo_pedido_em = Column(DateTime, nullable=True)
 
 
 class CondutaExibicaoModel(Base):
