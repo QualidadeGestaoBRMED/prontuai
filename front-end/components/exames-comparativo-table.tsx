@@ -473,12 +473,12 @@ export function motivoOutraPessoa(pessoas: PessoaNoLaudo[]): string {
 
 // Componente da tabela de comparação de exames
 /**
- * A ordem em que a tabela mostra os exames: primeiro os "encontrados", depois os
- * "faltantes", depois os "extras". Com a evidência ligada, o laudo de outra
- * pessoa e depois os "só na lista do ASO" abrem o seu grupo (o status não muda,
- * mas são os que o revisor precisa conferir no PDF); com a normalidade, os de
- * valor fora da faixa vêm logo depois. O sort é estável: fora isso, a ordem do
- * back-end se mantém. Exportada para quem precisa seguir a mesma sequência — o
+ * A ordem em que a tabela mostra os exames. Com a normalidade, primeiro os de
+ * valor fora da faixa, depois os com valores lidos, depois o resto (11/12/2026).
+ * Dentro de cada grupo: os "encontrados", os "faltantes", os "extras"; com a
+ * evidência ligada, o laudo de outra pessoa e depois os "só na lista do ASO"
+ * abrem o seu grupo (o status não muda, mas são os que o revisor precisa
+ * conferir no PDF). O sort é estável: fora isso, a ordem do back-end se mantém. Exportada para quem precisa seguir a mesma sequência — o
  * botão que passa de exame em exame no PDF.
  */
 export function ordenarComparativo(
@@ -490,6 +490,9 @@ export function ordenarComparativo(
     mostrarEvidencia && item.evidencia === "so_lista";
   const temAlterado = (item: TabelaComparacaoItem) =>
     Boolean(normalidade?.[item.exame]?.some(foraDaFaixa));
+  // Normalidade primeiro (11/12/2026): os exames com valor alterado, depois os com valores lidos, depois o resto.
+  const pesoNormalidade = (item: TabelaComparacaoItem) =>
+    temAlterado(item) ? 0 : item.status !== "faltante" && normalidade?.[item.exame]?.length ? 1 : 2;
   const ehDataAntiga = (item: TabelaComparacaoItem) => mostrarEvidencia && Boolean(item.data_antiga);
   // Nome e CPF de outra pessoa primeiro, depois só o nome.
   const pesoOutraPessoa = (item: TabelaComparacaoItem) =>
@@ -507,6 +510,8 @@ export function ordenarComparativo(
     }
   };
   return [...tabela].sort((a, b) => {
+    const porNormalidade = pesoNormalidade(a) - pesoNormalidade(b);
+    if (porNormalidade !== 0) return porNormalidade;
     const porStatus = getStatusOrder(a.status) - getStatusOrder(b.status);
     if (porStatus !== 0) return porStatus;
     const porOutraPessoa = pesoOutraPessoa(b) - pesoOutraPessoa(a);
