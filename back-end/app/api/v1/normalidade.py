@@ -24,6 +24,7 @@ O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clíni
 """
 import hashlib
 import json
+import os
 import logging
 import math
 import threading
@@ -214,8 +215,14 @@ def corrigir_valor(
     # Já aprovado: a fila do médico e a conduta foram calculadas com a leitura antiga.
     if document.validation_status == "validated" and getattr(document, "reviewed_by", None):
         from app.services.conduta import alteracao as alteracao_medico
-        from app.services.conduta.fila_aprovacao import CONDUTA_NA_APROVACAO, fila as fila_conduta
+        from app.services.conduta.fila_aprovacao import CONDUTA_NA_APROVACAO, pedir_recalculo
 
         alteracao_medico.calcular_e_gravar(document_id)
         if CONDUTA_NA_APROVACAO:
-            fila_conduta.enfileirar(document_id)
+            pedir_recalculo(document_id, de_outra_thread=True)
+    # Ainda na Checagem, com o ML rodando logo após o envio (11/12/2026): a sugestão (e a etiqueta "Liberado pelo ML")
+    # foi calculada com a leitura antiga. Enquanto recalcula, aprovar sem encaminhar ao médico espera (409).
+    elif document.validation_status in ("pending", "validated") and os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true":
+        from app.services.conduta.fila_aprovacao import pedir_recalculo
+
+        pedir_recalculo(document_id, de_outra_thread=True)

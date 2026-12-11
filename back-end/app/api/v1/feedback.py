@@ -270,6 +270,18 @@ async def put_document_feedback(
 
         _auditar(document_id, payload, anterior, current_user, request)
 
+        # O parecer entra na conduta ("faltante incorreto" é exame que o laudo traz): no aprovado, a conduta guardada
+        # pode ter ficado para trás, e o médico espera o recálculo (11/12/2026). Com a mesma entrada, a fila só
+        # reaproveita o guardado.
+        if getattr(document, "validation_status", None) == "validated":
+            try:
+                from app.services.conduta.fila_aprovacao import pedir_recalculo
+
+                pedir_recalculo(document_id)
+            except Exception as fila_error:  # noqa: BLE001 — o parecer já está gravado
+                logger.warning("[FEEDBACK] Recálculo da conduta de %s não pedido: %s",
+                               document_id, type(fila_error).__name__)
+
         logger.info(
             "[FEEDBACK] %s avaliou %s como %s",
             current_user.email,

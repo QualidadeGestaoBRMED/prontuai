@@ -61,6 +61,7 @@ from app.core.db.models import (
     CondutaSugestaoModel,
     CondutaCalculoModel,
     DocumentoAlteracaoModel,
+    DocumentoCondutaMlModel,
     NormalidadeCorrecaoModel,
     CondutaExibicaoModel,
     CondutaDecisaoModel,
@@ -1521,9 +1522,13 @@ class PostgresUserDatabase:
         aprovado_to: Optional[datetime] = None,
         origem: Optional[str] = None,
         situacao_conduta: Optional[str] = None,
+        conduta_ml: Optional[str] = None,
     ) -> dict:
         """
         Lista documentos paginados com escopo por role e filtros de fila.
+
+        `conduta_ml` é o filtro da fila `checagem`: "liberado" = só os que o ML liberou logo após o envio (LIBERADO, sem
+        regra que exija reter), os únicos que o revisor pode aprovar sem encaminhar ao médico.
 
         `origem` é o filtro Origem da fila `medico`: "medico" = só os enviados pelo médico, "checagem" = só os
         aprovados pelo revisor. Nas outras filas o enviado pelo médico já não entra.
@@ -1625,6 +1630,16 @@ class PostgresUserDatabase:
                         ),
                     )
                 )
+                if conduta_ml == "liberado":
+                    scoped_query = scoped_query.filter(
+                        session.query(DocumentoCondutaMlModel.document_id)
+                        .filter(
+                            DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                            DocumentoCondutaMlModel.situacao_aso == "LIBERADO",
+                            DocumentoCondutaMlModel.acao_obrigatoria.is_(None),
+                        )
+                        .exists()
+                    )
             elif queue == "medico":
                 # Só o aprovado pelo revisor: o "validated" sem `reviewed_by` é a
                 # IA aprovando sozinha, ainda à espera da Checagem.
@@ -1638,15 +1653,38 @@ class PostgresUserDatabase:
                     )
                     .exists()
                 )
+                # Aprovado na Checagem sem encaminhar ao médico (o ML liberou; 11/12/2026): a decisão já está tomada,
+                # pelo revisor, e o documento não vai à fila do médico.
+                sem_medico = (
+                    session.query(CondutaDecisaoModel.id)
+                    .filter(
+                        CondutaDecisaoModel.document_id == DocumentModel.id,
+                        CondutaDecisaoModel.origem == "checagem",
+                    )
+                    .exists()
+                )
                 # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
                 # ele não passou pela Checagem e foi o médico que pediu a análise.
+                # Liberado pelo ML e aprovado pelo revisor sem a decisão da Checagem: o revisor escolheu encaminhar ao
+                # médico (11/12/2026). Entra mesmo sem alteração, que é o caso comum do que o ML libera; senão o
+                # "encaminhar" deixava o documento sem destino, nem decidido nem na fila.
+                encaminhado_apesar_de_liberado = (
+                    session.query(DocumentoCondutaMlModel.document_id)
+                    .filter(
+                        DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                        DocumentoCondutaMlModel.situacao_aso == "LIBERADO",
+                        DocumentoCondutaMlModel.acao_obrigatoria.is_(None),
+                    )
+                    .exists()
+                )
                 scoped_query = scoped_query.filter(
                     or_(
                         DocumentModel.origem == "medico",
                         and_(
                             DocumentModel.validation_status == "validated",
                             DocumentModel.reviewed_by.isnot(None),
-                            ~sem_alteracao,
+                            or_(~sem_alteracao, encaminhado_apesar_de_liberado),
+                            ~sem_medico,
                         ),
                     )
                 )
@@ -1669,6 +1707,19 @@ class PostgresUserDatabase:
                     scoped_query = scoped_query.filter(
                         or_(DocumentModel.origem == "medico", com_conduta, chegada < datetime.utcnow() - espera)
                     )
+                    # Recálculo pedido e ainda não terminado (o revisor corrigiu um valor, deixou parecer ou acabou de
+                    # aprovar, 11/12/2026): a conduta guardada é de antes, e o médico veria a sugestão velha. Espera a
+                    # fila, com a mesma rede de segurança: passado CONDUTA_ESPERA_TELA_MIN do pedido, aparece.
+                    recalculo_pendente = (
+                        session.query(DocumentoCondutaMlModel.document_id)
+                        .filter(
+                            DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                            DocumentoCondutaMlModel.recalculo_pedido_em > DocumentoCondutaMlModel.calculado_em,
+                            DocumentoCondutaMlModel.recalculo_pedido_em >= datetime.utcnow() - espera,
+                        )
+                        .exists()
+                    )
+                    scoped_query = scoped_query.filter(or_(DocumentModel.origem == "medico", ~recalculo_pendente))
                 if origem == "medico":
                     scoped_query = scoped_query.filter(DocumentModel.origem == "medico")
                 elif origem == "checagem":
@@ -1794,6 +1845,17 @@ class PostgresUserDatabase:
             decisoes = (
                 self._decisoes_por_documento(session, [m.id for m in models]) if queue == "medico" else {}
             )
+            # Na Checagem, a conduta que o ML sugeriu logo após o envio (etiqueta "Liberado pelo ML").
+            condutas_ml = {}
+            if queue == "checagem" and models:
+                condutas_ml = {
+                    d: (situacao, acao)
+                    for d, situacao, acao in session.query(
+                        DocumentoCondutaMlModel.document_id,
+                        DocumentoCondutaMlModel.situacao_aso,
+                        DocumentoCondutaMlModel.acao_obrigatoria,
+                    ).filter(DocumentoCondutaMlModel.document_id.in_([m.id for m in models]))
+                }
             items = []
             for model in models:
                 document = self._model_to_document(
@@ -1803,6 +1865,10 @@ class PostgresUserDatabase:
                 )
                 document.clinic_name = clinic_names.get(model.clinic_id)
                 document.conduta_decisao = decisoes.get(model.id)
+                if model.id in condutas_ml:
+                    situacao, acao = condutas_ml[model.id]
+                    document.conduta_ml = situacao
+                    document.liberado_pelo_ml = situacao == "LIBERADO" and not acao
                 items.append(document)
 
             return {
@@ -2739,6 +2805,57 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
+    def registrar_conduta_ml(self, document_id: str, situacao_aso: Optional[str], motivo_sem_sugestao: Optional[str],
+                             acao_obrigatoria: Optional[str], sugestao_id: Optional[int]) -> None:
+        """A conduta sugerida que vale para o documento (documento_conduta_ml); calculada de novo, vale a última. Não
+        mexe em `recalculo_pedido_em`: ele fica para trás sozinho quando `calculado_em` passa dele."""
+        session = self._get_session()
+        try:
+            m = session.get(DocumentoCondutaMlModel, document_id)
+            if m is None:
+                m = DocumentoCondutaMlModel(document_id=document_id)
+                session.add(m)
+            m.situacao_aso = situacao_aso
+            m.motivo_sem_sugestao = motivo_sem_sugestao
+            m.acao_obrigatoria = acao_obrigatoria
+            m.sugestao_id = sugestao_id
+            m.calculado_em = datetime.utcnow()
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def pedir_recalculo_conduta(self, document_id: str) -> None:
+        """Marca que a conduta guardada ficou para trás (aprovação, correção de valor, parecer): até a fila terminar o
+        novo cálculo, o documento não aparece ao médico. Sem conduta guardada (documento de antes do ML no envio), não
+        marca nada."""
+        session = self._get_session()
+        try:
+            session.query(DocumentoCondutaMlModel).filter(
+                DocumentoCondutaMlModel.document_id == document_id
+            ).update({DocumentoCondutaMlModel.recalculo_pedido_em: datetime.utcnow()}, synchronize_session=False)
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def obter_conduta_ml(self, document_id: str) -> Optional[dict]:
+        """A conduta sugerida que vale para o documento, ou None quando a fila ainda não a calculou."""
+        session = self._get_session()
+        try:
+            m = session.get(DocumentoCondutaMlModel, document_id)
+            if not m:
+                return None
+            return {"situacao_aso": m.situacao_aso, "motivo_sem_sugestao": m.motivo_sem_sugestao,
+                    "acao_obrigatoria": m.acao_obrigatoria, "sugestao_id": m.sugestao_id,
+                    "calculado_em": m.calculado_em}
+        finally:
+            session.close()
+
     @staticmethod
     def _decisoes_por_documento(session, document_ids: list[str]) -> dict[str, str]:
         """A conduta da última decisão de cada documento dado (os sem decisão ficam de fora)."""
@@ -2832,10 +2949,12 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
-    def aprovados_sem_conduta(self, desde: datetime, limite: int = 500) -> list[str]:
+    def aprovados_sem_conduta(self, desde: datetime, limite: int = 500, com_checagem: bool = False) -> list[str]:
         """Aprovados por revisor desde `desde` que estão na Conduta Médica sem conduta calculada nem decisão: os que a
         fila da aprovação perdeu num restart. Fora o que a alteração tirou da tela (lista vazia). Entra também o
-        enviado pelo médico (`origem = 'medico'`), que chega à Conduta Médica no envio. Mais recentes primeiro."""
+        enviado pelo médico (`origem = 'medico'`), que chega à Conduta Médica no envio. Mais recentes primeiro.
+        `com_checagem` (ML logo após o envio, 11/12/2026): também os que esperam a Checagem, com o status da IA que
+        vai à Checagem (pendente ou aprovado pela IA), sem revisor."""
         session = self._get_session()
         try:
             com_calculo = session.query(CondutaCalculoModel.document_id).filter(
@@ -2853,6 +2972,11 @@ class PostgresUserDatabase:
                 and_(DocumentModel.validation_status == "validated", DocumentModel.reviewed_by.isnot(None),
                      ~sem_alteracao),
             )
+            if com_checagem:
+                na_conduta = or_(na_conduta, and_(
+                    DocumentModel.origem.is_(None), DocumentModel.reviewed_by.is_(None),
+                    DocumentModel.validation_status.in_(("pending", "validated")),
+                ))
             q = (
                 session.query(DocumentModel.id)
                 .filter(na_conduta, chegada >= desde, ~com_calculo, ~com_decisao)
@@ -2938,16 +3062,17 @@ class PostgresUserDatabase:
         self, document_id: str, exibicao_id: Optional[int], sugestao_exibida: bool,
         situacao_sugerida: Optional[str], concordou_com_sugestao: Optional[bool], situacao_final: str,
         observacao: Optional[str], normalidade_final: list, versao_modelo: Optional[str], decidido_em: datetime,
-        user_id: Optional[str], user_email: Optional[str],
+        user_id: Optional[str], user_email: Optional[str], origem: Optional[str] = None,
     ) -> dict:
-        """Grava a decisão do médico. Devolve {id, registrado_em}."""
+        """Grava a decisão do médico, ou a do revisor que aprova sem encaminhar (`origem='checagem'`). Devolve
+        {id, registrado_em}."""
         agora = datetime.utcnow()
         id_ = self._inserir(
             CondutaDecisaoModel, document_id=document_id, exibicao_id=exibicao_id, sugestao_exibida=sugestao_exibida,
             situacao_sugerida=situacao_sugerida, concordou_com_sugestao=concordou_com_sugestao,
             situacao_final=situacao_final, observacao=observacao, normalidade_final=normalidade_final,
             versao_modelo=versao_modelo, decidido_em=decidido_em, user_id=user_id, user_email=user_email,
-            registrado_em=agora,
+            registrado_em=agora, origem=origem,
         )
         return {"id": id_, "registrado_em": agora}
 
@@ -2965,7 +3090,7 @@ class PostgresUserDatabase:
                 return None
             return {"id": m.id, "situacao_final": m.situacao_final, "observacao": m.observacao,
                     "concordou_com_sugestao": m.concordou_com_sugestao, "user_email": m.user_email,
-                    "decidido_em": m.decidido_em, "registrado_em": m.registrado_em}
+                    "decidido_em": m.decidido_em, "registrado_em": m.registrado_em, "origem": m.origem}
         finally:
             session.close()
 

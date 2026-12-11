@@ -68,7 +68,9 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const [clinicFilter, setClinicFilter] = useState("all")
   const [dataFilter, setDataFilter] = useState<FiltroData>(null)
   const [origemFilter, setOrigemFilter] = useState<FiltroOrigem>("all")
-  const [situacaoFilter, setSituacaoFilter] = useState<FiltroSituacaoConduta>("all")
+  // A Conduta Médica abre só com o que espera decisão (11/12/2026): registrada a decisão, o documento sai da lista, e o
+  // filtro "Registrado" mostra os já decididos.
+  const [situacaoFilter, setSituacaoFilter] = useState<FiltroSituacaoConduta>(queue === "medico" ? "aguardando" : "all")
   const [summaryCounts, setSummaryCounts] = useState<DocumentSummaryCounts>({
     approved: 0,
     rejected: 0,

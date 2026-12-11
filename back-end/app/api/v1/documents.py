@@ -391,6 +391,11 @@ async def list_documents_paged(
         Query(pattern="^(aguardando|registrado)$",
               description="Fila medico: registrado = com decisão do médico; aguardando = sem decisão"),
     ] = None,
+    conduta_ml: Annotated[
+        str | None,
+        Query(pattern="^liberado$",
+              description="Fila checagem: liberado = só os que o ML liberou logo após o envio"),
+    ] = None,
 ):
     """
     Lista documentos com paginação e filtros server-side.
@@ -444,6 +449,7 @@ async def list_documents_paged(
                 aprovado_to=aprovado_to,
                 origem=origem,
                 situacao_conduta=situacao_conduta,
+                conduta_ml=conduta_ml,
             )
         else:
             docs = _load_documents(
@@ -642,6 +648,16 @@ async def get_document(document_id: str, current_user: User = Depends(require_do
                 )
 
         logger.debug(f"[DOCUMENTS] {current_user.email} acessou documento {document_id}")
+        # A conduta sugerida pelo ML (o modal da Checagem aberto por link): informação médica, nunca para a clínica.
+        if current_user.role != UserRole.SENDER and hasattr(user_db, "obter_conduta_ml"):
+            try:
+                conduta_ml = user_db.obter_conduta_ml(document_id)
+            except Exception as conduta_error:  # noqa: BLE001 — o modal segue sem a etiqueta
+                logger.warning("[CONDUTA] conduta do ML de %s não lida: %s", document_id, type(conduta_error).__name__)
+                conduta_ml = None
+            if conduta_ml:
+                document.conduta_ml = conduta_ml.get("situacao_aso")
+                document.liberado_pelo_ml = fila_conduta.liberado_pelo_ml(conduta_ml)
         return document
 
     except HTTPException:
@@ -1037,6 +1053,25 @@ async def update_document(
                 or not document.reviewed_by
             )
         )
+        # Aprovar sem encaminhar ao médico (11/12/2026): só no documento que o ML liberou, com a conduta já calculada e
+        # sem recálculo em andamento (uma correção de valor na Checagem pode mudar a sugestão). Conferido aqui, antes
+        # de gravar a aprovação, e não na tela: a etiqueta da lista pode estar velha.
+        sem_medico = (
+            e_decisao and payload.validation_status == "validated" and payload.encaminhar_medico is False
+        )
+        conduta_ml = None
+        if sem_medico:
+            conduta_ml = user_db.obter_conduta_ml(document_id)
+            if not fila_conduta.liberado_pelo_ml(conduta_ml):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="O ML não liberou este documento: aprove encaminhando ao médico",
+                )
+            if fila_conduta.fila.pendente(document_id):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A sugestão do ML está sendo recalculada: tente de novo em instantes",
+                )
         review_timing = (
             sanitizar_review_timing(payload.review_timing, document_id) if e_decisao else None
         )
@@ -1118,11 +1153,31 @@ async def update_document(
                     )
         # Aprovado na Checagem (revisor ou filial), o documento vai para a Conduta Médica: a sugestão do modelo começa
         # a ser calculada agora, na fila, para a primeira abertura não esperar o ml-exams.
-        if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO:
+        if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO \
+                and not sem_medico:
             try:
-                fila_conduta.fila.enfileirar(document_id)
+                # Marca o recálculo: o médico só vê o documento depois dele (o parecer, gravado logo depois, também
+                # pede o seu).
+                fila_conduta.pedir_recalculo(document_id)
             except Exception as fila_error:  # noqa: BLE001 — a fila nunca impede a aprovação
                 logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
+        # Aprovado sem encaminhar: a conduta "Liberado" do ML vira a decisão do revisor (origem 'checagem'), e o
+        # documento não entra na fila do médico. Falhou a gravação: ele vai ao médico, como se tivesse encaminhado.
+        # `concordou_com_sugestao` fica vazio de propósito: a concordância medida é a do médico com o modelo, e o
+        # revisor só confirmou o Liberado. `sugestao_exibida` é verdade (ele viu a sugestão), o que também tira estes
+        # casos do shadow, que só usa decisão tomada sem ver a sugestão.
+        if sem_medico:
+            try:
+                user_db.registrar_conduta_decisao(
+                    document_id=document_id, exibicao_id=None, sugestao_exibida=True, situacao_sugerida="LIBERADO",
+                    concordou_com_sugestao=None, situacao_final="LIBERADO", observacao=None, normalidade_final=[],
+                    versao_modelo=None, decidido_em=datetime.utcnow(), user_id=current_user.id,
+                    user_email=current_user.email, origem="checagem",
+                )
+                logger.info("[CONDUTA] %s aprovado sem encaminhar ao médico (liberado pelo ML)", document_id)
+            except Exception as decisao_error:  # noqa: BLE001 — a aprovação já está gravada
+                logger.warning("[CONDUTA] decisão da Checagem não gravada em %s: %s; o documento vai ao médico",
+                               document_id, type(decisao_error).__name__)
         # A tela do médico só lista o aprovado com alteração: calcula depois da resposta (leitura local, ~0,1 s).
         # Até calcular, ou se falhar, o documento aparece para o médico.
         if e_decisao and payload.validation_status == "validated":

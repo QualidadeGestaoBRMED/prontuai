@@ -71,6 +71,7 @@
 .tm .head h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
 .tm .ctx { margin-top: 2px; color: var(--muted-fg); }
 .tm .ctx b { color: var(--foreground); font-weight: 500; }
+.tm .head .ident { margin-top: 4px; font-size: 12.5px; color: var(--warn-fg); }
 .tm .head .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .tm .x { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; cursor: pointer; color: var(--muted-fg); }
 .tm .x:hover { background: var(--canvas); color: var(--foreground); }
@@ -79,7 +80,9 @@
 /* Corpo: revisão | (documento) | decisão */
 .tm .body { display: grid; grid-template-columns: minmax(0, 1fr) 400px; min-height: 0; }
 .tm .doc-open .body { grid-template-columns: minmax(420px, .85fr) minmax(0, 1.15fr) 400px; }
-.tm .review { overflow-y: auto; padding: 24px 28px 32px; }
+/* O espaço da barra de rolagem fica sempre reservado: sem isso, abrir um exame ou um grupo que faz a coluna rolar
+   faz a barra surgir e empurra os botões "Pág." 15 px para a esquerda (STC-1282). */
+.tm .review { overflow-y: auto; scrollbar-gutter: stable; padding: 24px 28px 32px; }
 .tm .doc { display: none; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; padding: 18px 20px 20px; background: var(--canvas); border-left: 1px solid var(--line); }
 .tm .doc-open .doc { display: grid; }
 .tm .side { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--line); }
@@ -101,10 +104,17 @@
 .tm .issue .detail { grid-column: 2; color: var(--muted-fg); margin-top: -4px; }
 .tm .issue .detail .val { color: var(--foreground); font-weight: 600; }
 .tm .issue .detail .dir { color: var(--bad-fg); font-weight: 600; }
+/* Exame de laboratório que abre em níveis pelo clique (11/12/2026). */
+.tm .issue.abre { cursor: pointer; }
+.tm .issue.abre:hover:not(.active) { background: var(--muted, rgba(0, 0, 0, .025)); }
+.tm .issue.abre:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
+.tm .issue .detail .dica-detalhar { margin-left: 8px; font-size: 12px; color: var(--muted-fg); }
+.tm .issue .detail .niveis { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; }
 .tm .issue .fix { grid-column: 2; margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .tm .issue .fix select { font-size: 13px; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .tm .issue .fix select.changed { border-color: var(--secondary); color: var(--secondary); }
-.tm .page-btn { grid-row: 1; grid-column: 3; align-self: center; height: 30px; padding: 0 10px; font-size: 12px; }
+/* Onde o exame está no documento: só indicação; quem leva até lá é o clique no exame. */
+.tm .page-ind { grid-row: 1; grid-column: 3; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--muted-fg); white-space: nowrap; }
 
 .tm details.more { margin-top: 4px; }
 .tm details.more > summary { list-style: none; cursor: pointer; color: var(--muted-fg); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; }
@@ -316,9 +326,9 @@
 .tm .issue .detail { margin-top: 0; font-size: 13.5px; }
 .tm .issue .detail .val { font-weight: 500; }
 
-.tm .page-btn { height: 24px; padding: 0 6px; border: 0; background: none; color: var(--muted-fg); font-size: 12px; font-weight: 500; }
-.tm .page-btn:hover { background: var(--secondary-soft); color: var(--secondary); }
-.tm .page-btn svg.i { width: 13px; height: 13px; }
+.tm .page-ind { height: 24px; padding: 0 6px; }
+.tm .issue.abre:hover .page-ind, .tm .issue.active .page-ind { color: var(--secondary); }
+.tm .page-ind svg.i { width: 13px; height: 13px; }
 
 /* Corrigir leitura: embaixo do "Pág.", aparece ao passar o mouse ou com o foco do teclado; aberto, ocupa a linha. */
 .tm .issue .fix { grid-column: 3; grid-row: 2; justify-self: end; margin-top: 0; opacity: 0; transition: opacity .12s; }

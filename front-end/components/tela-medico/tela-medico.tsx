@@ -2,11 +2,14 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
-import { foraDaFaixa } from "@/components/exames-comparativo-table"
+import { foraDaFaixa, type NivelNormalidade } from "@/components/exames-comparativo-table"
+import { cn } from "@/lib/utils"
 import { CheckIcon, LinkIcon, Loader2 } from "lucide-react"
 import { useCopiarLink } from "@/components/botao-copiar-link"
 import { VisualizadorPdf, type ControleNavegacao, type Destaque } from "@/components/visualizador-pdf"
 import type { ParametroLido } from "@/types/normalidade"
+import type { DivergenciaPagina } from "@/types/localizacao"
+import { PaginasDivergentes, divergenciasDoDocumento } from "@/components/divergencias-pagina"
 import { rotuloTipoExame } from "./documento-medico"
 import { DetalhesModelo } from "./detalhes-modelo"
 import type {
@@ -305,6 +308,8 @@ interface TelaMedicoProps {
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
   /** Avisa quando o documento abre ou fecha: a tela alarga, e as setas de fora acompanham a borda. */
   onDocumentoAberto?: (aberto: boolean) => void
+  /** Em que página o CPF ou o nome do paciente não bate; vai no cabeçalho, embaixo do paciente. */
+  divergencias?: DivergenciaPagina[]
 }
 
 /** O formato dos Pontos de atenção enquanto a conduta chega: título, três exames e a lista recolhida. */
@@ -343,6 +348,7 @@ export function TelaMedico({
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
+  divergencias = [],
 }: TelaMedicoProps) {
   const ctx = analise.contexto
   const sug = analise.conduta_sugerida
@@ -461,6 +467,12 @@ export function TelaMedico({
   // visualizador rolar e marcar de novo.
   const [destaque, setDestaque] = useState<(Destaque & { exame: string; indice: number }) | null>(null)
   const [fixAbertos, setFixAbertos] = useState<Record<string, boolean>>({})
+  // Exame de laboratório recolhido (11/12/2026, mesma regra da Checagem): fechado, só a etiqueta Alterado/Normal; o
+  // 1º clique no exame mostra os valores alterados, o 2º, todos. Exame sem valor alterado vai direto a todos.
+  const [niveis, setNiveis] = useState<Record<string, NivelNormalidade>>({})
+  const nivelDe = (id: string): NivelNormalidade => niveis[id] ?? "fechada"
+  const mudarNivel = (id: string, nivel: NivelNormalidade) =>
+    setNiveis((atual) => (atual[id] === nivel ? atual : { ...atual, [id]: nivel }))
   const [correcoes, setCorrecoes] = useState<Record<string, string>>({})
   const [escolha, setEscolha] = useState<SituacaoAso | null>(null)
   const [obs, setObs] = useState("")
@@ -523,6 +535,12 @@ export function TelaMedico({
   // para o próximo alterado. Exame sem alteração vai sempre ao mesmo lugar.
   const irPara = (p: ExamePrevisto) =>
     mostrarOcorrencia(p, p.ocorrencias_alteradas && destaque?.exame === p.exame_id ? destaque.indice + 1 : 0)
+  // A página do aviso de identificação: abre o documento nela, com o trecho de outra pessoa ou o título do laudo
+  // marcado. O `exame` não é de nenhum exame: o botão flutuante não oferece ocorrências.
+  const irParaDivergencia = (d: DivergenciaPagina) => {
+    setDestaque((atual) => ({ pagina: d.pagina, caixas: d.caixas, exame: `divergencia:${d.campo}`, indice: -1, chave: (atual?.chave ?? 0) + 1 }))
+    setDocAberto(true)
+  }
 
   const mostrarToast = (texto: string, ok: boolean) => {
     setToastMsg({ texto, ok, visivel: true })
@@ -551,6 +569,50 @@ export function TelaMedico({
         return <RegraDoCliente key={r.regra_id} empresa={refsCliente!.empresa} regra={r} comDirecao={comDirecao} />
       })
 
+  // Um parâmetro do exame de laboratório: o valor, a seta de quem vai para o outro lado, a referência (a da empresa,
+  // se ela tem limite próprio, senão a do laudo) e as regras dele.
+  const linhaParametro = (par: ParametroLido, n: NormalidadeExame, exame: string, mostradas: Set<string>) => {
+        // A empresa tem limite próprio ("ACIMA DE 350 mg/dL"): ele é a referência que decide e substitui a do laudo.
+        // Sem limite próprio (a regra usa a faixa do laudo, como a creatinina da Modec), fica a do laudo.
+        const daEmpresa = regrasDaEmpresa(par.chave)
+        const comLimite = daEmpresa.find((r) => r.disparou && r.referencia) ?? daEmpresa.find((r) => r.referencia)
+        if (comLimite) mostradas.add(comLimite.regra_id)
+        return (
+          <div key={par.chave}>
+            {/* Corrigido pelo revisor na Checagem: a dica diz o que o OCR tinha lido (sem etiqueta ao lado do valor). */}
+            <span className="val" title={par.valor_lido ? `Corrigido na Checagem · lido no laudo: ${par.valor_lido}` : undefined}>
+              {valorNoExame(par, exame)}
+            </span>{" "}
+            {/* A seta do exame já diz acima/abaixo. Só o parâmetro que vai para o outro lado (hemograma com um valor
+                acima e outro abaixo) leva a própria seta; sem direção, fica a palavra "alterado". */}
+            {!alterado(par) ? null : par.situacao !== "acima" && par.situacao !== "abaixo" ? (
+              <span className="dir">alterado</span>
+            ) : par.situacao !== (n.direcao === "abaixo" ? "abaixo" : "acima") ? (
+              <span className="dir-ico" aria-label={par.situacao}><Icone nome={par.situacao === "abaixo" ? "down" : "up"} /></span>
+            ) : (
+              <span className="sr-only">{par.situacao}</span>
+            )}
+            {comLimite ? (
+              <span className="ref"> · ref. {normalizarTexto(comLimite.referencia).replace(/^./, (c) => c.toLowerCase())}</span>
+            ) : par.referencia ? (
+              <span className="ref"> · ref. {par.referencia}</span>
+            ) : null}
+            {comLimite?.disparou && <LinhaRegra criterio="" acoes={comLimite.acoes} />}
+            {alterado(par)
+              ? regrasDoParametro(par.chave, mostradas, false, true)
+              : regrasDoParametro(par.chave, mostradas, !(pelaEmpresa(par) === false && foraDaFaixa(par)))}
+            {doProtocolo(par.chave)
+              .filter((d) => !mostradas.has(d.regra_id))
+              .map((d) => {
+                mostradas.add(d.regra_id)
+                return <LinhaRegra key={d.regra_id} criterio={normalizarTexto(d.motivo)} acoes={d.acoes} />
+              })}
+          </div>
+        )
+  }
+  // Lido no laudo: o que tem valor para mostrar.
+  const lido = (par: ParametroLido) => par.valor_texto != null || par.valor != null
+
   const renderItem = (item: Item) => {
     const { p, n, tipo, laudo: l, regras, manuais } = item
     // Os avisos de divergência ("o laudo conclui normal") vêm do laudo, da regra e da regra manual: um só por texto.
@@ -558,6 +620,9 @@ export function TelaMedico({
     let ico: ReactNode
     let detail: ReactNode
     const mostradas = new Set<string>()
+    // Exame de laboratório com valor lido: abre em níveis pelo clique (ver `niveis`).
+    const comValores = !l && !regras && tipo !== "faltante" && !!n?.parametros?.some(lido)
+    const nivel = comValores ? nivelDe(p.exame_id) : "todos"
     if (l) {
       // Exame de laudo: o que foi lido e as regras da empresa que dispararam sobre ele.
       ico = <span className="ico bad"><Icone nome="alert" /></span>
@@ -582,46 +647,46 @@ export function TelaMedico({
     } else if (tipo === "faltante") {
       ico = <span className="ico bad"><Icone nome="x" /></span>
       detail = "Previsto no pedido, não encontrado no documento."
-    } else if (tipo === "alterado" && n?.parametros) {
-      // Um valor por parâmetro fora da faixa (o hemograma pode ter vários).
-      ico = <span className="ico bad"><Icone nome={n.direcao === "abaixo" ? "down" : "up"} /></span>
-      detail = n.parametros.filter(alterado).map((par) => {
-        // A empresa tem limite próprio ("ACIMA DE 350 mg/dL"): ele é a referência que decide e substitui a do laudo.
-        // Sem limite próprio (a regra usa a faixa do laudo, como a creatinina da Modec), fica a do laudo.
-        const daEmpresa = regrasDaEmpresa(par.chave)
-        const comLimite = daEmpresa.find((r) => r.disparou && r.referencia) ?? daEmpresa.find((r) => r.referencia)
-        if (comLimite) mostradas.add(comLimite.regra_id)
-        return (
-          <div key={par.chave}>
-            {/* Corrigido pelo revisor na Checagem: a dica diz o que o OCR tinha lido (sem etiqueta ao lado do valor). */}
-            <span className="val" title={par.valor_lido ? `Corrigido na Checagem · lido no laudo: ${par.valor_lido}` : undefined}>
-              {valorNoExame(par, nomeExame(p.exame))}
-            </span>{" "}
-            {/* A seta do exame já diz acima/abaixo. Só o parâmetro que vai para o outro lado (hemograma com um valor
-                acima e outro abaixo) leva a própria seta; sem direção, fica a palavra "alterado". */}
-            {par.situacao !== "acima" && par.situacao !== "abaixo" ? (
-              <span className="dir">alterado</span>
-            ) : par.situacao !== (n.direcao === "abaixo" ? "abaixo" : "acima") ? (
-              <span className="dir-ico" aria-label={par.situacao}><Icone nome={par.situacao === "abaixo" ? "down" : "up"} /></span>
-            ) : (
-              <span className="sr-only">{par.situacao}</span>
-            )}
-            {comLimite ? (
-              <span className="ref"> · ref. {normalizarTexto(comLimite.referencia).replace(/^./, (c) => c.toLowerCase())}</span>
-            ) : par.referencia ? (
-              <span className="ref"> · ref. {par.referencia}</span>
-            ) : null}
-            {comLimite?.disparou && <LinhaRegra criterio="" acoes={comLimite.acoes} />}
-            {regrasDoParametro(par.chave, mostradas, false, true)}
-            {doProtocolo(par.chave)
-              .filter((d) => !mostradas.has(d.regra_id))
-              .map((d) => {
-                mostradas.add(d.regra_id)
-                return <LinhaRegra key={d.regra_id} criterio={normalizarTexto(d.motivo)} acoes={d.acoes} />
-              })}
-          </div>
+    } else if (comValores && n?.parametros) {
+      ico = tipo === "alterado"
+        ? <span className="ico bad"><Icone nome={n.direcao === "abaixo" ? "down" : "up"} /></span>
+        : <span className="ico ok"><Icone nome="check" /></span>
+      const lidos = n.parametros.filter(lido)
+      const fora = lidos.filter(alterado)
+      if (nivel === "fechada") {
+        // As ações da regra que disparou ficam à vista com o exame fechado: "Reter ASO" não pode depender de um clique.
+        // Quando o título do grupo já as diz, não repete.
+        const acoes = acoesDoGrupo
+          ? []
+          : Array.from(new Set(lidos.flatMap((par) => [
+              ...regrasDaEmpresa(par.chave).filter((r) => r.disparou).flatMap((r) => r.acoes),
+              ...doProtocolo(par.chave).flatMap((d) => d.acoes),
+            ])))
+        detail = (
+          <>
+            <span className={fora.length ? "badge bad" : "badge ok"}>{fora.length ? "Alterado" : "Normal"}</span>
+            <span className="dica-detalhar">Clique para detalhar</span>
+            {acoes.length > 0 && <LinhaRegra criterio="" acoes={acoes} />}
+          </>
         )
-      })
+      } else {
+        const mostrar = nivel === "alterados" && fora.length ? fora : [...fora, ...lidos.filter((par) => !alterado(par))]
+        detail = (
+          <>
+            {mostrar.map((par) => linhaParametro(par, n, nomeExame(p.exame), mostradas))}
+            <span className="niveis">
+              {mostrar.length < lidos.length && (
+                <button className="link" type="button" onClick={(e) => { e.stopPropagation(); mudarNivel(p.exame_id, "todos") }}>
+                  Ver todos ({lidos.length})
+                </button>
+              )}
+              <button className="link" type="button" onClick={(e) => { e.stopPropagation(); mudarNivel(p.exame_id, "fechada") }}>
+                Recolher
+              </button>
+            </span>
+          </>
+        )
+      }
     } else if (tipo === "alterado" && n) {
       const abaixo = n.direcao === "abaixo"
       ico = <span className="ico bad"><Icone nome={abaixo ? "down" : "up"} /></span>
@@ -693,6 +758,9 @@ export function TelaMedico({
     }
 
     const id = p.exame_id
+    // O clique no exame: fechado → alterados (ou todos, sem alterado) → todos.
+    const avancar = () =>
+      mudarNivel(id, nivel === "fechada" && n?.parametros?.some((par) => lido(par) && alterado(par)) ? "alterados" : "todos")
     const fix = n ? (
       <div className="fix" id={`fix-${id}`}>
         {fixAbertos[id] ? (
@@ -734,16 +802,19 @@ export function TelaMedico({
       </div>
     ) : null
 
+    // Como na Checagem (11/12/2026): o clique no exame leva o documento até ele (de novo, à próxima ocorrência) e
+    // abre os valores. O "Pág. N" fica só como indicação de onde o exame está.
+    const vaiAoDocumento = !!p.pagina && !!p.ocorrencias?.length
+    const clicavel = comValores || vaiAoDocumento
+    const abrirExame = () => {
+      if (vaiAoDocumento) irPara(p)
+      if (comValores) avancar()
+    }
     const page = p.pagina ? (
-      <button
-        className="btn page-btn"
-        type="button"
-        aria-label={`Ver ${p.exame} na página ${p.pagina}`}
-        onClick={() => irPara(p)}
-      >
+      <span className="page-ind" title={`Página ${p.pagina} do documento`}>
         <Icone nome="file" />
         Pág. {p.pagina}
-      </button>
+      </span>
     ) : null
 
     const ativo = docAberto && destaque?.exame === id
@@ -756,7 +827,23 @@ export function TelaMedico({
       </div>
     ) : null
     return (
-      <li key={id} className={ativo ? "issue active" : "issue"} data-pg={p.pagina || ""}>
+      <li
+        key={id}
+        className={cn("issue", ativo && "active", clicavel && "abre")}
+        data-pg={p.pagina || ""}
+        onClick={clicavel ? (e) => {
+          // Botões, seleção e expansões dentro do exame têm ação própria.
+          if ((e.target as HTMLElement).closest("button, select, summary, a, label")) return
+          abrirExame()
+        } : undefined}
+        tabIndex={clicavel ? 0 : undefined}
+        aria-label={vaiAoDocumento ? `${nomeExame(p.exame)}: ver na página ${p.pagina} do documento` : undefined}
+        onKeyDown={clicavel ? (e) => {
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return
+          e.preventDefault()
+          abrirExame()
+        } : undefined}
+      >
         {ico}
         <span className="name">{nomeExame(p.exame)}</span>
         {page}
@@ -964,6 +1051,7 @@ export function TelaMedico({
                     </Fragment>
                   ))}
               </div>
+              <PaginasDivergentes grupos={divergenciasDoDocumento(divergencias)} onPagina={irParaDivergencia} className="ident" />
             </div>
             <div className="tools">
               <button

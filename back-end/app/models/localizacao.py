@@ -35,6 +35,25 @@ class LocalizacaoCampo(BaseModel):
     ocorrencias: List[Localizacao]
 
 
+class DivergenciaPagina(BaseModel):
+    """Uma página em que o CPF ou o nome do paciente não bate
+    (`app/services/divergencia_pagina.py`)."""
+    # `field` da Checklist de Campos: cpf ou nome_paciente.
+    campo: str
+    # diferente: CPF ou nome de outra pessoa; ausente: o laudo não traz o nome
+    # (nome_paciente) ou não traz nem o nome nem o CPF (cpf).
+    tipo: str
+    pagina: int
+    # O trecho de outra pessoa, ou o título do laudo sem identificação.
+    caixas: List[Caixa]
+
+
+class DivergenciasDocumento(BaseModel):
+    # False quando o documento não tem posição gravada.
+    disponivel: bool
+    divergencias: List[DivergenciaPagina] = []
+
+
 class LinhaTexto(BaseModel):
     """Uma linha do texto lido pelo OCR e a caixa dela na página."""
     pagina: int

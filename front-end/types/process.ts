@@ -196,6 +196,9 @@ export interface ProcessResult {
   // arquivado — o `id` acima não serve, porque o prefixo do arquivo é o
   // job_id do upload, e não o id do documento.
   storageFilename?: string
+  // O ML_Exams liberou o documento logo após o envio (LIBERADO, sem regra que exija reter): na Checagem, o revisor
+  // pode aprovar sem encaminhar ao médico (11/12/2026).
+  liberadoPeloMl?: boolean
 }
 
 // Estrutura de resposta do backend (da API existente)

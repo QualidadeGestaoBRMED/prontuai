@@ -81,7 +81,7 @@ const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Acesso total + gerenciar usuários",
   MANAGER: "Gerencia clínicas e usuários",
   CURATOR: "Catálogo de exames",
-  MEDICO: "Conduta Médica e regras de conduta por empresa",
+  MEDICO: "Conduta Médica e critérios de aptidão por empresa",
   CHECKER: "Checagem de documentos",
   SENDER: "Envio de documentos de uma clínica",
   FILIAL: "Aprova os documentos que enviou (inclui Enviador)",

@@ -31,6 +31,28 @@ export type LocalizacoesDocumento = {
   campos?: LocalizacaoCampo[]
 }
 
+/**
+ * Uma página em que o CPF ou o nome do paciente não bate
+ * (back-end/app/services/divergencia_pagina.py).
+ */
+export type DivergenciaPagina = {
+  /** `field` da Checklist de Campos. */
+  campo: "cpf" | "nome_paciente"
+  /**
+   * diferente: CPF ou nome de outra pessoa na página. ausente: o laudo que
+   * começa na página não traz o nome (nome_paciente) ou nem o nome nem o CPF (cpf).
+   */
+  tipo: "diferente" | "ausente"
+  pagina: number
+  /** O trecho da outra pessoa, ou o título do laudo. */
+  caixas: Caixa[]
+}
+
+export type DivergenciasDocumento = {
+  disponivel: boolean
+  divergencias: DivergenciaPagina[]
+}
+
 /** Uma linha do texto lido (OCR, ou o texto do próprio PDF) e a caixa dela na página. */
 export type LinhaTexto = Caixa & {
   pagina: number

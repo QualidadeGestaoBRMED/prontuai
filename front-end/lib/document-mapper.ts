@@ -110,6 +110,7 @@ export const documentToProcessResult = (doc: DocumentApi): ProcessResult => {
     // todo documento não arquivado parecer arquivado.
     archivedAt: doc.archived_at ? toDate(doc.archived_at) : undefined,
     storageFilename: doc.storage_filename || undefined,
+    liberadoPeloMl: doc.liberado_pelo_ml === true,
     reviewedBy: payload.reviewed_by || doc.reviewed_by || undefined,
     reviewedAt: payload.reviewed_at
       ? toDate(payload.reviewed_at)

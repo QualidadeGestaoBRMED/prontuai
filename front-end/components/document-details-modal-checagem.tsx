@@ -3,7 +3,8 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Dialog,
   DialogContent,
@@ -19,12 +20,13 @@ import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
+import type { DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
-import { TagNovo } from "@/components/tag-novo"
-import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -86,13 +88,16 @@ function ItemChecklist({
   )
 }
 
-function ConteudoCampo({ item }: { item: FieldCheck }) {
+function ConteudoCampo({ item, aviso }: { item: FieldCheck; aviso?: ReactNode }) {
   // ASO não encontrado é aviso (âmbar), não só um campo vazio: sem o ASO a conduta não se lê do documento.
   // Não muda o status nem a decisão; quem decide é o revisor.
   const avisoAso = item.field === "aso" && !item.found
   return (
     <>
-      <span className={cn("text-sm", avisoAso && "font-medium text-amber-800")}>{item.label}</span>
+      <span className={cn("flex items-center gap-1.5 text-sm", avisoAso && "font-medium text-amber-800")}>
+        {item.label}
+        {aviso}
+      </span>
       <Badge
         variant="secondary"
         title={avisoAso ? "O título do ASO (Atestado de Saúde Ocupacional) não foi encontrado no documento" : undefined}
@@ -161,7 +166,8 @@ interface DocumentDetailsModalChecagemProps {
    * sobre a IA) mora lá: o parecer precisa aparecer ANTES da aprovação, e
    * empilhar mais um diálogo em cima deste daria três telas em sequência.
    */
-  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
+  /** `encaminharMedico` false: aprovar sem encaminhar ao médico, só no documento que o ML liberou (11/12/2026). */
+  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => void
   onViewDocument?: () => void
   /**
    * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
@@ -208,6 +214,8 @@ export function DocumentDetailsModalChecagem({
   // Atalho "clicar no exame e ir até ele no PDF". Os hooks vêm antes do
   // `return null` abaixo: a ordem deles não pode depender de haver documento.
   const localizacoes = useLocalizacoes(open ? result?.id : null)
+  // Em que página o CPF ou o nome não bate (11/12/2026): embaixo do campo, na Checklist.
+  const divergencias = useDivergenciasPagina(open ? result?.id : null)
   // Sobe a cada correção do revisor: a coluna Normalidade relê o documento com o valor corrigido.
   const [versaoNormalidade, setVersaoNormalidade] = useState(0)
   const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
@@ -301,6 +309,25 @@ export function DocumentDetailsModalChecagem({
   // Clicar de novo no mesmo exame (ou campo) passa para a próxima ocorrência.
   const irPara = (alvo: Alvo) =>
     mostrarOcorrencia(alvo, destaque && ehOAlvo(alvo) && !destaque.parametro ? destaque.indice + 1 : 0)
+  // A página do aviso de divergência: leva à página, com o trecho (outra pessoa) ou o título do laudo marcado. O
+  // alvo é próprio, para o botão flutuante não oferecer as ocorrências do campo.
+  const irParaDivergencia = (d: DivergenciaPagina) => {
+    setDestaque({ pagina: d.pagina, caixas: d.caixas, alvo: { tipo: "campo", nome: `divergencia:${d.campo}` }, indice: -1, chave: Date.now() })
+    if (!documentUrl && !documentLoading) onViewDocument?.()
+  }
+  const itemDoCampo = (item: FieldCheck) => (
+    <ItemChecklist
+      key={item.field}
+      localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
+      selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
+      onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
+    >
+      <ConteudoCampo
+        item={item}
+        aviso={<AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} />}
+      />
+    </ItemChecklist>
+  )
   // O valor lido na coluna Normalidade: leva ao número no laudo, com o nome do
   // parâmetro marcado junto.
   const irParaValor = (exame: string, parametro: ParametroLido) => {
@@ -450,9 +477,11 @@ export function DocumentDetailsModalChecagem({
   // quando o parecer pergunta "em quais exames?".
   //
   // Quem fecha os dois é a página, e só depois da decisão gravada.
-  const pedirDecisao = (decisao: "aprovado" | "rejeitado") => {
-    onSolicitarDecisao?.(decisao)
+  const pedirDecisao = (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => {
+    onSolicitarDecisao?.(decisao, encaminharMedico)
   }
+  // O ML liberou logo após o envio: o revisor escolhe entre encaminhar ao médico ou aprovar sem encaminhar.
+  const escolheEncaminhamento = isPending && !!result.liberadoPeloMl
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -463,10 +492,16 @@ export function DocumentDetailsModalChecagem({
             "p-4",
             // Com as setas, sobra sempre uma faixa livre de 4rem de cada lado (no escuro) para elas.
             // O `sm:max-w-[1600px]` do DialogContent vence o `max-w-4xl`, daí o `sm:!`.
+            // Com o documento, em tela larga, o modal é uma coluna: o meio (detalhes e documento) ocupa o que sobra
+            // entre o cabeçalho e o rodapé. Com 70vh fixos, em tela baixa (notebook com a barra do navegador) o
+            // documento empurrava Aprovar/Rejeitar para fora do modal (STC-1282).
             showPreview
-              ? entreDocumentos
-                ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
-                : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl"
+              ? cn(
+                  "lg:flex lg:flex-col",
+                  entreDocumentos
+                    ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
+                    : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl",
+                )
               : cn("max-h-[90vh] max-w-4xl", entreDocumentos && "sm:!max-w-[min(1600px,calc(100vw-8rem))]")
           )}
           // As setas ficam FORA do modal, no escuro dos lados: clicar nelas conta como clicar
@@ -496,8 +531,8 @@ export function DocumentDetailsModalChecagem({
           </DialogHeader>
 
           {showPreview ? (
-            <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <ScrollArea className="h-[70vh] pr-2">
+            <div className="flex flex-col gap-4 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+              <ScrollArea className="h-[70vh] pr-2 lg:h-full">
                 <div className="space-y-6">
               {/* Basic Information */}
               <div className="grid grid-cols-2 gap-4">
@@ -587,7 +622,7 @@ export function DocumentDetailsModalChecagem({
               )}
 
               {/* Analysis */}
-              {(result.result.validation_result?.analysis || result.result.reenvio) && (
+              {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
                 <>
                   <Separator />
                   <div>
@@ -595,6 +630,12 @@ export function DocumentDetailsModalChecagem({
                     {result.result.validation_result?.analysis && (
                       <p className="text-sm text-muted-foreground leading-relaxed">
                         {highlightLiberacao(result.result.validation_result?.analysis)}
+                      </p>
+                    )}
+                    {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
+                    {escolheEncaminhamento && (
+                      <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                        Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                       </p>
                     )}
                     <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
@@ -614,20 +655,10 @@ export function DocumentDetailsModalChecagem({
                     {camposLocalizaveis && (
                       <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                         Clique no campo para vê-lo no documento.
-                        <TagNovo />
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-2">
-                      {fieldChecks.map((item) => (
-                        <ItemChecklist
-                          key={item.field}
-                          localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                          selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                          onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                        >
-                          <ConteudoCampo item={item} />
-                        </ItemChecklist>
-                      ))}
+                      {fieldChecks.map(itemDoCampo)}
                       {pessoasSemExame.map((pessoa) => (
                         <ItemChecklist
                           key={pessoa.chave}
@@ -676,7 +707,7 @@ export function DocumentDetailsModalChecagem({
                 </div>
               </ScrollArea>
 
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 lg:min-h-0">
                 <div className="flex items-center justify-between">
                   <h4 className="font-semibold">Documento</h4>
                   {documentUrl && (
@@ -692,7 +723,7 @@ export function DocumentDetailsModalChecagem({
                     </Button>
                   )}
                 </div>
-                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden">
+                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
                   {documentUrl ? (
                     <VisualizadorPdf
                       arquivo={documentBlob ?? null}
@@ -804,7 +835,7 @@ export function DocumentDetailsModalChecagem({
                 )}
 
                 {/* Analysis */}
-                {(result.result.validation_result?.analysis || result.result.reenvio) && (
+                {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
                   <>
                     <Separator />
                       <div>
@@ -812,6 +843,12 @@ export function DocumentDetailsModalChecagem({
                         {result.result.validation_result?.analysis && (
                           <p className="text-sm text-muted-foreground leading-relaxed">
                             {highlightLiberacao(result.result.validation_result?.analysis)}
+                          </p>
+                        )}
+                        {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
+                        {escolheEncaminhamento && (
+                          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                            Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                           </p>
                         )}
                         <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
@@ -831,20 +868,10 @@ export function DocumentDetailsModalChecagem({
                       {camposLocalizaveis && (
                         <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                           Clique no campo para vê-lo no documento.
-                          <TagNovo />
                         </p>
                       )}
                       <div className="grid grid-cols-2 gap-2">
-                        {fieldChecks.map((item) => (
-                          <ItemChecklist
-                            key={item.field}
-                            localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                            selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                            onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                          >
-                            <ConteudoCampo item={item} />
-                          </ItemChecklist>
-                        ))}
+                        {fieldChecks.map(itemDoCampo)}
                         {pessoasSemExame.map((pessoa) => (
                           <ItemChecklist
                             key={pessoa.chave}
@@ -895,7 +922,7 @@ export function DocumentDetailsModalChecagem({
           )}
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-between pt-4 border-t">
+          <div className="flex shrink-0 items-center justify-between pt-4 border-t">
             {onViewDocument && (
               <div className="flex gap-2">
                 {onViewDocument && (
@@ -941,13 +968,43 @@ export function DocumentDetailsModalChecagem({
                     <XIcon className="size-4 mr-2" />
                     Rejeitar
                   </Button>
-                  <Button
-                    onClick={() => pedirDecisao("aprovado")}
-                    className="bg-green-600 hover:bg-green-700"
-                  >
-                    <CheckIcon className="size-4 mr-2" />
-                    Aprovar
-                  </Button>
+                  {escolheEncaminhamento ? (
+                    // Um botão só, que se expande nas duas formas de aprovar (11/12/2026). Encaminhar vem primeiro: é
+                    // o caminho de sempre, e liberar errado é pior que revisar.
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button className="bg-green-600 hover:bg-green-700">
+                          <CheckIcon className="size-4 mr-2" />
+                          Aprovar
+                          <ChevronDownIcon className="size-4 ml-1.5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" side="top" className="w-80">
+                        <DropdownMenuItem
+                          className="group flex-col items-start gap-0.5 py-2"
+                          onSelect={() => pedirDecisao("aprovado", true)}
+                        >
+                          <span className="font-medium">Aprovar e encaminhar ao médico</span>
+                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Vai à Conduta Médica, como sempre.</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="group flex-col items-start gap-0.5 py-2"
+                          onSelect={() => pedirDecisao("aprovado", false)}
+                        >
+                          <span className="font-medium">Aprovar sem encaminhar</span>
+                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Não é encaminhado para o médico.</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <Button
+                      onClick={() => pedirDecisao("aprovado")}
+                      className="bg-green-600 hover:bg-green-700"
+                    >
+                      <CheckIcon className="size-4 mr-2" />
+                      Aprovar
+                    </Button>
+                  )}
                 </>
               )}
               <Button variant="ghost" onClick={() => onOpenChange(false)}>

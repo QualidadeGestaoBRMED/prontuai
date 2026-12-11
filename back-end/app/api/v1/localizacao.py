@@ -26,9 +26,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.auth import require_roles
 from app.core.database import user_db
-from app.models.localizacao import LocalizacoesDocumento, TextoDocumento
+from app.models.localizacao import DivergenciasDocumento, LocalizacoesDocumento, TextoDocumento
 from app.models.user import User, UserRole
-from app.services import identidade_laudo, layout_ocr, workflow_service
+from app.services import divergencia_pagina, identidade_laudo, layout_ocr, workflow_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,9 @@ router = APIRouter(tags=["Localização no PDF"])
 # acompanha em modo leitura, gestão vê tudo. A FILIAL usa o mesmo modal, mas só
 # nos documentos que enviou (`_garantir_leitura`).
 _LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO, UserRole.FILIAL]
+# A divergência por página vai também à clínica, no Histórico e nos Pendentes: é
+# o PDF que ela mesma enviou (`_garantir_leitura` a prende aos próprios envios).
+_LEITORES_DIVERGENCIA = [*_LEITORES, UserRole.SENDER]
 
 
 def _garantir_leitura(current_user: User, document) -> None:
@@ -94,6 +97,52 @@ def _localizar_campos(
     return campos
 
 
+def _localizar_exames(
+    linhas: list[layout_ocr.LinhaPosicionada],
+    payload: dict,
+) -> tuple[list[dict], set[int]]:
+    """Onde cada exame da tabela de comparação aparece, na ordem da tela, e as
+    páginas de lista (ASO, voucher)."""
+    detalhes = (payload.get("analysis_details") or {}).get("match_confidence") or []
+    lido_no_ocr = {d.get("exame"): d.get("ocr_match") for d in detalhes if isinstance(d, dict)}
+
+    normalizadas = layout_ocr.normalizar_linhas(linhas, workflow_service._normalizar_busca)
+    termos = {}
+    for item in payload.get("tabela_comparacao") or []:
+        exame = item.get("exame") if isinstance(item, dict) else None
+        if exame and exame not in termos:
+            termos[exame] = workflow_service.termos_do_exame(exame, lido_no_ocr.get(exame))
+    paginas_lista = layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values())
+    exames = []
+    for exame, termos_do_exame in termos.items():
+        ocorrencias = layout_ocr.localizar_termos(
+            linhas,
+            normalizadas,
+            termos_do_exame,
+            paginas_lista,
+            layout_ocr.titulos_do_exame(workflow_service._normalizar_busca(exame)),
+        )
+        if ocorrencias:
+            exames.append({"exame": exame, "ocorrencias": ocorrencias})
+    return exames, paginas_lista
+
+
+def _inicios_de_laudo(
+    linhas: list[layout_ocr.LinhaPosicionada],
+    payload: dict,
+) -> tuple[dict[int, dict], set[int]]:
+    """A página em que começa o laudo de cada exame da tabela — a primeira
+    ocorrência dele fora das páginas de lista, que `localizar_termos` já põe na
+    frente —, com a caixa da linha que o identifica; e as páginas de lista."""
+    exames, paginas_lista = _localizar_exames(linhas, payload)
+    inicios: dict[int, dict] = {}
+    for exame in exames:
+        laudo = next((o for o in exame["ocorrencias"] if o["pagina"] not in paginas_lista), None)
+        if laudo and laudo["pagina"] not in inicios:
+            inicios[laudo["pagina"]] = laudo["caixas"][0]
+    return inicios, paginas_lista
+
+
 @router.get("/documents/{document_id}/localizacoes", response_model=LocalizacoesDocumento)
 def localizacoes_do_documento(
     document_id: str,
@@ -110,27 +159,7 @@ def localizacoes_do_documento(
             return LocalizacoesDocumento(disponivel=False)
 
         payload = document.result_payload if isinstance(document.result_payload, dict) else {}
-        detalhes = (payload.get("analysis_details") or {}).get("match_confidence") or []
-        lido_no_ocr = {d.get("exame"): d.get("ocr_match") for d in detalhes if isinstance(d, dict)}
-
-        normalizadas = layout_ocr.normalizar_linhas(linhas, workflow_service._normalizar_busca)
-        termos = {}
-        for item in payload.get("tabela_comparacao") or []:
-            exame = item.get("exame") if isinstance(item, dict) else None
-            if exame and exame not in termos:
-                termos[exame] = workflow_service.termos_do_exame(exame, lido_no_ocr.get(exame))
-        paginas_lista = layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values())
-        exames = []
-        for exame, termos_do_exame in termos.items():
-            ocorrencias = layout_ocr.localizar_termos(
-                linhas,
-                normalizadas,
-                termos_do_exame,
-                paginas_lista,
-                layout_ocr.titulos_do_exame(workflow_service._normalizar_busca(exame)),
-            )
-            if ocorrencias:
-                exames.append({"exame": exame, "ocorrencias": ocorrencias})
+        exames, _paginas_lista = _localizar_exames(linhas, payload)
         cpf_paciente = payload.get("cpf_processado") or document.cpf
         campos = _localizar_campos(
             linhas,
@@ -144,6 +173,39 @@ def localizacoes_do_documento(
         logger.warning(f"[LOCALIZACAO] Falhou no documento {document_id}: {type(e).__name__}")
         return LocalizacoesDocumento(disponivel=False)
     return LocalizacoesDocumento(disponivel=True, exames=exames, campos=campos)
+
+
+@router.get("/documents/{document_id}/divergencias-pagina", response_model=DivergenciasDocumento)
+def divergencias_do_documento(
+    document_id: str,
+    current_user: User = Depends(require_roles(_LEITORES_DIVERGENCIA)),
+) -> DivergenciasDocumento:
+    """Em que página o CPF ou o nome do paciente não bate: de outra pessoa, ou
+    ausente do laudo (`app/services/divergencia_pagina.py`). Calculado na hora,
+    como `/localizacoes`: vale também para documentos já processados."""
+    document = user_db.get_document_by_id(document_id)
+    if not document:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
+    _garantir_leitura(current_user, document)
+    try:
+        linhas = layout_ocr.alinhar(document.ocr_markdown or "", user_db.get_document_layout(document_id))
+        if not linhas:
+            return DivergenciasDocumento(disponivel=False)
+        payload = document.result_payload if isinstance(document.result_payload, dict) else {}
+        inicios, paginas_lista = _inicios_de_laudo(linhas, payload)
+        divergencias = divergencia_pagina.divergencias(
+            linhas,
+            inicios,
+            paginas_lista,
+            payload.get("patient_name"),
+            payload.get("cpf_processado") or document.cpf,
+            (payload.get("analysis_details") or {}).get("outra_pessoa"),
+        )
+    except Exception as e:
+        # Informativo: falha aqui não trava a tela. Só o tipo do erro vai para o log.
+        logger.warning(f"[LOCALIZACAO] Divergência por página falhou no documento {document_id}: {type(e).__name__}")
+        return DivergenciasDocumento(disponivel=False)
+    return DivergenciasDocumento(disponivel=True, divergencias=divergencias)
 
 
 @router.get("/documents/{document_id}/texto", response_model=TextoDocumento)

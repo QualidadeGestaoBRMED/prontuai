@@ -5,7 +5,7 @@ import { ChevronLeftIcon, ChevronRightIcon, Loader2 } from "lucide-react"
 import { useNormalidade, type EstadoNormalidade } from "@/components/comparacao-detalhada"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogPortal, DialogTitle } from "@/components/ui/dialog"
-import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { montarAnalise } from "./documento-medico"
@@ -311,6 +311,7 @@ export function ModalRevisaoAso({
     [lida, normalidadeDaRota],
   )
   const localizacoes = useLocalizacoes(id)
+  const divergencias = useDivergenciasPagina(id)
   const pdf = usePdf(id)
   const sugestaoCarregada = useCondutaSugerida(id)
   // A tela não espera a sugestão: logo depois da aprovação a fila ainda a calcula (até ~30 s, com a ficha e o
@@ -393,6 +394,7 @@ export function ModalRevisaoAso({
             condutaFalhou={sugestaoCarregada === SEM_SUGESTAO_CARREGADA}
             onRegistrar={registrar}
             onDocumentoAberto={setDocumentoAberto}
+            divergencias={divergencias}
           />
         ) : (
           // Enquanto a leitura de normalidade chega: a tela abriria sem os
