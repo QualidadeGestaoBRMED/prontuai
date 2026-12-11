@@ -38,7 +38,7 @@ except ImportError:
 from app.core.config import settings
 from app.services.patient_name_extractor import extract_patient_name_from_markdown
 from app.core import metrics
-from app.core.pii import mask_cpf, mask_identifier, mask_name
+from app.core.pii import mask_cpf, mask_identifier, mask_name, mask_filename
 from app.core import pii_redaction
 from app.services import layout_ocr
 
@@ -329,7 +329,7 @@ def reparar_pdf_para_textract(file_path: str) -> str:
         str: Caminho do PDF reparado (arquivo temporário)
     """
     try:
-        logger.info(f"[OCR] Reparando PDF para compatibilidade Textract: {file_path}")
+        logger.info(f"[OCR] Reparando PDF para compatibilidade Textract: {mask_filename(file_path)}")
 
         # Ler o PDF original
         reader = PdfReader(file_path)
@@ -835,7 +835,7 @@ def processar_arquivo_textract_sincrono(file_path: str, layout: Optional[list] =
         ClientError: Erro na chamada da API Textract
         Exception: Outros erros inesperados
     """
-    logger.info(f"[OCR] Processando com AWS Textract (Síncrono): {file_path}")
+    logger.info(f"[OCR] Processando com AWS Textract (Síncrono): {mask_filename(file_path)}")
 
     try:
         # Reparar PDF para melhorar compatibilidade com Textract
@@ -884,7 +884,7 @@ def processar_arquivo_textract_sincrono(file_path: str, layout: Optional[list] =
         logger.error(f"[OCR] Erro AWS [{error_code}]: {error_message}")
         raise
     except FileNotFoundError as e:
-        logger.error(f"[OCR] Arquivo não encontrado: {file_path}")
+        logger.error(f"[OCR] Arquivo não encontrado: {mask_filename(file_path)}")
         raise
     except Exception as e:
         logger.error(f"[OCR] Erro inesperado ao processar com Textract síncrono: {e}")
@@ -917,7 +917,7 @@ def processar_pdf_textract_sincrono_por_pagina(
     `layout`, quando passada, recebe as linhas com a posição na página
     (`layout_ocr.linhas_textract`).
     """
-    logger.info(f"[OCR] Processando PDF por pagina com Textract (Síncrono): {file_path}")
+    logger.info(f"[OCR] Processando PDF por pagina com Textract (Síncrono): {mask_filename(file_path)}")
 
     # Reparar PDF para melhorar compatibilidade com Textract
     pdf_reparado = reparar_pdf_para_textract(file_path)
@@ -1006,7 +1006,7 @@ def processar_arquivo_textract(
         ClientError: Erro na chamada da API Textract ou S3
         Exception: Outros erros inesperados
     """
-    logger.info(f"[OCR] Processando com AWS Textract (Assíncrono) via S3: {file_path}")
+    logger.info(f"[OCR] Processando com AWS Textract (Assíncrono) via S3: {mask_filename(file_path)}")
     start_total = time.perf_counter()
 
     # Reparar PDF para garantir compatibilidade com Textract
@@ -1159,7 +1159,7 @@ def processar_arquivo_textract(
         logger.error(f"[OCR] Timeout ao aguardar job Textract: {e}")
         raise
     except FileNotFoundError as e:
-        logger.error(f"[OCR] Arquivo não encontrado: {file_path}")
+        logger.error(f"[OCR] Arquivo não encontrado: {mask_filename(file_path)}")
         raise
     except Exception as e:
         logger.error(f"[OCR] Erro inesperado ao processar com Textract: {e}")
@@ -1544,7 +1544,7 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
     - Textract (AWS): quando USE_TEXTRACT=true
     - Docling (local): quando USE_TEXTRACT=false (padrão)
     """
-    logger.info(f"[OCR] Iniciando pipeline OCR para arquivo: {file.filename}")
+    logger.info(f"[OCR] Iniciando pipeline OCR para arquivo: {mask_filename(file.filename)}")
     start_total = time.perf_counter()
 
     # Determinar qual motor usar
@@ -1559,7 +1559,7 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
         temp.write(content)    # Escreve o conteúdo no arquivo temporário
         temp_path = temp.name
 
-    logger.info(f"[OCR] Iniciando conversão com {motor_ocr} para: {file.filename}")
+    logger.info(f"[OCR] Iniciando conversão com {motor_ocr} para: {mask_filename(file.filename)}")
 
     # Posição de cada linha na página, para a checagem levar ao exame no PDF.
     # Cada fallback recomeça do zero: a tentativa que falhou pode ter deixado
@@ -1732,7 +1732,7 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
         torch.cuda.empty_cache()
         logger.info(f"[OCR] Memória GPU liberada (Docling)")
 
-    logger.info(f"[OCR] Pipeline OCR concluído para: {file.filename}")
+    logger.info(f"[OCR] Pipeline OCR concluído para: {mask_filename(file.filename)}")
 
     return info
 
