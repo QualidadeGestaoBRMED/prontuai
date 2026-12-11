@@ -1231,9 +1231,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, [session?.user?.email])
 
-  useEffect(() => {
-    fetchNotifications()
-  }, [fetchNotifications])
+  // Sem busca na montagem aqui: o carregamento inicial (o efeito de `session.user.email`, acima) já traz as
+  // notificações do back-end; as duas juntas pediam a mesma lista duas vezes a cada tela aberta.
 
   // 30s em vez de 10s, e somente com a aba visível. O badge pode demorar até
   // 30s para aparecer, mas a conclusão de processamento não depende daqui —

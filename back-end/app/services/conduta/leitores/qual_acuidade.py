@@ -247,10 +247,13 @@ def _valores(linhas: list[str]) -> Optional[int]:
                     for m in re.finditer(r"[\(\[]\s*[XK]\s*[\)\]]\s*20\s*/\s*(\d{2,3})", l)]
         marcados = [v for v in marcados if 10 <= v <= 400]
         return max(marcados) if marcados else None
-    # Régua impressa em coluna (uma linha "20/200", outra "20/100", ...): a marca não sai no OCR.
-    soltos = {re.sub(r"\s", "", l) for l in linhas if re.fullmatch(r"20\s*/\s*\d{2,3}", l)}
+    # Régua impressa em coluna (uma linha "20/200", outra "20/100", ...): a marca não sai no OCR. A régua pode vir
+    # numerada ("20/400(1)", "20/200(2)", atestado da Clínica Dr. Faustino): o X fica embaixo da coluna e o OCR o
+    # solta sem a coluna, então a régua não é valor do paciente (o 20/400 virava o pior olho, 10/12/2026).
+    regua = r"20\s*/\s*\d{2,3}(?:\s*\(\s*\d{1,2}\s*\))?"
+    soltos = {re.sub(r"\s", "", l) for l in linhas if re.fullmatch(regua, l)}
     if len(soltos) >= 4:
-        linhas = [l for l in linhas if not re.fullmatch(r"20\s*/\s*\d{2,3}", l)]
+        linhas = [l for l in linhas if not re.fullmatch(regua, l)]
     for l in linhas:
         sem = re.search(r"SEM CORREC|S/ ?CORREC|WITHOUT CORREC|UNCORRECTED", l)
         com = re.search(r"COM CORREC|C/ ?CORREC|WITH CORREC(?!T)|CORRECTED|WITH GLASSES", l)
@@ -466,8 +469,67 @@ def _erros_cor(linhas: list[str]) -> Optional[int]:
     return None
 
 
-def ler(texto_entrada: str) -> dict[str, Any]:
+# ---------------------------------------------------------------------------------------------------
+# Grade de Snellen pela posição na página (10/12/2026). Atestado com a régua em colunas ("20/400(1)" ... "20/20(9)")
+# e o X embaixo da coluna lida: o OCR solta os X sem a coluna. Com o layout do OCR, cada X da linha do olho vai para
+# a coluna mais próxima. Sem layout (treino, OCR local), nada muda: a régua é ignorada pelo texto (`_valores`).
+_REGUA_CEL = re.compile(r"^20\s*/\s*(\d{2,3})(?:\s*\(\s*\d{1,2}\s*\))?$")
+_OLHO_CEL = re.compile(r"^O\.?\s?([DE])\.?$")
+_MARCA_CEL = re.compile(r"^[XK]$")
+
+
+def _snellen_pela_posicao(linhas: Optional[list]) -> dict[str, int]:
+    """{"od": 20, "oe": 25} lido da grade pela posição; vazio quando não há grade ou a marca não cai numa coluna."""
+    if not linhas:
+        return {}
+    por_pagina: dict[int, list] = {}
+    for l in linhas:
+        por_pagina.setdefault(l.pagina, []).append(l)
+    yc = lambda l: l.caixa[1] + l.caixa[3] / 2  # noqa: E731
+    xc = lambda l: l.caixa[0] + l.caixa[2] / 2  # noqa: E731
+    for pagina in por_pagina.values():
+        cel = [(l, int(m.group(1))) for l in pagina if (m := _REGUA_CEL.match(_norm(l.texto).strip()))]
+        if len(cel) < 4:
+            continue
+        ys = sorted(yc(l) for l, _ in cel)
+        y_regua, altura = ys[len(ys) // 2], sorted(l.caixa[3] for l, _ in cel)[len(cel) // 2]
+        cel = sorted([(xc(l), v) for l, v in cel if abs(yc(l) - y_regua) < altura], key=lambda c: c[0])
+        if len(cel) < 4:
+            continue
+        passo = sorted(b[0] - a[0] for a, b in zip(cel, cel[1:]))[(len(cel) - 1) // 2]
+        # A grade vai até a próxima seção (Jaeger, cores) ou umas 6 linhas abaixo da régua.
+        fim = min([yc(l) for l in pagina if yc(l) > y_regua
+                   and re.search(r"JAEGER|^J\d$|CORES|APRESENTA", _norm(l.texto).strip())] or [y_regua + 8 * altura])
+        olhos: dict[str, int] = {}
+        for l in pagina:
+            m = _OLHO_CEL.match(_norm(l.texto).strip())
+            if not m or not (y_regua < yc(l) < fim):
+                continue
+            marcas = [x for x in pagina if _MARCA_CEL.match(_norm(x.texto).strip()) and xc(x) > xc(l)
+                      and abs(yc(x) - yc(l)) < 0.8 * max(altura, l.caixa[3])]
+            if len(marcas) != 1:
+                continue
+            x = xc(marcas[0])
+            coluna = min(cel, key=lambda c: abs(c[0] - x))
+            if abs(coluna[0] - x) <= 0.6 * passo:
+                olhos["od" if m.group(1) == "D" else "oe"] = coluna[1]
+        if olhos:
+            return olhos
+    return {}
+
+
+def ler(texto_entrada: str, linhas: Optional[list] = None) -> dict[str, Any]:
+    """`linhas`: o layout do OCR pareado com este texto; com ele, a grade de Snellen é lida pela posição."""
     out = _ler_base(texto_entrada)
+    grade = _snellen_pela_posicao(linhas)
+    if grade:
+        # A grade soma ao que o texto leu (outro laudo no documento pode ter o olho pior: "OE 20/60"), nunca o
+        # substitui. A conclusão escrita continua valendo; só a que saía do valor (ou nenhuma) é refeita.
+        pelo_texto = out["acuidade_pior_olho"]
+        pior = max(v for v in (pelo_texto, *grade.values()) if v is not None)
+        out["acuidade_pior_olho"] = pior
+        if out["acuidade_visual"] in (None, "sem_conclusao") or out["acuidade_visual"] == _por_valor(pelo_texto):
+            out["acuidade_visual"] = _por_valor(pior)
     linhas = _linhas(texto_entrada)
     janelas = [_limpar(c) for c in _janelas(linhas, _eh_titulo_av)]
     janelas = [c for c in janelas if any(_EVIDENCIA.search(l) for l in c if not _eh_titulo_av(l))]
@@ -477,6 +539,9 @@ def ler(texto_entrada: str) -> dict[str, Any]:
         av += a
         cor += k
     od, oe, corr = _por_olho(av) if av else (None, None, None)
+    if grade:
+        od = od if od is not None else grade.get("od")
+        oe = oe if oe is not None else grade.get("oe")
     for c in _janelas(linhas, _eh_titulo_cor, contexto=3):
         cor += _limpar(c)
     out.update(acuidade_od=od, acuidade_oe=oe, acuidade_correcao=corr,

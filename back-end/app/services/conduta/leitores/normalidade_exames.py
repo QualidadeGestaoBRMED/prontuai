@@ -211,7 +211,8 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               (33, 46), (43, 56), unidade_rx=r"%", plausivel=(10, 75), opcional=True),
     Parametro("vcm", "VCM", "fL",
               ("VCM", "VOLUME CORPUSCULAR MEDIO"),
-              (76, 88), (94, 102), plausivel=(40, 150), opcional=True,
+              # Teto até 105: "83 a 103 fL" (BioAnálise, IKM) ficava sem referência (10/12/2026).
+              (76, 88), (94, 105), plausivel=(40, 150), opcional=True,
               # "fL" ou "µm³" (o µ cai na normalização e sobra "M3").
               unidade_rx=r"F\s?L\b|U?\s?M\s?3\b|FENTOLITROS?\b"),
     Parametro("hcm", "HCM", "pg",
@@ -736,7 +737,7 @@ _RX_MILHAR_COM_ESPACO = re.compile(r"(?<![A-Z\d.,/])([1-9]\d{0,2}) (\d{3})(?![\d
 _RX_ROTULO_IDADE = re.compile(
     r"(?:\b(?P<sexo>HOMEM|HOMENS|MASCULINO|MULHER|MULHERES|FEMININO)\b\s*[:\-]?\s*)?"
     r"(?:\bDE\s+)?(?:(?<![\d,.])(?P<de>\d{1,3})\s*(?:A|ATE)\s*(?P<ate>\d{1,3})\s*(?P<u1>ANOS|MES(?:ES)?)"
-    r"|\b(?:ATE|ABAIXO DE|MENOR(?:ES)? (?:DE|QUE))\s*(?P<teto>\d{1,3})\s*(?P<u2>ANOS|MES(?:ES)?)"
+    r"|(?:\b(?:ATE|ABAIXO DE|MENOR(?:ES)? (?:DE|QUE))|<\s?=?)\s*(?P<teto>\d{1,3})\s*(?P<u2>ANOS|MES(?:ES)?)"
     r"|(?:\b(?:ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE))|>\s?=?)\s*(?P<piso>\d{1,3})\s*(?P<u3>ANOS|MES(?:ES)?)"
     r"|(?<![\d,.])(?P<desde>\d{1,3})\s*(?P<u4>ANOS|MES(?:ES)?) (?:E|OU) (?:ACIMA|MAIS)"
     r"|\b(?P<adulto>ADULTOS?)(?!\s*\(?\s*(?:HOMENS?|MULHER(?:ES)?|MASCULINO|FEMININO)))"
@@ -745,7 +746,7 @@ _RX_IDOSO = re.compile(r"\b(?:IDOSOS?|GERIATRIC\w*|TERCEIRA IDADE)\b")
 _RX_FAIXA_DA_LINHA = re.compile(rf"{_NUM_REF}{_UNIDADE_REF}(?:\s*(?:A\.?|ATE|-[\s-]*)\s*|\s+){_NUM_REF}(?![\d])")
 
 
-def _linha_vale(m: re.Match, idade: float) -> tuple[bool, float]:
+def _linha_vale(m: re.Match, idade: float, inclusivo: bool = False) -> tuple[bool, float]:
     """Se a linha da tabela vale para a idade do paciente, e a idade em que ela começa (a mais alta é a mais específica)."""
     unidade = m.group("u1") or m.group("u2") or m.group("u3") or m.group("u4") or "ANOS"
     divisor = 12 if unidade.startswith("MES") else 1
@@ -754,13 +755,20 @@ def _linha_vale(m: re.Match, idade: float) -> tuple[bool, float]:
     if m.group("de"):
         desde = int(m.group("de")) / divisor
         return desde <= idade <= int(m.group("ate")) / divisor, desde
+    # "Até" inclui o limite; "<", "menor" e "abaixo", não. Com `inclusivo`, a idade em anos completos (50 = entre 50 e
+    # 51) cabe no "> 50 anos": só quando a leitura estrita não deixa linha nenhuma ("HOMENS < 50 ANOS: 19 A 44 / HOMENS
+    # > 50 ANOS: 18 A 55" para quem tem 50; ureia, 10/12/2026). "ADULTO 70 A 105 > 60 ANOS 80 A 115" continua dando a
+    # do adulto a quem tem 60: na dúvida, a faixa mais estreita.
+    completos = inclusivo and float(idade).is_integer()
     if m.group("teto"):
-        return idade <= int(m.group("teto")) / divisor, 0
+        teto = int(m.group("teto")) / divisor
+        estrito = bool(re.search(r"<(?!\s?=)|MENOR|ABAIXO", m.group(0)))
+        return (idade < teto if estrito else idade <= teto), 0
     if m.group("desde"):
         desde = int(m.group("desde")) / divisor
         return idade >= desde, desde
     desde = int(m.group("piso")) / divisor
-    return idade > desde, desde
+    return (idade >= desde if completos else idade > desde), desde
 
 
 def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
@@ -775,12 +783,17 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
     if idade is None:
         return None
     linhas = [(m, r) for m in _RX_ROTULO_IDADE.finditer(texto) if (r := _RX_FAIXA_DA_LINHA.match(texto, m.end()))]
+    # "150.000 A 450.000/MM EM ADULTOS 140.000 A 500.000/MM EM CRIANCAS": o "em adultos" é rótulo da faixa de trás; a
+    # faixa colada depois dele é a de crianças (plaquetas, AMSPEC, 10/12/2026).
+    linhas = [(m, r) for m, r in linhas if not (m.group("adulto") and re.search(
+        rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}[^\d]{{0,12}}?\b(?:EM|PARA|P/)\s*$", texto[:m.start()]))]
     # Só "ADULTOS" ao lado de crianças e recém-nascidos ("ADULTOS 74-106 MG/DL CRIANCAS 60-100 MG/DL"): a leitura de
     # sempre vê duas faixas sem rótulo de sexo e desiste; aqui vale a linha do adulto. Linha de idoso sem a idade escrita
     # deixa a dúvida para quem tem 60 ou mais.
     if not linhas or (idade >= 60 and _RX_IDOSO.search(texto)):
         return None
-    linhas = [(m, r) for m, r in linhas if _linha_vale(m, idade)[0]]
+    inclusivo = not any(_linha_vale(m, idade)[0] for m, _ in linhas)
+    linhas = [(m, r) for m, r in linhas if _linha_vale(m, idade, inclusivo)[0]]
     if not linhas:
         return None
     com_sexo = [bool(m.group("sexo")) for m, _ in linhas if not m.group("adulto")]
@@ -796,7 +809,7 @@ def _faixa_por_sexo_e_idade(p: Parametro, texto: str, sexo: Optional[str],
     for m, r in linhas:
         if m.group("sexo") and ("F" if m.group("sexo").startswith(("MUL", "FEM")) else "M") != sexo:
             continue
-        dentro, desde = _linha_vale(m, idade)
+        dentro, desde = _linha_vale(m, idade, inclusivo)
         faixa = _intervalo(p, r) if dentro else None
         if faixa is not None:
             validas.setdefault(desde, set()).add(faixa)
@@ -948,6 +961,14 @@ def _faixa_no_texto(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[
     texto = depois[:170]
     adulto = _RX_ADULTO.search(texto)
     if adulto:
+        # Rótulo depois da faixa ("150.000 A 450.000/MM EM ADULTOS 140.000 A 500.000/MM EM CRIANCAS"): a faixa do
+        # adulto é a que vem antes do "em adultos"; depois dele vem a de crianças (plaquetas, AMSPEC, 10/12/2026).
+        colada = re.search(rf"({_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF})[^\d]{{0,12}}?\b(?:EM|PARA|P/)\s*$",
+                           texto[:adulto.start()])
+        if colada:
+            faixa = _faixa_recortada(p, colada.group(1), sexo, True)
+            if faixa is not None:
+                return faixa
         texto = texto[adulto.end():]
     faixa = _faixa_recortada(p, texto, sexo, adulto is not None)
     if faixa is not None:
@@ -1205,6 +1226,10 @@ def _faixa_por_idade(p: Parametro, texto: str, sexo: Optional[str], idade: Optio
         texto = texto[proprio.end():fim]
     for m in _RX_FAIXA_ETARIA.finditer(texto):
         if m.group("adultos"):
+            # "150.000 A 450.000/MM EM ADULTOS 140.000 A ...": rótulo da faixa de trás (plaquetas, AMSPEC, 10/12/2026).
+            if re.search(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}[^\d]{{0,12}}?\b(?:EM|PARA|P/)\s*$",
+                         texto[:m.start()]):
+                continue
             dentro = True
         elif m.group("de"):
             dentro = int(m.group("de")) <= idade <= int(m.group("ate"))
@@ -1288,8 +1313,11 @@ def _valor_unidade_antes(p: Parametro, jan: str) -> Optional[tuple[float, str, i
     return (valor, m.group(1), m.start(1), m.end(1)) if p.plausivel[0] <= valor <= p.plausivel[1] else None
 
 
-_RX_CABECALHO_SEXO = re.compile(r"\b(?:(?P<hm>HOMEM\s+MULHER|HOMENS\s+MULHERES|MASCULINO\s+FEMININO)"
-                                r"|(?P<mh>MULHER\s+HOMEM|MULHERES\s+HOMENS|FEMININO\s+MASCULINO))\b")
+# "ILOMEM" é o HOMEM do OCR, e entre os dois rótulos pode vir lixo sem número ("ILOMEM لم، MULHER", AMSPEC, 10/12/2026).
+_HOMEM_CAB = r"(?:HOMEM|HOMENS|ILOMEM|MASCULINO)"
+_MULHER_CAB = r"(?:MULHER|MULHERES|FEMININO)"
+_RX_CABECALHO_SEXO = re.compile(rf"\b(?:(?P<hm>{_HOMEM_CAB}\b[^\d]{{1,15}}?\b{_MULHER_CAB})"
+                                rf"|(?P<mh>{_MULHER_CAB}\b[^\d]{{1,15}}?\b{_HOMEM_CAB}))\b")
 
 
 def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[str], entre: str = "") -> Optional[FaixaLaudo]:
@@ -1299,7 +1327,9 @@ def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[st
     if sexo is None:
         return None
     par = rf"{_NUM_REF}(?:\s*(?:A|ATE|-)\s*|\s+){_NUM_REF}"
-    dois = rf"{par}\W*(?:(?:{p.unidade_rx})\W*)?{par}(?![\d])"
+    # A unidade pode vir composta ("MILHOES/MM3") ou só o "MM" que sobra do OCR entre as duas faixas (10/12/2026).
+    un = rf"(?:(?:(?:{p.unidade_rx})(?:\s*/\s*(?:MM\s?3|MM|UL|L)\b)?|MM3?\b)\W*)"
+    dois = rf"{par}\W*{un}?{par}(?![\d])"
     cab = None
     for cab in _RX_CABECALHO_SEXO.finditer(entre):
         pass
@@ -1310,7 +1340,7 @@ def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[st
             pass
         if cab is None:
             return None
-        m = re.match(rf"\W*(?:(?:{p.unidade_rx})\W*)?{dois}", depois)
+        m = re.match(rf"\W*{un}?{dois}", depois)
     if not m:
         return None
     primeiro = (sexo == "M") == bool(cab.group("hm"))
@@ -1669,6 +1699,13 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
                 if faixa is None:
                     faixa = _faixa_colunas_sexo(p, norm[max(0, m.start() - 800):m.start()], norm[fim_valor:seguinte],
                                                 sexo, norm[m.end():ini + a])
+                if faixa is None and p.milhar:
+                    # Contagem com a faixa do adulto antes do nome, como o OCR juntou ("ADULTOS 3.500 10.000
+                    # LEUCOCITOS POR MM3 7.900", AMSPEC, 10/12/2026): só encostada no nome.
+                    antes = re.search(rf"\bADULTOS?\W*{_NUM_REF}\s*(?:A|ATE|-)?\s*{_NUM_REF}\W*$",
+                                      norm[max(0, m.start() - 60):m.start()])
+                    if antes:
+                        faixa = _intervalo(p, _Grupos.de(antes.group(1), antes.group(2)))
                 if faixa is None and chave == "glicemia":
                     faixa = _faixa_glicemia(p, trecho)
                 if faixa is None and chave == "glicemia" and a > 0:
@@ -1702,7 +1739,36 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
         if pela_posicao.faixa is None and pelo_texto is not None and pelo_texto.valor == pela_posicao.valor:
             continue
         leituras[chave] = pela_posicao
-    return corrigir(leituras, correcoes), norm, inicios
+    return corrigir(_diferencial_coerente(leituras), correcoes), norm, inicios
+
+
+def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
+    """O absoluto do leucograma tem de bater com percentual × leucócitos (10/12/2026). O OCR perde o começo do número
+    ("Segmentados 61% 291 /mm³" no laudo que diz 4.291, com 7.035 leucócitos), e o 291 aparecia "abaixo" de 2.475.
+    Absoluto que é o final do valor calculado: é dígito perdido, vale o calculado. Que vezes mil bate com a conta: é
+    milhar com vírgula. Incoerente de outro jeito: sai, em vez de mostrar uma alteração que o laudo não tem."""
+    total = leituras.get("leucocitos")
+    if total is None or not total.valor:
+        return leituras
+    saida = dict(leituras)
+    for nome in ("bastonetes", "segmentados", "neutrofilos", "eosinofilos", "basofilos", "linfocitos", "monocitos"):
+        pct, ab = saida.get(nome), saida.get(f"{nome}_abs")
+        if pct is None or ab is None or pct.valor is None or ab.valor is None or not (0 < pct.valor <= 100):
+            continue
+        esperado = pct.valor * total.valor / 100
+        if abs(ab.valor - esperado) <= max(0.25 * esperado, 60):
+            continue
+        calculado, lido = str(int(round(esperado))), str(int(round(ab.valor)))
+        if abs(ab.valor * 1000 - esperado) <= 0.05 * esperado:
+            # Milhar com vírgula ("2,304" = 2.304): o leitor entendia decimal e dava "abaixo".
+            saida[f"{nome}_abs"] = replace(ab, valor=float(int(round(ab.valor * 1000))),
+                                           valor_texto=f"{int(round(ab.valor * 1000)):,}".replace(",", "."))
+        elif ab.valor >= 1 and len(calculado) > len(lido) and calculado.endswith(lido):
+            saida[f"{nome}_abs"] = replace(ab, valor=float(int(round(esperado))),
+                                           valor_texto=f"{int(round(esperado)):,}".replace(",", "."))
+        else:
+            del saida[f"{nome}_abs"]
+    return saida
 
 
 # ---------------------------------------------------------------------------
