@@ -1665,13 +1665,25 @@ class PostgresUserDatabase:
                 )
                 # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
                 # ele não passou pela Checagem e foi o médico que pediu a análise.
+                # Liberado pelo ML e aprovado pelo revisor sem a decisão da Checagem: o revisor escolheu encaminhar ao
+                # médico (11/12/2026). Entra mesmo sem alteração, que é o caso comum do que o ML libera; senão o
+                # "encaminhar" deixava o documento sem destino, nem decidido nem na fila.
+                encaminhado_apesar_de_liberado = (
+                    session.query(DocumentoCondutaMlModel.document_id)
+                    .filter(
+                        DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                        DocumentoCondutaMlModel.situacao_aso == "LIBERADO",
+                        DocumentoCondutaMlModel.acao_obrigatoria.is_(None),
+                    )
+                    .exists()
+                )
                 scoped_query = scoped_query.filter(
                     or_(
                         DocumentModel.origem == "medico",
                         and_(
                             DocumentModel.validation_status == "validated",
                             DocumentModel.reviewed_by.isnot(None),
-                            ~sem_alteracao,
+                            or_(~sem_alteracao, encaminhado_apesar_de_liberado),
                             ~sem_medico,
                         ),
                     )
