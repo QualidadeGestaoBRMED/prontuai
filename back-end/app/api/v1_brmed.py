@@ -28,6 +28,8 @@ from uuid import uuid4
 from datetime import datetime, timedelta
 
 router = APIRouter()
+from app.core.pii import mask_filename
+
 logger = logging.getLogger(__name__)
 
 _UPLOAD_DEDUP_LOCK = asyncio.Lock()
@@ -268,7 +270,7 @@ async def processar_documento_completo_api(
             clinic_name=_get_clinic_name(current_user.clinic_id),
         )
         layout = layout_ocr.separar(resultado)
-        logger.info(f"[REQUEST] Processamento concluído com sucesso para: {arquivo.filename}")
+        logger.info(f"[REQUEST] Processamento concluído com sucesso para: {mask_filename(arquivo.filename)}")
 
         # Salvar documento no banco de dados
         if current_user.clinic_id:
@@ -469,7 +471,7 @@ async def processar_documento_stream_api(
 
             # Enviar resultado final
             yield f"data: {json.dumps({'progress': 100, 'step': 'concluido', 'message': 'Processamento concluído!', 'resultado': resultado})}\n\n"
-            logger.info(f"[REQUEST-STREAM] Processamento concluído para: {arquivo.filename}")
+            logger.info(f"[REQUEST-STREAM] Processamento concluído para: {mask_filename(arquivo.filename)}")
 
         except Exception as e:
             logger.exception(f"Erro no processamento stream: {e}")
@@ -707,7 +709,7 @@ async def processar_documento_async_api(
         logger.info(f"[JOB {job_id}] Arquivo salvo temporariamente: {temp_file_path}")
         try:
             stored_path = _store_upload_file(temp_file_path, arquivo.filename, job_id)
-            logger.info(f"[JOB {job_id}] Arquivo salvo para visualização: {stored_path}")
+            logger.info(f"[JOB {job_id}] Arquivo salvo para visualização: {mask_filename(stored_path)}")
         except Exception as store_error:
             logger.warning(f"[JOB {job_id}] Falha ao salvar arquivo para visualização: {store_error}")
 

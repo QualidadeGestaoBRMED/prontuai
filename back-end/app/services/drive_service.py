@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 
 from app.core.config import settings
 
+from app.core.pii import mask_filename
+
 logger = logging.getLogger(__name__)
 
 _SCOPES = ["https://www.googleapis.com/auth/drive.file"]
@@ -111,7 +113,7 @@ def upload_document_to_drive(document) -> None:
         if resolved:
             file_path = resolved
         else:
-            logger.warning("[DRIVE] Arquivo não encontrado para upload: %s", file_path)
+            logger.warning("[DRIVE] Arquivo não encontrado para upload: %s", mask_filename(file_path))
             return
 
     try:
