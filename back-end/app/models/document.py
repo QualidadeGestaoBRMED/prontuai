@@ -165,6 +165,11 @@ class Document(BaseModel):
     # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
     # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
     conduta_decisao: Optional[str] = None
+    # Fila da Checagem (11/12/2026): a conduta que o ML sugeriu logo após o envio (LIBERADO, LIBERADO_COM_ENCAMINHAMENTO,
+    # RETIDO, INAPTO) e se ele liberou o documento (LIBERADO sem regra que exija reter): só então o revisor pode aprovar
+    # sem encaminhar ao médico. None = ainda não calculado.
+    conduta_ml: Optional[str] = None
+    liberado_pelo_ml: Optional[bool] = None
     # Nome do arquivo como ele existe no armazenamento (e, portanto, no Drive):
     # "<uuid-do-upload>_<nome-sanitizado>.pdf". É o que Qualidade e Gestão
     # precisa para localizar o PDF no arquivo morto — o `id` do documento NÃO

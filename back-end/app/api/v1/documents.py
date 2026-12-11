@@ -391,6 +391,11 @@ async def list_documents_paged(
         Query(pattern="^(aguardando|registrado)$",
               description="Fila medico: registrado = com decisão do médico; aguardando = sem decisão"),
     ] = None,
+    conduta_ml: Annotated[
+        str | None,
+        Query(pattern="^liberado$",
+              description="Fila checagem: liberado = só os que o ML liberou logo após o envio"),
+    ] = None,
 ):
     """
     Lista documentos com paginação e filtros server-side.
@@ -444,6 +449,7 @@ async def list_documents_paged(
                 aprovado_to=aprovado_to,
                 origem=origem,
                 situacao_conduta=situacao_conduta,
+                conduta_ml=conduta_ml,
             )
         else:
             docs = _load_documents(
@@ -642,6 +648,16 @@ async def get_document(document_id: str, current_user: User = Depends(require_do
                 )
 
         logger.debug(f"[DOCUMENTS] {current_user.email} acessou documento {document_id}")
+        # A conduta sugerida pelo ML (o modal da Checagem aberto por link): informação médica, nunca para a clínica.
+        if current_user.role != UserRole.SENDER and hasattr(user_db, "obter_conduta_ml"):
+            try:
+                conduta_ml = user_db.obter_conduta_ml(document_id)
+            except Exception as conduta_error:  # noqa: BLE001 — o modal segue sem a etiqueta
+                logger.warning("[CONDUTA] conduta do ML de %s não lida: %s", document_id, type(conduta_error).__name__)
+                conduta_ml = None
+            if conduta_ml:
+                document.conduta_ml = conduta_ml.get("situacao_aso")
+                document.liberado_pelo_ml = fila_conduta.liberado_pelo_ml(conduta_ml)
         return document
 
     except HTTPException:

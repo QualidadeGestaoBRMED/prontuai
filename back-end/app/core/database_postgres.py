@@ -1522,9 +1522,13 @@ class PostgresUserDatabase:
         aprovado_to: Optional[datetime] = None,
         origem: Optional[str] = None,
         situacao_conduta: Optional[str] = None,
+        conduta_ml: Optional[str] = None,
     ) -> dict:
         """
         Lista documentos paginados com escopo por role e filtros de fila.
+
+        `conduta_ml` é o filtro da fila `checagem`: "liberado" = só os que o ML liberou logo após o envio (LIBERADO, sem
+        regra que exija reter), os únicos que o revisor pode aprovar sem encaminhar ao médico.
 
         `origem` é o filtro Origem da fila `medico`: "medico" = só os enviados pelo médico, "checagem" = só os
         aprovados pelo revisor. Nas outras filas o enviado pelo médico já não entra.
@@ -1626,6 +1630,16 @@ class PostgresUserDatabase:
                         ),
                     )
                 )
+                if conduta_ml == "liberado":
+                    scoped_query = scoped_query.filter(
+                        session.query(DocumentoCondutaMlModel.document_id)
+                        .filter(
+                            DocumentoCondutaMlModel.document_id == DocumentModel.id,
+                            DocumentoCondutaMlModel.situacao_aso == "LIBERADO",
+                            DocumentoCondutaMlModel.acao_obrigatoria.is_(None),
+                        )
+                        .exists()
+                    )
             elif queue == "medico":
                 # Só o aprovado pelo revisor: o "validated" sem `reviewed_by` é a
                 # IA aprovando sozinha, ainda à espera da Checagem.
@@ -1806,6 +1820,17 @@ class PostgresUserDatabase:
             decisoes = (
                 self._decisoes_por_documento(session, [m.id for m in models]) if queue == "medico" else {}
             )
+            # Na Checagem, a conduta que o ML sugeriu logo após o envio (etiqueta "Liberado pelo ML").
+            condutas_ml = {}
+            if queue == "checagem" and models:
+                condutas_ml = {
+                    d: (situacao, acao)
+                    for d, situacao, acao in session.query(
+                        DocumentoCondutaMlModel.document_id,
+                        DocumentoCondutaMlModel.situacao_aso,
+                        DocumentoCondutaMlModel.acao_obrigatoria,
+                    ).filter(DocumentoCondutaMlModel.document_id.in_([m.id for m in models]))
+                }
             items = []
             for model in models:
                 document = self._model_to_document(
@@ -1815,6 +1840,10 @@ class PostgresUserDatabase:
                 )
                 document.clinic_name = clinic_names.get(model.clinic_id)
                 document.conduta_decisao = decisoes.get(model.id)
+                if model.id in condutas_ml:
+                    situacao, acao = condutas_ml[model.id]
+                    document.conduta_ml = situacao
+                    document.liberado_pelo_ml = situacao == "LIBERADO" and not acao
                 items.append(document)
 
             return {
