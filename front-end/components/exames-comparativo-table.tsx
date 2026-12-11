@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
-import { CheckIcon, XIcon, InfoIcon, AlertTriangleIcon } from "lucide-react"
+import { CheckIcon, XIcon, InfoIcon, AlertTriangleIcon, ChevronDownIcon } from "lucide-react"
 
 import {
   Table,
@@ -210,7 +210,26 @@ function CorrecaoDoValor({ parametro, onCorrigir }: {
   );
 }
 
-export function CelulaNormalidade({ faltante = false, parametros, carregando, onLocalizar, ativo, onCorrigir }: {
+/**
+ * O quanto a célula de Normalidade mostra na Checagem (11/12/2026): fechada, só a etiqueta (Alterado, Normal);
+ * no 1º clique no exame, só os valores fora da faixa; no 2º, todos. Exame sem valor alterado vai direto a todos.
+ */
+export type NivelNormalidade = "fechada" | "alterados" | "todos";
+
+/** O próximo nível com o clique no exame. */
+export function proximoNivel(nivel: NivelNormalidade, parametros?: ParametroLido[]): NivelNormalidade {
+  if (nivel === "fechada" && parametros?.some(foraDaFaixa)) return "alterados";
+  return "todos";
+}
+
+/** A etiqueta da célula fechada: Alterado com algum valor fora da faixa, Normal com algum normal e nenhum fora. */
+function etiquetaDoExame(parametros: ParametroLido[]) {
+  if (parametros.some(foraDaFaixa)) return SITUACAO.alterado;
+  if (parametros.some((p) => p.situacao === "normal")) return SITUACAO.normal;
+  return SITUACAO[parametros[0].situacao];
+}
+
+export function CelulaNormalidade({ faltante = false, parametros, carregando, onLocalizar, ativo, onCorrigir, nivel = "todos", onNivel }: {
   /** Exame faltante não tem laudo para ler: a célula fica com "—". */
   faltante?: boolean; parametros?: ParametroLido[]; carregando: boolean;
   /** Leva ao valor no PDF. Sem ela, ou sem posição do valor, o valor é texto. */
@@ -219,6 +238,12 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
   ativo?: string | null;
   /** Correção do valor lido; só aparece em valor numérico. */
   onCorrigir?: ExamesComparativoTableProps["corrigir"];
+  /**
+   * O que está à mostra. Quem controla é a tabela da Checagem: o clique em qualquer ponto da linha do exame avança
+   * (`proximoNivel`). Sem `onNivel` (tabela dos valores lidos sem o BR NET), a célula mostra todos.
+   */
+  nivel?: NivelNormalidade;
+  onNivel?: (nivel: NivelNormalidade) => void;
 }) {
   const [visiveis, setVisiveis] = useState(PASSO_PARAMETROS);
   if (faltante) return <span className="text-muted-foreground">—</span>;
@@ -232,9 +257,37 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
     e.stopPropagation();
     setVisiveis(quantos);
   };
+  const classeLink =
+    "rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+  if (nivel === "fechada" && onNivel) {
+    const etiqueta = etiquetaDoExame(ordenados);
+    // Botão só para o teclado: o clique é da linha inteira, que avança o nível (e abre o exame no documento).
+    return (
+      <button type="button" aria-expanded={false} title="Clique no exame para ver os valores" className={cn(classeLink, "block text-left text-xs leading-4")}>
+        <span className={`rounded border px-1.5 py-px text-[11px] font-medium ${etiqueta.className}`}>{etiqueta.label}</span>
+      </button>
+    );
+  }
+  const alterados = ordenados.filter(foraDaFaixa);
+  const soAlterados = nivel === "alterados" && onNivel && alterados.length > 0;
+  const mostrados = soAlterados ? alterados : ordenados.slice(0, visiveis);
   return (
     <div className="flex flex-col gap-1.5">
-      {ordenados.slice(0, visiveis).map((p) => {
+      {onNivel && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNivel("fechada");
+          }}
+          aria-expanded
+          className="inline-flex w-fit items-center gap-1 rounded-sm text-[11px] font-medium text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        >
+          <ChevronDownIcon className="size-3.5" aria-hidden />
+          Recolher
+        </button>
+      )}
+      {mostrados.map((p) => {
         const sit = SITUACAO[p.situacao];
         return (
           <div key={p.chave} className="text-xs leading-tight">
@@ -277,7 +330,19 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
           </div>
         );
       })}
-      {ordenados.length > PASSO_PARAMETROS && (
+      {soAlterados && alterados.length < ordenados.length && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNivel?.("todos");
+          }}
+          className={cn(classeLink, "w-fit text-[11px] font-medium text-primary")}
+        >
+          Ver todos ({ordenados.length})
+        </button>
+      )}
+      {!soAlterados && ordenados.length > PASSO_PARAMETROS && (
         <div className="flex flex-wrap gap-3 text-[11px] font-medium">
           {restantes > 0 && (
             <button
@@ -474,6 +539,22 @@ export default function ExamesComparativoTable({
   const corpo = useRef<HTMLTableSectionElement>(null);
   const clicado = useRef<string | null>(null);
   const exameAtivo = localizar?.ativo?.exame;
+  // Coluna Normalidade recolhida (11/12/2026): fechada, só a etiqueta; o clique em qualquer ponto da linha avança
+  // para os alterados e depois para todos (`proximoNivel`). Ir ao documento pelas setas abre como o 1º clique.
+  const [niveis, setNiveis] = useState<Record<string, NivelNormalidade>>({});
+  const nivelDe = (exame: string): NivelNormalidade => niveis[exame] ?? "fechada";
+  const mudarNivel = (exame: string, nivel: NivelNormalidade) =>
+    setNiveis((atual) => (atual[exame] === nivel ? atual : { ...atual, [exame]: nivel }));
+  // O exame que vai ao documento pelas setas do visualizador abre como no 1º clique; o clique na linha já avançou.
+  useEffect(() => {
+    if (!exameAtivo) return;
+    setNiveis((atual) =>
+      (atual[exameAtivo] ?? "fechada") !== "fechada"
+        ? atual
+        : { ...atual, [exameAtivo]: proximoNivel("fechada", normalidade?.porExame[exameAtivo]) },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando o exame em foco muda
+  }, [exameAtivo]);
   useEffect(() => {
     const daLista = clicado.current === exameAtivo;
     clicado.current = null;
@@ -507,12 +588,15 @@ export default function ExamesComparativoTable({
                   : getConformidade(item.status, rotuloExtra);
             const localizavel = Boolean(localizar?.porExame[item.exame]);
             const selecionado = localizar?.ativo?.exame === item.exame;
+            const comValores = Boolean(normalidade?.porExame[item.exame]?.length) && item.status !== "faltante";
             return (
               <TableRow
                 key={`${item.exame}-${index}`}
                 onClick={
-                  localizavel
+                  localizavel || comValores
                     ? () => {
+                        if (comValores) mudarNivel(item.exame, proximoNivel(nivelDe(item.exame), normalidade?.porExame[item.exame]));
+                        if (!localizavel) return;
                         clicado.current = item.exame;
                         localizar?.onLocalizar(item.exame);
                       }
@@ -520,7 +604,7 @@ export default function ExamesComparativoTable({
                 }
                 aria-selected={localizavel ? selecionado : undefined}
                 className={cn(
-                  localizavel && "cursor-pointer",
+                  (localizavel || comValores) && "cursor-pointer",
                   temAlterado(item) && "shadow-[inset_3px_0_0_0_rgb(220_38_38)]",
                   selecionado && "bg-cyan-50/70 hover:bg-cyan-50/70",
                   selecionado && !temAlterado(item) && "shadow-[inset_2px_0_0_0_var(--primary)]",
@@ -557,6 +641,8 @@ export default function ExamesComparativoTable({
                           : undefined
                       }
                       ativo={localizar?.ativo?.exame === item.exame ? localizar.ativo.parametro : null}
+                      nivel={nivelDe(item.exame)}
+                      onNivel={(nivel) => mudarNivel(item.exame, nivel)}
                       onCorrigir={corrigir}
                     />
                   </TableCell>
