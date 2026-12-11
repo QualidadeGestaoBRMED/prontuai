@@ -275,7 +275,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   // back-end confere de novo e recusa (422/409) se o ML não liberou ou se a sugestão está sendo recalculada.
   const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico?: boolean) => {
     const reviewTiming = reviewTimer.encerrar(id)
-    const result = dbResults.find((r) => r.id === id)
+    // Aberto pelo link fora da página carregada, o documento não está na lista: vale o que está no modal. Sem isto
+    // a decisão ia só com quem revisou e quando, e o back-end substituía o payload inteiro (11/12/2026).
+    const result = dbResults.find((r) => r.id === id) ?? (selectedResult?.id === id ? selectedResult : undefined)
     const approvalReasonValue = approvalReason?.trim() || ""
     const approvalReasonNormalized = approvalReasonValue.length ? approvalReasonValue : undefined
 
@@ -352,7 +354,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    */
   const handleRejeitar = async (id: string, rejeicao?: DecisaoConfirmada["rejeicao"]) => {
     const reviewTiming = reviewTimer.encerrar(id)
-    const result = dbResults.find((r) => r.id === id)
+    // Aberto pelo link fora da página carregada, o documento não está na lista: vale o que está no modal. Sem isto
+    // a decisão ia só com quem revisou e quando, e o back-end substituía o payload inteiro (11/12/2026).
+    const result = dbResults.find((r) => r.id === id) ?? (selectedResult?.id === id ? selectedResult : undefined)
     const motivo = rejeicao?.motivo.trim() || undefined
     updateProcessResultStatus(id, "rejected", session?.user?.email || "revisor@grupobrmed.com.br", motivo)
 
