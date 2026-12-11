@@ -1,8 +1,7 @@
 "use client"
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, useMemo, useState } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
 import { UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 import { AppSidebar } from "@/components/app-sidebar"
@@ -18,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import UserDropdown from "@/components/user-dropdown"
 import { useClinicOptions } from "@/hooks/use-clinic-options"
-import { type FiltroOrigem, useDocumentsPaged } from "@/hooks/use-documents-paged"
+import { useDocumentsPaged } from "@/hooks/use-documents-paged"
 import { useDocumentoDoLink } from "@/hooks/use-documento-do-link"
 import { useNotifications } from "@/hooks/use-notifications"
 
@@ -58,21 +57,6 @@ function AbrirDoLink({
       onAbrir(paraDocumentoAprovado(doc))
     },
   })
-  return null
-}
-
-/**
- * `?origem=medico` (o fim do envio em "Enviar documento para conduta") abre a lista já filtrada nos enviados pelo médico,
- * junto com o `?viewId=` do documento enviado. Aplicado uma vez: depois o filtro é do médico.
- */
-function OrigemDoLink({ onOrigem }: { onOrigem: (origem: FiltroOrigem) => void }) {
-  const origem = useSearchParams().get("origem")
-  const aplicadoRef = useRef(false)
-  useEffect(() => {
-    if (aplicadoRef.current) return
-    aplicadoRef.current = true
-    if (origem === "medico" || origem === "checagem") onOrigem(origem)
-  }, [origem, onOrigem])
   return null
 }
 
@@ -143,7 +127,6 @@ export default function Page() {
                 onAbrir={setSelecionada}
                 onBuscar={fila.setSearch}
                 data={{ value: fila.dataFilter, onChange: fila.setDataFilter }}
-                origem={{ value: fila.origemFilter, onChange: fila.setOrigemFilter }}
                 situacao={{ value: fila.situacaoFilter, onChange: fila.setSituacaoFilter }}
                 clinica={{
                   value: fila.clinicFilter,
@@ -163,7 +146,6 @@ export default function Page() {
       </SidebarProvider>
 
       <Suspense fallback={null}>
-        <OrigemDoLink onOrigem={fila.setOrigemFilter} />
         <AbrirDoLink documentos={fila.documents} carregando={fila.loading || linhasPorPagina === null} onAbrir={setSelecionada} />
       </Suspense>
       <ModalRevisaoAso
