@@ -358,7 +358,7 @@ export default function RegrasCondutaPage() {
         <SidebarInset className="bg-sidebar min-w-0">
           <header className="flex h-16 shrink-0 items-center gap-2 px-4 md:px-6 lg:px-8 bg-sidebar text-sidebar-foreground">
             <SidebarTrigger className="-ms-2 text-sidebar-foreground" />
-            <h1 className="text-lg font-semibold">Regras de Conduta</h1>
+            <h1 className="text-lg font-semibold">Critérios de Aptidão</h1>
             <div className="ml-auto">
               <UserDropdown />
             </div>

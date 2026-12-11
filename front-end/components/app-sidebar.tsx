@@ -305,7 +305,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         size={22}
                         aria-hidden="true"
                       />
-                      <span>Regras de Conduta</span>
+                      <span>Critérios de Aptidão</span>
                     </a>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
