@@ -665,6 +665,7 @@ export function TelaMedico({
         detail = (
           <>
             <span className={fora.length ? "badge bad" : "badge ok"}>{fora.length ? "Alterado" : "Normal"}</span>
+            <span className="dica-detalhar">Clique para detalhar</span>
             {acoes.length > 0 && <LinhaRegra criterio="" acoes={acoes} />}
           </>
         )

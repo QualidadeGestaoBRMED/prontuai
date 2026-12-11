@@ -265,6 +265,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
     return (
       <button type="button" aria-expanded={false} title="Clique no exame para ver os valores" className={cn(classeLink, "block text-left text-xs leading-4")}>
         <span className={`rounded border px-1.5 py-px text-[11px] font-medium ${etiqueta.className}`}>{etiqueta.label}</span>
+        <span className="ml-2 text-[11px] text-muted-foreground">Clique para detalhar</span>
       </button>
     );
   }

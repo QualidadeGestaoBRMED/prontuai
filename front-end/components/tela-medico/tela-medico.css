@@ -106,6 +106,7 @@
 .tm .issue.abre { cursor: pointer; }
 .tm .issue.abre:hover:not(.active) { background: var(--muted, rgba(0, 0, 0, .025)); }
 .tm .issue.abre:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
+.tm .issue .detail .dica-detalhar { margin-left: 8px; font-size: 12px; color: var(--muted-fg); }
 .tm .issue .detail .niveis { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; }
 .tm .issue .fix { grid-column: 2; margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .tm .issue .fix select { font-size: 13px; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
