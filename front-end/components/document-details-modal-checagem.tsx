@@ -488,10 +488,16 @@ export function DocumentDetailsModalChecagem({
             "p-4",
             // Com as setas, sobra sempre uma faixa livre de 4rem de cada lado (no escuro) para elas.
             // O `sm:max-w-[1600px]` do DialogContent vence o `max-w-4xl`, daí o `sm:!`.
+            // Com o documento, em tela larga, o modal é uma coluna: o meio (detalhes e documento) ocupa o que sobra
+            // entre o cabeçalho e o rodapé. Com 70vh fixos, em tela baixa (notebook com a barra do navegador) o
+            // documento empurrava Aprovar/Rejeitar para fora do modal (STC-1282).
             showPreview
-              ? entreDocumentos
-                ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
-                : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl"
+              ? cn(
+                  "lg:flex lg:flex-col",
+                  entreDocumentos
+                    ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
+                    : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl",
+                )
               : cn("max-h-[90vh] max-w-4xl", entreDocumentos && "sm:!max-w-[min(1600px,calc(100vw-8rem))]")
           )}
           // As setas ficam FORA do modal, no escuro dos lados: clicar nelas conta como clicar
@@ -521,8 +527,8 @@ export function DocumentDetailsModalChecagem({
           </DialogHeader>
 
           {showPreview ? (
-            <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <ScrollArea className="h-[70vh] pr-2">
+            <div className="flex flex-col gap-4 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+              <ScrollArea className="h-[70vh] pr-2 lg:h-full">
                 <div className="space-y-6">
               {/* Basic Information */}
               <div className="grid grid-cols-2 gap-4">
@@ -691,7 +697,7 @@ export function DocumentDetailsModalChecagem({
                 </div>
               </ScrollArea>
 
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 lg:min-h-0">
                 <div className="flex items-center justify-between">
                   <h4 className="font-semibold">Documento</h4>
                   {documentUrl && (
@@ -707,7 +713,7 @@ export function DocumentDetailsModalChecagem({
                     </Button>
                   )}
                 </div>
-                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden">
+                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
                   {documentUrl ? (
                     <VisualizadorPdf
                       arquivo={documentBlob ?? null}
@@ -900,7 +906,7 @@ export function DocumentDetailsModalChecagem({
           )}
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-between pt-4 border-t">
+          <div className="flex shrink-0 items-center justify-between pt-4 border-t">
             {onViewDocument && (
               <div className="flex gap-2">
                 {onViewDocument && (
