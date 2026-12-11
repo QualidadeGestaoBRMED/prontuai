@@ -31,7 +31,6 @@ import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 import { AvisoDeReenvio, EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { TagReenvio } from "@/components/tag-reenvio"
-import { TagLiberadoPeloMl } from "@/components/tag-liberado-pelo-ml"
 import { centralizarDepoisDoPdf } from "@/lib/rolagem"
 
 // O que o destaque no PDF aponta: um exame (previsto no BRNET ou além do
@@ -526,7 +525,6 @@ export function DocumentDetailsModalChecagem({
               )}
               <BotaoCopiarLink documentoId={result.id} />
               <TagReenvio reenvio={result.result.reenvio} />
-              {escolheEncaminhamento && <TagLiberadoPeloMl />}
               {getStatusBadge(result)}
             </div>
           </DialogHeader>
@@ -623,7 +621,7 @@ export function DocumentDetailsModalChecagem({
               )}
 
               {/* Analysis */}
-              {(result.result.validation_result?.analysis || result.result.reenvio) && (
+              {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
                 <>
                   <Separator />
                   <div>
@@ -631,6 +629,12 @@ export function DocumentDetailsModalChecagem({
                     {result.result.validation_result?.analysis && (
                       <p className="text-sm text-muted-foreground leading-relaxed">
                         {highlightLiberacao(result.result.validation_result?.analysis)}
+                      </p>
+                    )}
+                    {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
+                    {escolheEncaminhamento && (
+                      <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                        Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                       </p>
                     )}
                     <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
@@ -830,7 +834,7 @@ export function DocumentDetailsModalChecagem({
                 )}
 
                 {/* Analysis */}
-                {(result.result.validation_result?.analysis || result.result.reenvio) && (
+                {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
                   <>
                     <Separator />
                       <div>
@@ -838,6 +842,12 @@ export function DocumentDetailsModalChecagem({
                         {result.result.validation_result?.analysis && (
                           <p className="text-sm text-muted-foreground leading-relaxed">
                             {highlightLiberacao(result.result.validation_result?.analysis)}
+                          </p>
+                        )}
+                        {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
+                        {escolheEncaminhamento && (
+                          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                            Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
                           </p>
                         )}
                         <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />

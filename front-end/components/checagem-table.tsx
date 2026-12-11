@@ -47,7 +47,6 @@ import {
 import type { DocumentoChecagem, StatusDocumento } from "@/types/checagem";
 import { ClinicFilter } from "@/components/clinic-filter";
 import { TagReenvio } from "@/components/tag-reenvio";
-import { TagLiberadoPeloMl } from "@/components/tag-liberado-pelo-ml";
 import { DateFilter } from "@/components/date-filter";
 import type { ClinicOption } from "@/hooks/use-clinic-options";
 import type { FiltroData } from "@/hooks/use-documents-paged";
@@ -323,14 +322,11 @@ export function CheckagemTable({
             );
           }
 
-          // Reenvio: a tag fica ao lado do status, para o revisor ver já na lista. O ML liberou logo após o envio:
-          // o revisor pode aprovar sem encaminhar ao médico (11/12/2026).
+          // Reenvio: a tag fica ao lado do status, para o revisor ver já na lista.
           return (
             <div className="flex flex-wrap items-center gap-1">
               {badge}
               <TagReenvio reenvio={row.original.reenvio} />
-              {/* Só enquanto espera o revisor: `decisaoIA` some depois da revisão humana. */}
-              {row.original.liberadoPeloMl && decisaoIA ? <TagLiberadoPeloMl /> : null}
             </div>
           );
         },
