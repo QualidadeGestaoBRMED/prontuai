@@ -1639,6 +1639,16 @@ class PostgresUserDatabase:
                     )
                     .exists()
                 )
+                # Aprovado na Checagem sem encaminhar ao médico (o ML liberou; 11/12/2026): a decisão já está tomada,
+                # pelo revisor, e o documento não vai à fila do médico.
+                sem_medico = (
+                    session.query(CondutaDecisaoModel.id)
+                    .filter(
+                        CondutaDecisaoModel.document_id == DocumentModel.id,
+                        CondutaDecisaoModel.origem == "checagem",
+                    )
+                    .exists()
+                )
                 # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
                 # ele não passou pela Checagem e foi o médico que pediu a análise.
                 scoped_query = scoped_query.filter(
@@ -1648,6 +1658,7 @@ class PostgresUserDatabase:
                             DocumentModel.validation_status == "validated",
                             DocumentModel.reviewed_by.isnot(None),
                             ~sem_alteracao,
+                            ~sem_medico,
                         ),
                     )
                 )

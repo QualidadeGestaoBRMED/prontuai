@@ -230,6 +230,10 @@ class FilaConduta:
         self._em_andamento.clear()
         self._tentativas.clear()
 
+    def pendente(self, document_id: str) -> bool:
+        """O documento espera a vez ou está sendo calculado: a conduta guardada dele pode mudar."""
+        return document_id in self._pendentes or document_id in self._em_andamento
+
     def enfileirar(self, document_id: str) -> bool:
         """True se entrou; False se a fila está desligada ou o documento já está nela."""
         if self._fila is None or document_id in self._pendentes:

@@ -258,6 +258,9 @@ class DocumentUpdate(BaseModel):
     # Só é gravado quando o documento termina rejeitado (ver update_document em
     # app/api/v1/documents.py). O teto barra payload absurdo, não uso real.
     rejection_codes: Optional[List[RejectionCode]] = Field(default=None, max_length=200)
+    # Aprovação na Checagem (11/12/2026): False = aprovar sem encaminhar ao médico, só no documento que o ML liberou
+    # (a conduta "Liberado" fica registrada como decisão do revisor). None ou True = encaminha, como sempre.
+    encaminhar_medico: Optional[bool] = None
     confidence_score: Optional[float] = None
     quality_score: Optional[float] = None
     mandatory_coverage: Optional[float] = None
