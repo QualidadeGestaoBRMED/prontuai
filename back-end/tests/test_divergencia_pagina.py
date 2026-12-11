@@ -122,3 +122,29 @@ def test_nome_espalhado_em_campos_da_espirometria():
     # Impressão do espirômetro: sobrenome e nome em campos separados, a algumas linhas um do outro.
     linhas = ["Resultados de Teste de Funções pulmonares", "Sobrenome", "DE TAL", "Sexo", "Masculino", "Nome", "FULANO"]
     assert divergencia_pagina.nome_presente(linhas, NOME_PACIENTE)
+
+
+def _linhas_de(*paginas):
+    markdown = "\n\n".join(textract_to_markdown(r, pagina=n) for n, r in enumerate(paginas, 1))
+    layout = layout_ocr.montar([l for n, r in enumerate(paginas, 1) for l in layout_ocr.linhas_textract(r, pagina=n)])
+    return layout_ocr.alinhar(markdown, layout)
+
+
+def test_ausente_aponta_o_campo_de_identificacao_do_laudo():
+    linhas = _linhas_de(
+        # O valor depois do rótulo, que o OCR leu como outra coisa: aponta o valor.
+        _resposta(("ELETROCARDIOGRAMA", 0.05), ("Paciente: XQWZ KRTV", 0.10), ("CPF:", 0.12)),
+        # Rótulo sozinho na linha (cabeçalho em tabela): aponta o rótulo.
+        _resposta(("ESPIROMETRIA", 0.05), ("Médico: Dr. Beltrano Rocha", 0.08), ("Paciente", 0.10)),
+        # Sem campo de identificação: fica o título do laudo.
+        _resposta(("AUDIOMETRIA", 0.05), ("Limiares normais", 0.20)),
+    )
+    titulos = {p: {"x": 0.1, "y": 0.05, "w": 0.1, "h": 0.02} for p in (1, 2, 3)}
+    achados = divergencia_pagina.divergencias(linhas, titulos, set(), NOME_PACIENTE, CPF_PACIENTE)
+    caixas = {(d["campo"], d["pagina"]): d["caixas"][0] for d in achados}
+    assert (caixas[("nome_paciente", 1)]["x"], caixas[("nome_paciente", 1)]["y"]) == (0.2, 0.10)  # "XQWZ KRTV"
+    assert caixas[("cpf", 1)]["y"] == 0.12  # o rótulo "CPF"
+    # A linha do médico tem rótulo de nome, mas é de profissional: vale o "Paciente" sozinho.
+    assert caixas[("nome_paciente", 2)]["y"] == 0.10
+    assert caixas[("cpf", 2)]["y"] == 0.10  # sem rótulo de CPF, o campo do nome
+    assert caixas[("nome_paciente", 3)]["y"] == 0.05

@@ -118,6 +118,17 @@ def _cpf_da_pessoa(texto: str, final: str) -> Optional[tuple[int, int]]:
     return None
 
 
+def _linhas_de_outras_pessoas(linhas: list[layout_ocr.LinhaPosicionada], outras_pessoas: Iterable[dict]) -> set[int]:
+    """Índices, em `linhas`, das linhas gravadas de cada outra pessoa."""
+    textos = [linha.texto for linha in linhas]
+    return {
+        i
+        for pessoa in outras_pessoas or []
+        if isinstance(pessoa, dict)
+        for i in identidade_laudo.linhas_salvas(pessoa, textos)
+    }
+
+
 def _diferentes(linhas: list[layout_ocr.LinhaPosicionada], outras_pessoas: Iterable[dict]) -> list[dict]:
     textos = [linha.texto for linha in linhas]
     achados = []
@@ -135,30 +146,86 @@ def _diferentes(linhas: list[layout_ocr.LinhaPosicionada], outras_pessoas: Itera
     return achados
 
 
+# Rótulo de identificação sozinho na linha, com o valor em outra (tabela de cabeçalho: "Paciente", "Idade", "ID").
+# Os rótulos são os de `identidade_laudo._ROTULO_NOME`, mais o "Sobrenome" da impressão do espirômetro.
+_ROTULO_NOME_SOZINHO = re.compile(
+    r"(?i)^[\s#*>|-]*(?:nome(?:\s+do\s+paciente|\s+completo)?|paciente|patient(?:\s+name)?|"
+    r"colaborador[a]?|funcion[aá]ri[oa]|trabalhador[a]?|sobrenome)\s*:?\s*$"
+)
+_ROTULO_CPF = re.compile(r"(?i)\bC\.?P\.?F\b")
+
+
+def _campo_do_nome(linhas: list[layout_ocr.LinhaPosicionada]) -> Optional[tuple]:
+    """Onde o laudo põe o nome do paciente: o valor depois do rótulo ("Nome: ..." —
+    o que o OCR leu ali, mesmo desfigurado) ou, sem valor na linha, o próprio
+    rótulo. Linha de profissional ("Médico: Dr. ...") não conta."""
+    sozinho = None
+    for linha in linhas:
+        if identidade_laudo._PROFISSIONAL.search(linha.texto):
+            continue
+        rotulado = identidade_laudo._ROTULO_NOME.match(linha.texto)
+        if rotulado:
+            return linha, rotulado.span("valor")
+        if sozinho is None and _ROTULO_NOME_SOZINHO.match(linha.texto):
+            sozinho = (linha, None)
+    return sozinho
+
+
+def _campo_do_cpf(linhas: list[layout_ocr.LinhaPosicionada]) -> Optional[tuple]:
+    """O rótulo "CPF" do laudo, fora de linha de profissional."""
+    for linha in linhas:
+        m = _ROTULO_CPF.search(linha.texto)
+        if m and not identidade_laudo._PROFISSIONAL.search(linha.texto):
+            return linha, m.span()
+    return None
+
+
+def _apontar(campo: Optional[tuple], titulo: tuple[int, dict]) -> tuple[int, dict]:
+    """Página e caixa do aviso: o campo de identificação quando o laudo tem um, senão o título do laudo."""
+    if not campo:
+        return titulo
+    linha, trecho = campo
+    caixa = layout_ocr.caixa_do_trecho(linha, *trecho) if trecho else linha.caixa
+    return linha.pagina, layout_ocr.caixa_json(caixa)
+
+
 def _ausentes(
     linhas: list[layout_ocr.LinhaPosicionada],
     inicios_laudo: dict[int, dict],
     paginas_lista: set[int],
     nome_paciente: Optional[str],
     cpf_paciente: str,
+    de_outras_pessoas: set[int] = frozenset(),
 ) -> list[dict]:
+    """
+    O laudo sem o nome do paciente, ou sem o nome e sem o CPF. O aviso aponta o
+    campo em que o laudo identifica o paciente — o valor depois de "Nome:", o
+    rótulo "Paciente" sozinho, o rótulo "CPF" —, onde o revisor confere se o
+    nome está lá e o OCR não leu; sem campo nenhum, o título do laudo.
+    """
     if not inicios_laudo or not identidade_laudo._tokens(nome_paciente):
         return []
-    por_pagina: dict[int, list[str]] = {}
+    por_pagina: dict[int, list[layout_ocr.LinhaPosicionada]] = {}
     for linha in linhas:
-        por_pagina.setdefault(linha.pagina, []).append(linha.texto)
+        por_pagina.setdefault(linha.pagina, []).append(linha)
+    alheias = {id(linhas[i]) for i in de_outras_pessoas}
     ultima = max(por_pagina)
     inicios = sorted(inicios_laudo)
     achados = []
     for n, inicio in enumerate(inicios):
         fim = inicios[n + 1] - 1 if n + 1 < len(inicios) else ultima
-        textos = [t for p in range(inicio, fim + 1) if p not in paginas_lista for t in por_pagina.get(p, [])]
+        do_laudo = [l for p in range(inicio, fim + 1) if p not in paginas_lista for l in por_pagina.get(p, [])]
+        textos = [l.texto for l in do_laudo]
         if nome_presente(textos, nome_paciente):
             continue
-        caixa = inicios_laudo[inicio]
-        achados.append({"campo": CAMPO_NOME, "tipo": AUSENTE, "pagina": inicio, "caixa": caixa})
+        titulo = (inicio, inicios_laudo[inicio])
+        proprias = [l for l in do_laudo if id(l) not in alheias]
+        campo_nome = _campo_do_nome(proprias)
+        pagina, caixa = _apontar(campo_nome, titulo)
+        achados.append({"campo": CAMPO_NOME, "tipo": AUSENTE, "pagina": pagina, "caixa": caixa})
         if len(cpf_paciente) == 11 and not cpf_presente(textos, cpf_paciente):
-            achados.append({"campo": CAMPO_CPF, "tipo": AUSENTE, "pagina": inicio, "caixa": caixa})
+            pagina, caixa = _apontar(_campo_do_cpf(proprias) or campo_nome, titulo)
+            achados.append({"campo": CAMPO_CPF, "tipo": AUSENTE, "pagina": pagina, "caixa": caixa})
     return achados
 
 
@@ -179,10 +246,11 @@ def divergencias(
     (`paginas_lista`: ASO, voucher). `outras_pessoas` é o
     `analysis_details.outra_pessoa` gravado. Uma entrada por campo, tipo e
     página, em ordem de campo (CPF, nome), tipo (diferente, ausente) e página.
+    A página do aviso de ausente é a do campo que ele aponta (ver `_ausentes`).
     """
     cpf = _digitos(cpf_paciente)
     achados = _diferentes(linhas, outras_pessoas or []) + _ausentes(
-        linhas, inicios_laudo, paginas_lista, nome_paciente, cpf
+        linhas, inicios_laudo, paginas_lista, nome_paciente, cpf, _linhas_de_outras_pessoas(linhas, outras_pessoas)
     )
     vistos: dict[tuple[str, str, int], dict] = {}
     for achado in achados:
