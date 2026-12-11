@@ -7,7 +7,6 @@ import ExamesComparativoTable, {
   ExamesComparativoTableProps,
   foraDaFaixa,
 } from "@/components/exames-comparativo-table"
-import { TagNovo } from "@/components/tag-novo"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -225,7 +224,6 @@ function ComparacaoComBrnet({
       {localizar && comPosicao && (
         <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
           Clique no exame ou no valor lido para vê-lo no documento.
-          <TagNovo />
         </p>
       )}
       {previstos.length > 0 && (

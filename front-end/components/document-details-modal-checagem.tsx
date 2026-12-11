@@ -24,7 +24,6 @@ import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
-import { TagNovo } from "@/components/tag-novo"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
@@ -640,7 +639,6 @@ export function DocumentDetailsModalChecagem({
                     {camposLocalizaveis && (
                       <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                         Clique no campo para vê-lo no documento.
-                        <TagNovo />
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-2">
@@ -848,7 +846,6 @@ export function DocumentDetailsModalChecagem({
                       {camposLocalizaveis && (
                         <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                           Clique no campo para vê-lo no documento.
-                          <TagNovo />
                         </p>
                       )}
                       <div className="grid grid-cols-2 gap-2">
