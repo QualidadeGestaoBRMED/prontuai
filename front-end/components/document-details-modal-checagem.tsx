@@ -26,7 +26,7 @@ import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-det
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { TagNovo } from "@/components/tag-novo"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
-import { PaginasDivergentes, divergenciasDoCampo } from "@/components/divergencias-pagina"
+import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -88,13 +88,16 @@ function ItemChecklist({
   )
 }
 
-function ConteudoCampo({ item }: { item: FieldCheck }) {
+function ConteudoCampo({ item, aviso }: { item: FieldCheck; aviso?: ReactNode }) {
   // ASO não encontrado é aviso (âmbar), não só um campo vazio: sem o ASO a conduta não se lê do documento.
   // Não muda o status nem a decisão; quem decide é o revisor.
   const avisoAso = item.field === "aso" && !item.found
   return (
     <>
-      <span className={cn("text-sm", avisoAso && "font-medium text-amber-800")}>{item.label}</span>
+      <span className={cn("flex items-center gap-1.5 text-sm", avisoAso && "font-medium text-amber-800")}>
+        {item.label}
+        {aviso}
+      </span>
       <Badge
         variant="secondary"
         title={avisoAso ? "O título do ASO (Atestado de Saúde Ocupacional) não foi encontrado no documento" : undefined}
@@ -312,16 +315,17 @@ export function DocumentDetailsModalChecagem({
     if (!documentUrl && !documentLoading) onViewDocument?.()
   }
   const itemDoCampo = (item: FieldCheck) => (
-    <div key={item.field} className="flex flex-col gap-1">
-      <ItemChecklist
-        localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-        selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-        onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-      >
-        <ConteudoCampo item={item} />
-      </ItemChecklist>
-      <PaginasDivergentes grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} className="px-1" />
-    </div>
+    <ItemChecklist
+      key={item.field}
+      localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
+      selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
+      onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
+    >
+      <ConteudoCampo
+        item={item}
+        aviso={<AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} />}
+      />
+    </ItemChecklist>
   )
   // O valor lido na coluna Normalidade: leva ao número no laudo, com o nome do
   // parâmetro marcado junto.

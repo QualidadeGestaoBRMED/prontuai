@@ -4,12 +4,14 @@ import { Fragment } from "react"
 import { AlertTriangleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { DivergenciaPagina } from "@/types/localizacao"
 
 /**
- * Em que página o CPF ou o nome do paciente não bate (11/12/2026). Aparece na
- * Checklist de Campos da Checagem e do Histórico/Pendentes, embaixo do campo, e
- * no cabeçalho da tela do médico. É aviso: não muda status nem decisão.
+ * Em que página o CPF ou o nome do paciente não bate (11/12/2026). Na Checklist
+ * de Campos da Checagem e do Histórico/Pendentes, é um ícone ao lado do campo com
+ * a mensagem ao passar o mouse (`AvisoDivergencia`); no cabeçalho da tela do
+ * médico, a linha inteira. É aviso: não muda status nem decisão.
  */
 export type GrupoDivergencia = { frase: string; paginas: DivergenciaPagina[] }
 
@@ -81,7 +83,11 @@ export function PaginasDivergentes({
                   <button
                     type="button"
                     className="font-medium underline underline-offset-2 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 rounded-sm"
-                    onClick={() => onPagina(d)}
+                    onClick={(e) => {
+                      // Dentro do campo da Checklist, que tem clique próprio (o React propaga pelo portal da dica).
+                      e.stopPropagation()
+                      onPagina(d)
+                    }}
                     aria-label={`Ver a página ${d.pagina} no documento`}
                   >
                     {d.pagina}
@@ -95,5 +101,35 @@ export function PaginasDivergentes({
         ))}
       </span>
     </p>
+  )
+}
+
+/**
+ * Só o ícone de aviso, ao lado do campo da Checklist; a mensagem ("Laudo sem
+ * nome e sem CPF na pág. 5") vem numa caixa ao passar o mouse. Com `onPagina`,
+ * os números da caixa continuam levando o documento à página.
+ */
+export function AvisoDivergencia({
+  grupos,
+  onPagina,
+}: {
+  grupos: GrupoDivergencia[]
+  onPagina?: (d: DivergenciaPagina) => void
+}) {
+  if (!grupos.length) return null
+  const texto = grupos
+    .map((g) => `${g.frase} ${g.paginas.length === 1 ? "na pág." : "nas págs."} ${g.paginas.map((d) => d.pagina).join(", ")}`)
+    .join(" · ")
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex shrink-0 text-amber-600" aria-label={texto} onClick={(e) => e.stopPropagation()}>
+          <AlertTriangleIcon className="size-4" aria-hidden />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-80">
+        <PaginasDivergentes grupos={grupos} onPagina={onPagina} />
+      </TooltipContent>
+    </Tooltip>
   )
 }

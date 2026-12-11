@@ -21,7 +21,7 @@ import { useRouter } from "next/navigation"
 import { CLASSE_TAG_REENVIO, rotuloReenvio } from "@/lib/reenvio"
 import { TagReenvio } from "@/components/tag-reenvio"
 import { EnviosDoColaborador } from "@/components/envios-do-colaborador"
-import { PaginasDivergentes, divergenciasDoCampo } from "@/components/divergencias-pagina"
+import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { useDivergenciasPagina } from "@/hooks/use-localizacoes"
 
 interface DocumentDetailsModalProps {
@@ -320,17 +320,17 @@ export function DocumentDetailsModal({
                   <h4 className="font-semibold mb-3">Checklist de Campos</h4>
                   <div className="grid grid-cols-2 gap-2">
                     {result.result.analysis_details.field_checks.map((item) => (
-                      <div key={item.field} className="flex flex-col gap-1">
-                        <div className="flex items-center justify-between rounded border px-3 py-2">
-                          <span className="text-sm">{item.label}</span>
-                          <Badge
-                            variant="secondary"
-                            className={item.found ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}
-                          >
-                            {item.found ? "Encontrado" : "Não encontrado"}
-                          </Badge>
-                        </div>
-                        <PaginasDivergentes grupos={divergenciasDoCampo(divergencias, item.field)} className="px-1" />
+                      <div key={item.field} className="flex items-center justify-between rounded border px-3 py-2">
+                        <span className="flex items-center gap-1.5 text-sm">
+                          {item.label}
+                          <AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} />
+                        </span>
+                        <Badge
+                          variant="secondary"
+                          className={item.found ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}
+                        >
+                          {item.found ? "Encontrado" : "Não encontrado"}
+                        </Badge>
                       </div>
                     ))}
                   </div>
