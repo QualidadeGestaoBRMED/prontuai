@@ -25,6 +25,7 @@ import { documentToProcessResult } from "@/lib/document-mapper"
 import { API_ENDPOINTS } from "@/lib/config"
 import { Loader2 } from "lucide-react"
 import { authFetch } from "@/lib/auth-fetch"
+import { useSugestaoDoMl } from "@/hooks/use-sugestao-do-ml"
 
 /**
  * Cards, lista, modal de detalhes e decisão da Checagem. Mora aqui, e não na
@@ -72,6 +73,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   // Cronometragem da revisão: sobe junto do PATCH da decisão, sem UI e sem
   // requisição extra. Ver docs/tempo-de-revisao-desenho.md.
   const reviewTimer = useReviewTimer()
+  // A sugestão do ML conferida no back-end ao abrir o documento: a lista pode ter sido carregada antes de o ML
+  // responder, e ela não se atualiza sozinha.
+  const sugestaoDoMl = useSugestaoDoMl(selectedResult?.id ?? null, !!selectedResult && !selectedResult.reviewedBy, selectedResult?.uploadedAt)
   // Só lê quem não tem cargo que decide: o CURATOR, sozinho ou junto de um
   // SENDER (que envia, mas não aprova). Com CHECKER na lista, decide. A filial
   // também decide: o back-end só devolve a ela os documentos que ela enviou.
@@ -580,6 +584,8 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           }
         }}
         result={selectedResult}
+        liberadoPeloMl={sugestaoDoMl.liberado}
+        sugestaoMlCalculando={sugestaoDoMl.calculando}
         entreDocumentos={
           indiceAtual >= 0
             ? {
