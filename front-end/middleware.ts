@@ -7,6 +7,7 @@ import {
   ehRotaDeStaging,
   ferramentasDeStagingAtivas,
 } from "@/lib/staging";
+import { CONDUTA_MEDICA_VISIVEL, PAGINAS_DA_CONDUTA_MEDICA } from "@/lib/conduta-medica";
 
 const bypassAuth =
   process.env.NODE_ENV !== "production" &&
@@ -29,6 +30,13 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (
     ehRotaDeStaging(req.nextUrl.pathname, PAGINA_FERRAMENTAS_DE_STAGING) &&
     !ferramentasDeStagingAtivas()
+  ) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
+  // Conduta Médica oculta (`lib/conduta-medica.ts`): a página não existe, como as ferramentas de staging.
+  if (
+    !CONDUTA_MEDICA_VISIVEL &&
+    PAGINAS_DA_CONDUTA_MEDICA.some((pagina) => ehRotaDeStaging(req.nextUrl.pathname, pagina))
   ) {
     return new NextResponse("Not Found", { status: 404 });
   }
