@@ -78,8 +78,7 @@ export type DecisaoConfirmada = {
   aprovacao?: { motivo: string };
   /**
    * Só na aprovação: o checkbox "Deseja encaminhar para análise médica" (STC-1286). O ML roda depois da aprovação,
-   * marcado ou não; se ele liberar o documento, só vai ao médico com o checkbox marcado. O que ele não libera vai ao
-   * médico pela regra de sempre.
+   * marcado ou não. Marcado, o documento vai ao médico sempre; desmarcado, só se tiver alteração (14/12/2026).
    */
   encaminharMedico?: boolean;
 };

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { usePermissions } from "@/hooks/usePermissions"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
 
@@ -114,8 +115,11 @@ function dataHora(iso: string | null): string {
 /**
  * Bloco recolhido no fim da coluna: o que foi enviado ao ml-exams (features), o que ele respondeu e o que o OCR
  * leu do documento. Para conferir uma sugestão estranha; só busca os dados quando é aberto.
+ *
+ * Só ADMIN vê: o endpoint também exige ADMIN, então para os demais cargos o bloco nem aparece.
  */
 export function DetalhesModelo({ documentoId, sugestaoId }: { documentoId: string; sugestaoId: number | null }) {
+  const { isAdmin } = usePermissions()
   const [dados, setDados] = useState<Detalhes | null>(null)
   const [estado, setEstado] = useState<"fechado" | "carregando" | "pronto" | "erro">("fechado")
 
@@ -177,6 +181,8 @@ export function DetalhesModelo({ documentoId, sugestaoId }: { documentoId: strin
         `## Texto lido pelo OCR\n${textoOcr}`,
       ].join("\n\n")
     : ""
+
+  if (!isAdmin) return null
 
   return (
     <details

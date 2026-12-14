@@ -4,8 +4,9 @@
   * o ML_Exams roda depois da aprovação, com o checkbox marcado ou não; no envio da clínica, só com a chave
     CONDUTA_NO_ENVIO (desligada por padrão);
   * a escolha do revisor é gravada na aprovação (documents.encaminhar_medico), e só nela;
-  * na fila do médico, o que o ML liberou só entra com o checkbox marcado (e então entra mesmo sem alteração);
-    desmarcado, não entra. O que o ML não liberou segue a regra de sempre, marcado ou não: entra com alteração;
+  * na fila do médico (14/12/2026), o checkbox marcado entra sempre, liberado pelo ML ou não, com ou sem
+    alteração; com alteração entra marcado ou não; desmarcado e sem alteração, não entra. Aprovado antes do
+    checkbox (NULL): o liberado pelo ML conta como marcado, o resto só entra com alteração;
   * a fila guarda a conduta que vale para o documento (documento_conduta_ml), da qual sai o "liberado pelo ML".
 
 Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
@@ -133,27 +134,35 @@ def _aprovado(did, encaminhar_medico):
     )
 
 
-def test_fila_do_medico_segue_o_checkbox_so_no_liberado_pelo_ml(monkeypatch):
+def test_fila_do_medico_segue_o_checkbox_e_a_alteracao(monkeypatch):
     from tests.test_filtro_data_envio import carregar as carregar_documents
 
     banco = BancoDaFilaDoMedico(
         liberados={"lib_marcado", "lib_desmarcado", "lib_antigo", "lib_desmarcado_com_alteracao"},
-        sem_alteracao={"lib_marcado", "lib_desmarcado", "lib_antigo", "nao_lib_sem_alt_marcado"},
+        sem_alteracao={
+            "lib_marcado", "lib_desmarcado", "lib_antigo", "nao_lib_sem_alt_marcado", "nao_lib_sem_alt_desmarcado",
+            "nao_lib_sem_alt_antigo",
+        },
     )
     mod = carregar_documents(monkeypatch, banco)
     docs = [
         _aprovado("lib_marcado", True),  # liberado e marcado: vai, mesmo sem alteração
-        _aprovado("lib_desmarcado", False),  # liberado e desmarcado: não vai
-        _aprovado("lib_desmarcado_com_alteracao", False),  # nem com alteração
+        _aprovado("lib_desmarcado", False),  # liberado, desmarcado e sem alteração: não vai
+        _aprovado("lib_desmarcado_com_alteracao", False),  # com alteração vai, mesmo desmarcado
         _aprovado("lib_antigo", None),  # aprovado antes do checkbox: conta como marcado
-        _aprovado("nao_lib_com_alt_desmarcado", False),  # não liberado: regra de sempre, marcado ou não
-        _aprovado("nao_lib_sem_alt_marcado", True),  # não liberado e sem alteração: fora, mesmo marcado
+        _aprovado("nao_lib_com_alt_desmarcado", False),  # com alteração vai, marcado ou não
+        _aprovado("nao_lib_sem_alt_marcado", True),  # marcado vai, mesmo não liberado e sem alteração (Elizeu)
+        _aprovado("nao_lib_sem_alt_desmarcado", False),  # desmarcado e sem alteração: não vai
+        _aprovado("nao_lib_sem_alt_antigo", None),  # antes do checkbox, não liberado: só com alteração
     ]
     pagina = mod._in_memory_paged_documents(
         docs, page=1, page_size=20, queue=mod.DocumentQueue.MEDICO, status_filter=None, search=None,
         sort_by="reviewed_at", sort_dir="desc",
     )
-    assert sorted(d.id for d in pagina["items"]) == ["lib_antigo", "lib_marcado", "nao_lib_com_alt_desmarcado"]
+    assert sorted(d.id for d in pagina["items"]) == [
+        "lib_antigo", "lib_desmarcado_com_alteracao", "lib_marcado", "nao_lib_com_alt_desmarcado",
+        "nao_lib_sem_alt_marcado",
+    ]
 
 
 def _rodar_fila(monkeypatch, saida):

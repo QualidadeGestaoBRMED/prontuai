@@ -270,7 +270,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   // `approvalReason` é opcional: o modal de decisão só manda texto quando o
   // revisor libera o que a IA rejeitou por motivo externo.
   // `encaminharMedico`: o checkbox "Deseja encaminhar para análise médica" do diálogo de aprovação (STC-1286). O ML
-  // roda depois da aprovação de qualquer jeito; a escolha só vale se ele liberar o documento.
+  // roda depois da aprovação de qualquer jeito; marcado, vai ao médico sempre; desmarcado, só com alteração.
   const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico = false) => {
     const reviewTiming = reviewTimer.encerrar(id)
     // Aberto pelo link fora da página carregada, o documento não está na lista: vale o que está no modal. Sem isto
