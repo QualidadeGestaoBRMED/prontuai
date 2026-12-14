@@ -133,6 +133,9 @@ class DocumentModel(Base):
     # 'medico' = enviado pelo médico na Conduta Médica (migration 026): sem Checagem, fora dos números das clínicas.
     # NULL = envio de clínica, como sempre.
     origem = Column(String(20), nullable=True)
+    # Escolha do revisor ao aprovar: "Deseja encaminhar para análise médica" (migration 029). Só vale quando o ML
+    # libera o documento: False = não vai ao médico. NULL = aprovado antes do checkbox, conta como encaminhado.
+    encaminhar_medico = Column(Boolean, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

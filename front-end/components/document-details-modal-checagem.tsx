@@ -3,8 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -161,17 +160,12 @@ interface DocumentDetailsModalChecagemProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   result: ProcessResult | null
-  /** A sugestão do ML conferida no back-end ao abrir (vale sobre a da lista, que pode estar velha). */
-  liberadoPeloMl?: boolean
-  /** O ML ainda não respondeu: o modal mostra "calculando…" e se atualiza quando a resposta chega. */
-  sugestaoMlCalculando?: boolean
   /**
    * Pede à página que abra o diálogo de decisão. A confirmação (e o parecer
    * sobre a IA) mora lá: o parecer precisa aparecer ANTES da aprovação, e
    * empilhar mais um diálogo em cima deste daria três telas em sequência.
    */
-  /** `encaminharMedico` false: aprovar sem encaminhar ao médico, só no documento que o ML liberou (11/12/2026). */
-  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => void
+  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
   onViewDocument?: () => void
   /**
    * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
@@ -205,8 +199,6 @@ export function DocumentDetailsModalChecagem({
   open,
   onOpenChange,
   result,
-  liberadoPeloMl,
-  sugestaoMlCalculando,
   onSolicitarDecisao,
   onViewDocument,
   entreDocumentos,
@@ -483,12 +475,9 @@ export function DocumentDetailsModalChecagem({
   // quando o parecer pergunta "em quais exames?".
   //
   // Quem fecha os dois é a página, e só depois da decisão gravada.
-  const pedirDecisao = (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => {
-    onSolicitarDecisao?.(decisao, encaminharMedico)
+  const pedirDecisao = (decisao: "aprovado" | "rejeitado") => {
+    onSolicitarDecisao?.(decisao)
   }
-  // O ML liberou logo após o envio: o revisor escolhe entre encaminhar ao médico ou aprovar sem encaminhar.
-  const escolheEncaminhamento = isPending && !!(liberadoPeloMl ?? result.liberadoPeloMl)
-  const sugestaoCalculando = isPending && !escolheEncaminhamento && !!sugestaoMlCalculando
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -629,7 +618,7 @@ export function DocumentDetailsModalChecagem({
               )}
 
               {/* Analysis */}
-              {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
+              {(result.result.validation_result?.analysis || result.result.reenvio) && (
                 <>
                   <Separator />
                   <div>
@@ -638,15 +627,6 @@ export function DocumentDetailsModalChecagem({
                       <p className="text-sm text-muted-foreground leading-relaxed">
                         {highlightLiberacao(result.result.validation_result?.analysis)}
                       </p>
-                    )}
-                    {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
-                    {escolheEncaminhamento && (
-                      <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-                        Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
-                      </p>
-                    )}
-                    {sugestaoCalculando && (
-                      <p className="mt-1 text-sm text-muted-foreground leading-relaxed">Sugestão de conduta: calculando…</p>
                     )}
                     <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
                   </div>
@@ -845,7 +825,7 @@ export function DocumentDetailsModalChecagem({
                 )}
 
                 {/* Analysis */}
-                {(result.result.validation_result?.analysis || result.result.reenvio || escolheEncaminhamento) && (
+                {(result.result.validation_result?.analysis || result.result.reenvio) && (
                   <>
                     <Separator />
                       <div>
@@ -854,15 +834,6 @@ export function DocumentDetailsModalChecagem({
                           <p className="text-sm text-muted-foreground leading-relaxed">
                             {highlightLiberacao(result.result.validation_result?.analysis)}
                           </p>
-                        )}
-                        {/* A sugestão de conduta do ML logo após o envio (11/12/2026): com Liberado, dá para aprovar sem encaminhar ao médico. */}
-                        {escolheEncaminhamento && (
-                          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-                            Sugestão de conduta: <span className="font-semibold text-emerald-700">Liberado</span>.
-                          </p>
-                        )}
-                        {sugestaoCalculando && (
-                          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">Sugestão de conduta: calculando…</p>
                         )}
                         <AvisoDeReenvio documentId={result.id} reenvio={result.result.reenvio} />
                       </div>
@@ -981,43 +952,13 @@ export function DocumentDetailsModalChecagem({
                     <XIcon className="size-4 mr-2" />
                     Rejeitar
                   </Button>
-                  {escolheEncaminhamento ? (
-                    // Um botão só, que se expande nas duas formas de aprovar (11/12/2026). Encaminhar vem primeiro: é
-                    // o caminho de sempre, e liberar errado é pior que revisar.
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button className="bg-green-600 hover:bg-green-700">
-                          <CheckIcon className="size-4 mr-2" />
-                          Aprovar
-                          <ChevronDownIcon className="size-4 ml-1.5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" side="top" className="w-80">
-                        <DropdownMenuItem
-                          className="group flex-col items-start gap-0.5 py-2"
-                          onSelect={() => pedirDecisao("aprovado", true)}
-                        >
-                          <span className="font-medium">Aprovar e encaminhar ao médico</span>
-                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Vai à Conduta Médica, como sempre.</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="group flex-col items-start gap-0.5 py-2"
-                          onSelect={() => pedirDecisao("aprovado", false)}
-                        >
-                          <span className="font-medium">Aprovar sem encaminhar</span>
-                          <span className="text-xs text-muted-foreground group-focus:text-accent-foreground/85">Não é encaminhado para o médico.</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : (
-                    <Button
-                      onClick={() => pedirDecisao("aprovado")}
-                      className="bg-green-600 hover:bg-green-700"
-                    >
-                      <CheckIcon className="size-4 mr-2" />
-                      Aprovar
-                    </Button>
-                  )}
+                  <Button
+                    onClick={() => pedirDecisao("aprovado")}
+                    className="bg-green-600 hover:bg-green-700"
+                  >
+                    <CheckIcon className="size-4 mr-2" />
+                    Aprovar
+                  </Button>
                 </>
               )}
               <Button variant="ghost" onClick={() => onOpenChange(false)}>

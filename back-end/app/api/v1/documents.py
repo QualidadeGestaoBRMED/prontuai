@@ -282,11 +282,17 @@ def _in_memory_paged_documents(
         # O enviado pelo próprio médico entra direto, sem revisor e com ou sem alteração.
         do_medico = [d for d in filtered if getattr(d, "origem", None) == "medico"]
         filtered = [d for d in filtered if d.validation_status == "validated" and d.reviewed_by]
-        # Só o com alteração, como no banco: sai o calculado sem nenhuma alteração.
+        # Como no banco: o que o ML liberou só vai se o revisor marcou "Deseja encaminhar para análise médica" (e
+        # então vai mesmo sem alteração); o resto, só com alteração (sai o calculado sem nenhuma).
+        ids = [d.id for d in filtered]
         sem_alteracao = getattr(user_db, "documentos_sem_alteracao", None)
-        if callable(sem_alteracao) and filtered:
-            fora = sem_alteracao([d.id for d in filtered])
-            filtered = [d for d in filtered if d.id not in fora]
+        liberados_pelo_ml = getattr(user_db, "documentos_liberados_pelo_ml", None)
+        fora = sem_alteracao(ids) if callable(sem_alteracao) and ids else set()
+        liberados = liberados_pelo_ml(ids) if callable(liberados_pelo_ml) and ids else set()
+        filtered = [
+            d for d in filtered
+            if (getattr(d, "encaminhar_medico", None) is not False if d.id in liberados else d.id not in fora)
+        ]
         filtered = do_medico + [d for d in filtered if getattr(d, "origem", None) != "medico"]
         # Filtro Origem da tela: só os enviados pelo médico ou só os que vieram da Checagem.
         if origem == "medico":
@@ -1071,25 +1077,11 @@ async def update_document(
                 or not document.reviewed_by
             )
         )
-        # Aprovar sem encaminhar ao médico (11/12/2026): só no documento que o ML liberou, com a conduta já calculada e
-        # sem recálculo em andamento (uma correção de valor na Checagem pode mudar a sugestão). Conferido aqui, antes
-        # de gravar a aprovação, e não na tela: a etiqueta da lista pode estar velha.
-        sem_medico = (
-            e_decisao and payload.validation_status == "validated" and payload.encaminhar_medico is False
+        # "Deseja encaminhar para análise médica" (11/12/2026): a escolha do revisor só é gravada na aprovação. O ML
+        # ainda não rodou (roda depois, marcado ou não); a fila do médico é que confere, quando ele liberar.
+        encaminhar_medico = (
+            payload.encaminhar_medico if e_decisao and payload.validation_status == "validated" else None
         )
-        conduta_ml = None
-        if sem_medico:
-            conduta_ml = user_db.obter_conduta_ml(document_id)
-            if not fila_conduta.liberado_pelo_ml(conduta_ml):
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="O ML não liberou este documento: aprove encaminhando ao médico",
-                )
-            if fila_conduta.fila.pendente(document_id):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="A sugestão do ML está sendo recalculada: tente de novo em instantes",
-                )
         review_timing = (
             sanitizar_review_timing(payload.review_timing, document_id) if e_decisao else None
         )
@@ -1118,6 +1110,7 @@ async def update_document(
                 rejection_reason=rejection_reason,
                 review_timing=review_timing,
                 rejection_codes=rejection_codes,
+                encaminhar_medico=encaminhar_medico,
             )
         except TypeError:
             # Compatibilidade com implementações antigas do backend de persistência.
@@ -1169,33 +1162,16 @@ async def update_document(
                         "[REENVIO] falha ao devolver os repetidos do rejeitado %s: %s",
                         document_id, type(devolver_error).__name__,
                     )
-        # Aprovado na Checagem (revisor ou filial), o documento vai para a Conduta Médica: a sugestão do modelo começa
-        # a ser calculada agora, na fila, para a primeira abertura não esperar o ml-exams.
-        if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO \
-                and not sem_medico:
+        # Aprovado na Checagem (revisor ou filial), a sugestão do modelo começa a ser calculada agora, na fila, com o
+        # checkbox de encaminhar marcado ou não: é ela que diz se o documento foi liberado (e então só vai ao médico
+        # se o revisor marcou) ou não (vai ao médico pela regra de sempre).
+        if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO:
             try:
                 # Marca o recálculo: o médico só vê o documento depois dele (o parecer, gravado logo depois, também
                 # pede o seu).
                 fila_conduta.pedir_recalculo(document_id)
             except Exception as fila_error:  # noqa: BLE001 — a fila nunca impede a aprovação
                 logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
-        # Aprovado sem encaminhar: a conduta "Liberado" do ML vira a decisão do revisor (origem 'checagem'), e o
-        # documento não entra na fila do médico. Falhou a gravação: ele vai ao médico, como se tivesse encaminhado.
-        # `concordou_com_sugestao` fica vazio de propósito: a concordância medida é a do médico com o modelo, e o
-        # revisor só confirmou o Liberado. `sugestao_exibida` é verdade (ele viu a sugestão), o que também tira estes
-        # casos do shadow, que só usa decisão tomada sem ver a sugestão.
-        if sem_medico:
-            try:
-                user_db.registrar_conduta_decisao(
-                    document_id=document_id, exibicao_id=None, sugestao_exibida=True, situacao_sugerida="LIBERADO",
-                    concordou_com_sugestao=None, situacao_final="LIBERADO", observacao=None, normalidade_final=[],
-                    versao_modelo=None, decidido_em=datetime.utcnow(), user_id=current_user.id,
-                    user_email=current_user.email, origem="checagem",
-                )
-                logger.info("[CONDUTA] %s aprovado sem encaminhar ao médico (liberado pelo ML)", document_id)
-            except Exception as decisao_error:  # noqa: BLE001 — a aprovação já está gravada
-                logger.warning("[CONDUTA] decisão da Checagem não gravada em %s: %s; o documento vai ao médico",
-                               document_id, type(decisao_error).__name__)
         # A tela do médico só lista o aprovado com alteração: calcula depois da resposta (leitura local, ~0,1 s).
         # Até calcular, ou se falhar, o documento aparece para o médico.
         if e_decisao and payload.validation_status == "validated":

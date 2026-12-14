@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { API_ENDPOINTS } from "@/lib/config";
 import { authFetch } from "@/lib/auth-fetch";
@@ -60,11 +61,6 @@ export type FeedbackAlvo = {
   modo: "decisao" | "avaliacao";
   /** A decisão humana: a que está sendo confirmada, ou a que já foi gravada. */
   decisao: "aprovado" | "rejeitado";
-  /**
-   * Só na aprovação do documento que o ML liberou (11/12/2026): false = aprovar sem encaminhar ao médico (a conduta
-   * "Liberado" fica registrada como decisão do revisor). Ausente = encaminha, como sempre.
-   */
-  encaminharMedico?: boolean;
   ia: DecisaoIA;
   /** Os exames que o revisor pode apontar — ver `examesDoResultado`. */
   exames: ExamePrevisto[];
@@ -80,6 +76,12 @@ export type DecisaoConfirmada = {
    * aprovação, que a clínica lê na notificação.
    */
   aprovacao?: { motivo: string };
+  /**
+   * Só na aprovação: o checkbox "Deseja encaminhar para análise médica" (STC-1286). O ML roda depois da aprovação,
+   * marcado ou não; se ele liberar o documento, só vai ao médico com o checkbox marcado. O que ele não libera vai ao
+   * médico pela regra de sempre.
+   */
+  encaminharMedico?: boolean;
 };
 
 type Props = {
@@ -353,6 +355,8 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
   const [existente, setExistente] = useState<DocumentFeedback | null>(null);
   /** Por que liberou o que a IA rejeitou, quando ela acertou a leitura. */
   const [motivoExterno, setMotivoExterno] = useState<MotivoExterno | null>(null);
+  /** "Deseja encaminhar para análise médica": desmarcado a cada abertura. */
+  const [encaminharMedico, setEncaminharMedico] = useState(false);
 
   // Depende de `alvo`, não de `alvo.documentId`: o componente fica montado entre
   // uma abertura e outra, e cada abertura cria um objeto novo. Com o id na lista
@@ -373,6 +377,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
     setNotas("");
     setComentando(false);
     setMotivoExterno(null);
+    setEncaminharMedico(false);
     setErro(null);
     setExistente(null);
     // No modo "decisao" o documento ainda nem foi decidido: não existe parecer
@@ -616,6 +621,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
           parecer,
           rejeicao: rejeicao ?? undefined,
           aprovacao: aprovacao ?? undefined,
+          ...(alvo.decisao === "aprovado" ? { encaminharMedico } : {}),
         });
         return;
       }
@@ -702,9 +708,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
             {modoDecisao
               ? rejeitando
                 ? "Rejeitar documento"
-                : vis?.encaminharMedico === false
-                  ? "Aprovar sem encaminhar ao médico"
-                  : "Aprovar documento"
+                : "Aprovar documento"
               : "Como foi o resultado da IA?"}
           </DialogTitle>
           <DialogDescription className="text-[13px]">
@@ -721,12 +725,6 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
           <div className="grid gap-[18px]">
-            {modoDecisao && !rejeitando && vis?.encaminharMedico === false && (
-              <div className="rounded-[10px] border border-sky-300 bg-sky-50 px-3 py-2.5 text-[13px] leading-snug text-sky-800">
-                O ML liberou este documento. Ele será aprovado com a conduta <b>Liberado</b>, registrada em seu nome, e
-                não irá para a Conduta Médica.
-              </div>
-            )}
             {ia && (
               <div className="flex items-start gap-2.5 rounded-[10px] bg-primary/5 px-3 py-2.5 text-[13px] leading-snug text-foreground/85">
                 <BotIcon className="mt-px size-4 shrink-0 text-muted-foreground" />
@@ -1077,6 +1075,18 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
         </div>
 
         <div className="grid gap-3 border-t px-6 pb-[18px] pt-3.5">
+          {modoDecisao && !rejeitando && (
+            <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-foreground/85">
+              {/* A borda padrão do Checkbox some no fundo cinza do rodapé. */}
+              <Checkbox
+                className="size-[18px] border-muted-foreground/70 bg-background"
+                checked={encaminharMedico}
+                onCheckedChange={(marcado) => setEncaminharMedico(marcado === true)}
+                disabled={salvando}
+              />
+              Deseja encaminhar para análise médica
+            </label>
+          )}
           {resumo && (
             <div className="grid gap-0.5 text-[13px] leading-normal text-foreground/85">
               <span className="text-[11px] text-muted-foreground">{resumo.rotulo}</span>

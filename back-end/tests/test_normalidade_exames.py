@@ -906,3 +906,40 @@ def test_revisor_ajusta_o_alterado_para_normal_e_desfaz(monkeypatch):
                         current_user=usuario(UserRole.CHECKER))
     glicemia = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER)).itens[0].parametros[0]
     assert (glicemia.valor, glicemia.situacao, glicemia.situacao_lida) == (150, "acima", None)
+
+
+_BILIRRUBINAS_EM_BLOCO = """## BILIRRUBINAS
+
+Amostra: Soro
+Método: Colorimétrico Ácido Diazo
+Resultado:
+Direta..: 0,10 mg/dL
+Indireta: 0,20 mg/dL
+Total...: {total} mg/dL
+Valores de Referência:
+Recém-nascidos
+Bilirrubina Direta: até 0,4 mg/dL
+Bilirrubina Total: 1 dia: até 5,1 mg/dL
+1 a 2 dias: até 7,2 mg/dL
+3 a 5 dias: até 10,3 mg/dL
+Crianças, Adolescentes e Adultos
+Bilirrubina Direta: até 0,4 mg/dL
+Bilirrubina Total: até 1,2 mg/dL
+"""
+
+
+@pytest.mark.parametrize("total, valor, situacao", [("0,30", 0.3, "normal"), ("1,50", 1.5, "acima")])
+def test_bilirrubinas_em_bloco_le_o_total_e_nao_a_idade_da_referencia(total, valor, situacao):
+    """Staging, 11/12/2026: "Bilirrubina Total: 1 dia: até 5,1" virava resultado de 1 mg/dL. O resultado é o "Total"
+    do bloco "Bilirrubinas", e a faixa é a de adulto da tabela."""
+    leitura = ne.ler_valores(_BILIRRUBINAS_EM_BLOCO.format(total=total))["bilirrubina"]
+
+    assert leitura.valor == valor
+    assert leitura.faixa.maximo == 1.2
+    assert ne.classificar(leitura) == situacao
+
+
+def test_numero_seguido_de_idade_nao_e_resultado():
+    markdown = "## BILIRRUBINAS\nValores de Referência:\nBilirrubina Total: 1 dia: até 5,1 mg/dL\n"
+
+    assert "bilirrubina" not in ne.ler_valores(markdown)

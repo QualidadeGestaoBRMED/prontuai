@@ -9,7 +9,7 @@ from app.services import exam_catalog_source, laudo_evidencia, evidencia_laborat
 from app.services import data_exame, monitoramento_checagem, nomes_conhecidos, regras_identificacao, sinais_vitais
 from app.core.config import settings
 from app.core import metrics
-from app.core.pii import mask_cpf, mask_identifier, mask_name
+from app.core.pii import mask_cpf, mask_identifier, mask_name, mask_filename
 import logging
 import json
 import asyncio
@@ -1066,7 +1066,7 @@ async def _processar_documento_completo_impl(
         "clinica_id": clinic_id or "desconhecida",
         "clinica_nome": clinic_name or "desconhecida",
     }
-    logger.info(f"[WORKFLOW] Iniciando processamento completo para: {arquivo.filename}")
+    logger.info(f"[WORKFLOW] Iniciando processamento completo para: {mask_filename(arquivo.filename)}")
     _log_event(
         "workflow_start",
         run_id=run_id,
@@ -1769,7 +1769,7 @@ async def _processar_documento_completo_impl(
         _log_event("workflow_failed", run_id=run_id, reason="identificador_nao_encontrado")
 
     await send_progress(100, "concluido", "Processamento concluído com sucesso!")
-    logger.info(f"[WORKFLOW] Processamento completo finalizado para: {arquivo.filename}")
+    logger.info(f"[WORKFLOW] Processamento completo finalizado para: {mask_filename(arquivo.filename)}")
     logger.info(f"[WORKFLOW] Processamento completo em {time.perf_counter() - start_total:.2f}s")
     _log_event(
         "workflow_completed",

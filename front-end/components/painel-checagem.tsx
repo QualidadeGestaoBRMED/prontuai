@@ -25,7 +25,6 @@ import { documentToProcessResult } from "@/lib/document-mapper"
 import { API_ENDPOINTS } from "@/lib/config"
 import { Loader2 } from "lucide-react"
 import { authFetch } from "@/lib/auth-fetch"
-import { useSugestaoDoMl } from "@/hooks/use-sugestao-do-ml"
 
 /**
  * Cards, lista, modal de detalhes e decisão da Checagem. Mora aqui, e não na
@@ -73,9 +72,6 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   // Cronometragem da revisão: sobe junto do PATCH da decisão, sem UI e sem
   // requisição extra. Ver docs/tempo-de-revisao-desenho.md.
   const reviewTimer = useReviewTimer()
-  // A sugestão do ML conferida no back-end ao abrir o documento: a lista pode ter sido carregada antes de o ML
-  // responder, e ela não se atualiza sozinha.
-  const sugestaoDoMl = useSugestaoDoMl(selectedResult?.id ?? null, !!selectedResult && !selectedResult.reviewedBy, selectedResult?.uploadedAt)
   // Só lê quem não tem cargo que decide: o CURATOR, sozinho ou junto de um
   // SENDER (que envia, mas não aprova). Com CHECKER na lista, decide. A filial
   // também decide: o back-end só devolve a ela os documentos que ela enviou.
@@ -142,7 +138,6 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
               : (result.status as "approved" | "rejected"),
         submittedBy: result.submittedBy,
         reenvio: result.result.reenvio,
-        liberadoPeloMl: result.liberadoPeloMl,
       })),
     [dbResults],
   )
@@ -194,7 +189,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    * salto sem explicação no dia do deploy — `fechar` guarda o acumulado, então
    * cancelar e voltar não perde nada (ver docs/tempo-de-revisao-desenho.md).
    */
-  const solicitarDecisao = (decisao: "aprovado" | "rejeitado", encaminharMedico?: boolean) => {
+  const solicitarDecisao = (decisao: "aprovado" | "rejeitado") => {
     if (isReadOnly || !selectedResult) return
     const result = selectedResult
     reviewTimer.fechar(result.id)
@@ -204,7 +199,6 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
       cpf: result.cpf,
       modo: "decisao",
       decisao,
-      ...(decisao === "aprovado" && encaminharMedico === false ? { encaminharMedico: false } : {}),
       ia: decisaoDaIA(result.result),
       exames: examesDoResultado(result.result),
     })
@@ -239,10 +233,10 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    * persistido depois. Lança se a decisão falhar: o diálogo continua aberto
    * com tudo marcado.
    */
-  const confirmarDecisao = async ({ parecer, rejeicao, aprovacao }: DecisaoConfirmada) => {
+  const confirmarDecisao = async ({ parecer, rejeicao, aprovacao, encaminharMedico }: DecisaoConfirmada) => {
     const alvo = feedbackAlvo
     if (!alvo) return
-    if (alvo.decisao === "aprovado") await handleAprovar(alvo.documentId, aprovacao?.motivo, alvo.encaminharMedico)
+    if (alvo.decisao === "aprovado") await handleAprovar(alvo.documentId, aprovacao?.motivo, encaminharMedico)
     else await handleRejeitar(alvo.documentId, rejeicao)
 
     // Decisão gravada: fecha o diálogo e o modal de detalhes que ficou atrás.
@@ -275,9 +269,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
 
   // `approvalReason` é opcional: o modal de decisão só manda texto quando o
   // revisor libera o que a IA rejeitou por motivo externo.
-  // `encaminharMedico` false: aprovar sem encaminhar ao médico, só no documento que o ML liberou (11/12/2026). O
-  // back-end confere de novo e recusa (422/409) se o ML não liberou ou se a sugestão está sendo recalculada.
-  const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico?: boolean) => {
+  // `encaminharMedico`: o checkbox "Deseja encaminhar para análise médica" do diálogo de aprovação (STC-1286). O ML
+  // roda depois da aprovação de qualquer jeito; a escolha só vale se ele liberar o documento.
+  const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico = false) => {
     const reviewTiming = reviewTimer.encerrar(id)
     // Aberto pelo link fora da página carregada, o documento não está na lista: vale o que está no modal. Sem isto
     // a decisão ia só com quem revisou e quando, e o back-end substituía o payload inteiro (11/12/2026).
@@ -296,7 +290,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
         body: JSON.stringify({
           validation_status: "validated",
           approval_reason: approvalReasonNormalized,
-          ...(encaminharMedico === false ? { encaminhar_medico: false } : {}),
+          encaminhar_medico: encaminharMedico,
           ...(reviewTiming ? { review_timing: reviewTiming } : {}),
           result_payload: {
             ...(result?.result || {}),
@@ -308,16 +302,6 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
       })
       const text = await response.text().catch(() => "")
       console.info("[CHECAGEM] Resposta aprovação", { status: response.status, ok: response.ok, body: text })
-      if (!response.ok && encaminharMedico === false) {
-        // Recusado: nada foi gravado. O diálogo fica aberto, e o revisor pode aprovar encaminhando.
-        let detalhe = "Não foi possível aprovar sem encaminhar ao médico."
-        try {
-          detalhe = JSON.parse(text)?.detail || detalhe
-        } catch {}
-        toast.error(detalhe)
-        await refresh(true)
-        throw new Error(detalhe)
-      }
       await refresh(true)
     } catch (error) {
       console.error("[CHECAGEM] Falha ao aprovar documento", error)
@@ -584,8 +568,6 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           }
         }}
         result={selectedResult}
-        liberadoPeloMl={sugestaoDoMl.liberado}
-        sugestaoMlCalculando={sugestaoDoMl.calculando}
         entreDocumentos={
           indiceAtual >= 0
             ? {

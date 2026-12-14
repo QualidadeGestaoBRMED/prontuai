@@ -1,17 +1,23 @@
 """
-ML_Exams logo após o envio da clínica e "Aprovar sem encaminhar ao médico" na Checagem (11/12/2026).
+"Deseja encaminhar para análise médica" no modal de aprovação da Checagem (STC-1286, 11/12/2026).
 
-  * o documento da clínica entra na fila da conduta assim que é gravado, menos o que a IA rejeitou;
-  * a fila guarda a conduta que vale para o documento (documento_conduta_ml), da qual sai a etiqueta da Checagem;
-  * só o que o ML liberou (LIBERADO, sem regra que exija reter) pode ser aprovado sem encaminhar ao médico; a decisão
-    "Liberado" fica gravada como do revisor (origem 'checagem') e o documento não vai à fila do médico;
-  * aprovar normalmente continua encaminhando ao médico.
+  * o ML_Exams roda depois da aprovação, com o checkbox marcado ou não; no envio da clínica, só com a chave
+    CONDUTA_NO_ENVIO (desligada por padrão);
+  * a escolha do revisor é gravada na aprovação (documents.encaminhar_medico), e só nela;
+  * na fila do médico, o que o ML liberou só entra com o checkbox marcado (e então entra mesmo sem alteração);
+    desmarcado, não entra. O que o ML não liberou segue a regra de sempre, marcado ou não: entra com alteração;
+  * a fila guarda a conduta que vale para o documento (documento_conduta_ml), da qual sai o "liberado pelo ML".
+
+Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
+
+    PYTHONPATH=back-end pytest back-end/tests/test_encaminhar_analise_medica.py -q --noconftest
 """
 import asyncio
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks
 
 from app.models.document import DocumentUpdate
 from app.models.user import UserRole
@@ -22,30 +28,27 @@ LIBERADO = {"situacao_aso": "LIBERADO", "acao_obrigatoria": None, "motivo_sem_su
 
 
 class BancoDaChecagem(BancoDoPatch):
-    def __init__(self, doc, conduta_ml=None):
+    def __init__(self, doc):
         super().__init__(doc)
-        self.conduta_ml = conduta_ml
         self.decisoes = []
-
-    def obter_conduta_ml(self, document_id):
-        return self.conduta_ml
 
     def registrar_conduta_decisao(self, **kwargs):
         self.decisoes.append(kwargs)
         return {"id": 1}
 
 
-def aprovar(monkeypatch, conduta_ml, encaminhar_medico, pendente=False):
-    banco = BancoDaChecagem(documento_do_patch(uploaded_by_user_id="clinica"), conduta_ml)
+def decidir(monkeypatch, validation_status, encaminhar_medico):
+    banco = BancoDaChecagem(documento_do_patch(uploaded_by_user_id="clinica"))
     documents = carregar(monkeypatch, "app.api.v1.documents", banco)
     enfileirados = []
     monkeypatch.setattr(documents.fila_conduta, "CONDUTA_NA_APROVACAO", True)
+    monkeypatch.setattr(documents.fila_conduta.user_db, "pedir_recalculo_conduta", lambda _id: None, raising=False)
     monkeypatch.setattr(documents.fila_conduta.fila, "enfileirar", enfileirados.append)
-    monkeypatch.setattr(documents.fila_conduta.fila, "pendente", lambda _id: pendente)
     asyncio.run(
         documents.update_document(
             document_id="doc1",
-            payload=DocumentUpdate(validation_status="validated", encaminhar_medico=encaminhar_medico),
+            payload=DocumentUpdate(validation_status=validation_status, encaminhar_medico=encaminhar_medico,
+                                   rejection_reason="ilegível" if validation_status == "rejected" else None),
             background_tasks=BackgroundTasks(),
             current_user=usuario("revisora", UserRole.CHECKER),
         )
@@ -53,48 +56,27 @@ def aprovar(monkeypatch, conduta_ml, encaminhar_medico, pendente=False):
     return banco, enfileirados
 
 
-def test_sem_encaminhar_grava_a_decisao_do_revisor_e_nao_vai_ao_medico(monkeypatch):
-    banco, enfileirados = aprovar(monkeypatch, LIBERADO, encaminhar_medico=False)
+@pytest.mark.parametrize("encaminhar", [False, True, None])
+def test_aprovar_grava_a_escolha_e_sempre_calcula_a_conduta(monkeypatch, encaminhar):
+    """Marcado ou não, o ML roda depois da aprovação: é ele que diz se a escolha vale. Ninguém decide a conduta pelo
+    médico na Checagem (a decisão 'checagem' do "Aprovar sem encaminhar" saiu)."""
+    banco, enfileirados = decidir(monkeypatch, "validated", encaminhar)
     assert banco.gravado["validation_status"] == "validated"
-    (decisao,) = banco.decisoes
-    assert decisao["origem"] == "checagem"
-    assert decisao["situacao_final"] == "LIBERADO" and decisao["situacao_sugerida"] == "LIBERADO"
-    # Fora da concordância médico × modelo (só o médico concorda ou não) e fora do shadow (o revisor viu a sugestão).
-    assert decisao["concordou_com_sugestao"] is None and decisao["sugestao_exibida"] is True
-    assert decisao["user_email"] == "revisora@grupobrmed.com.br"
-    # Já decidido: nada de recalcular a conduta para o médico.
-    assert enfileirados == []
-
-
-@pytest.mark.parametrize("conduta_ml", [
-    None,  # a fila ainda não calculou
-    {"situacao_aso": "LIBERADO_COM_ENCAMINHAMENTO", "acao_obrigatoria": None},
-    {"situacao_aso": "LIBERADO", "acao_obrigatoria": "reter_aso"},  # a regra exige reter
-    {"situacao_aso": None, "acao_obrigatoria": None, "motivo_sem_sugestao": "CONFIANCA_BAIXA"},
-])
-def test_sem_encaminhar_so_no_que_o_ml_liberou(monkeypatch, conduta_ml):
-    with pytest.raises(HTTPException) as erro:
-        aprovar(monkeypatch, conduta_ml, encaminhar_medico=False)
-    assert erro.value.status_code == 422
-
-
-def test_sem_encaminhar_espera_o_recalculo(monkeypatch):
-    with pytest.raises(HTTPException) as erro:
-        aprovar(monkeypatch, LIBERADO, encaminhar_medico=False, pendente=True)
-    assert erro.value.status_code == 409
-
-
-@pytest.mark.parametrize("encaminhar", [None, True])
-def test_aprovar_normal_encaminha_ao_medico(monkeypatch, encaminhar):
-    banco, enfileirados = aprovar(monkeypatch, LIBERADO, encaminhar_medico=encaminhar)
-    assert banco.decisoes == []
+    assert banco.gravado["encaminhar_medico"] is encaminhar
     assert enfileirados == ["doc1"]
+    assert banco.decisoes == []
+
+
+def test_rejeitar_nao_grava_escolha_nem_calcula(monkeypatch):
+    banco, enfileirados = decidir(monkeypatch, "rejected", True)
+    assert banco.gravado["encaminhar_medico"] is None
+    assert enfileirados == []
 
 
 @pytest.mark.parametrize("status, entra", [
     ("pending", True), ("validated", True), ("rejected", False), ("reenvio", False), (None, False),
 ])
-def test_envio_da_clinica_entra_na_fila_menos_o_rejeitado(monkeypatch, status, entra):
+def test_envio_com_a_chave_entra_na_fila_menos_o_rejeitado(monkeypatch, status, entra):
     from app.api import v1_brmed
 
     enfileirados = []
@@ -112,6 +94,66 @@ def test_envio_sem_a_chave_nao_entra_na_fila(monkeypatch):
     monkeypatch.setattr(v1_brmed, "_enfileirar_conduta", enfileirados.append)
     v1_brmed._enfileirar_conduta_no_envio("doc1", "pending")
     assert enfileirados == []
+
+
+def test_chave_do_envio_vem_desligada(monkeypatch):
+    """O ML no envio saiu (STC-1286): sem a variável, o documento da clínica só calcula a conduta na aprovação."""
+    import importlib
+
+    from app.api import v1_brmed
+
+    monkeypatch.delenv("CONDUTA_NO_ENVIO", raising=False)
+    try:
+        assert importlib.reload(v1_brmed).CONDUTA_NO_ENVIO is False
+    finally:
+        importlib.reload(v1_brmed)
+
+
+class BancoDaFilaDoMedico:
+    """Caminho em memória da fila `medico`: quem o ML liberou e quem foi calculado sem alteração."""
+
+    def __init__(self, liberados=(), sem_alteracao=()):
+        self.liberados, self.sem_alteracao = set(liberados), set(sem_alteracao)
+
+    def documentos_liberados_pelo_ml(self, ids):
+        return {i for i in ids if i in self.liberados}
+
+    def documentos_sem_alteracao(self, ids):
+        return {i for i in ids if i in self.sem_alteracao}
+
+    def decisoes_por_documento(self, ids):
+        return {}
+
+
+def _aprovado(did, encaminhar_medico):
+    return SimpleNamespace(
+        id=did, clinic_id="c1", filename="a.pdf", cpf="", uploaded_by_user_email="", result_payload={},
+        validation_status="validated", reviewed_by="rev@x", reviewed_at=datetime(2026, 12, 11, 12),
+        uploaded_at=datetime(2026, 12, 11), updated_at=datetime(2026, 12, 11), encaminhar_medico=encaminhar_medico,
+    )
+
+
+def test_fila_do_medico_segue_o_checkbox_so_no_liberado_pelo_ml(monkeypatch):
+    from tests.test_filtro_data_envio import carregar as carregar_documents
+
+    banco = BancoDaFilaDoMedico(
+        liberados={"lib_marcado", "lib_desmarcado", "lib_antigo", "lib_desmarcado_com_alteracao"},
+        sem_alteracao={"lib_marcado", "lib_desmarcado", "lib_antigo", "nao_lib_sem_alt_marcado"},
+    )
+    mod = carregar_documents(monkeypatch, banco)
+    docs = [
+        _aprovado("lib_marcado", True),  # liberado e marcado: vai, mesmo sem alteração
+        _aprovado("lib_desmarcado", False),  # liberado e desmarcado: não vai
+        _aprovado("lib_desmarcado_com_alteracao", False),  # nem com alteração
+        _aprovado("lib_antigo", None),  # aprovado antes do checkbox: conta como marcado
+        _aprovado("nao_lib_com_alt_desmarcado", False),  # não liberado: regra de sempre, marcado ou não
+        _aprovado("nao_lib_sem_alt_marcado", True),  # não liberado e sem alteração: fora, mesmo marcado
+    ]
+    pagina = mod._in_memory_paged_documents(
+        docs, page=1, page_size=20, queue=mod.DocumentQueue.MEDICO, status_filter=None, search=None,
+        sort_by="reviewed_at", sort_dir="desc",
+    )
+    assert sorted(d.id for d in pagina["items"]) == ["lib_antigo", "lib_marcado", "nao_lib_com_alt_desmarcado"]
 
 
 def _rodar_fila(monkeypatch, saida):

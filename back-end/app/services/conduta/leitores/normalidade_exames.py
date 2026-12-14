@@ -576,6 +576,10 @@ def _valor_colado(p: Parametro, jan: str) -> Optional[tuple[float, str, int, int
         return None
     if not m or re.match(r"\s*(?:A|ATE|-)\s*\d", jan[m.end(1):]):
         return None
+    # "BILIRRUBINA TOTAL: 1 DIA: ATE 5,1 MG/DL" (tabela de recém-nascido): o número seguido de dia, mês ou ano é a
+    # idade da linha da tabela, não o resultado (staging, 11/12/2026: bilirrubina de 1 mg/dL lida da referência).
+    if re.match(r"\s*(?:ANOS?|DIAS?|MES(?:ES)?|HORAS?|SEMANAS?)\b", jan[m.end(1):]):
+        return None
     # "BASTONETES 08 0/MM3": o "%" lido como 8 depois do zero. E o "%" de verdade em parâmetro que não é percentual é
     # outro exame ("HEMOGLOBINA ... RESULTADO 5,3 %" é a glicada).
     # Creatinina inteira ("CREATININA 1 VALOR DE REFERENCIA") é chamada de nota, não resultado.
@@ -1263,11 +1267,15 @@ _RX_TETO_PARA_ADULTO = re.compile(r"(?:<|INFERIOR A|MENOR QUE)\s*(\d+(?:[.,]\d+)
 _RX_19A = re.compile(r"(?<!-\s)(?<!-)\b(?:1[89]|20)A\s+COM JEJUM\s*(?:<|INFERIOR A|MENOR QUE)\s*(\d+(?:[.,]\d+)?)")
 _RX_AMD_SEXO = re.compile(r"(FEMININO|MASCULINO)\W{0,4}>?\s*1[7-9]A\d{1,2}M\d{1,2}D\W{0,3}(?:ATE|A1A|ALE)\s*(\d+(?:[.,]\d+)?)")
 _RX_AMD = re.compile(r">\s*1[7-9]A\d{1,2}M\d{1,2}D\W{0,3}(?:ATE|A1A|ALE)\s*(\d+(?:[.,]\d+)?)")
+# Tabela de bilirrubinas com direta e total por faixa etária: "CRIANCAS, ADOLESCENTES E ADULTOS BILIRRUBINA DIRETA ATE 0,4
+# MG/DL BILIRRUBINA TOTAL ATE 1,2 MG/DL" (staging, 11/12/2026).
+_RX_BILIRRUBINA_TOTAL_ADULTO = re.compile(
+    r"\bADULTOS?\b(?:(?!BILIRRUBINA TOTAL|RECEM).){0,80}?BILIRRUBINA TOTAL\W{0,4}(?:ATE|<|INFERIOR A|MENOR QUE)\s*(\d+(?:[.,]\d+)?)")
 
 
 def _faixa_linha_adulto(p: Parametro, texto: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
     cands = []
-    for rx in (_RX_TETO_PARA_ADULTO, _RX_19A, _RX_AMD):
+    for rx in (_RX_TETO_PARA_ADULTO, _RX_19A, _RX_AMD) + ((_RX_BILIRRUBINA_TOTAL_ADULTO,) if p.chave == "bilirrubina" else ()):
         m = rx.search(texto)
         if m:
             cands.append(_numero(m.group(1)))
@@ -1548,6 +1556,38 @@ def _sem_historico(jan: str) -> str:
 
 # Nome partido pela coluna do resultado: "TRANSAMINASE 18 U/L INFERIOR OU IGUAL 40 U/L OXALACETICA - TGO" (laboratório
 # de Duque de Caxias, pente fino do Breno, 01/12). Troca os dois pedaços de lugar, com o mesmo tamanho de texto.
+# Laudo que dá o título "Bilirrubinas" e lista "Direta / Indireta / Total" sem repetir o nome: "BILIRRUBINAS AMOSTRA
+# SORO ... RESULTADO DIRETA.. 0,10 MG/DL INDIRETA 0,20 MG/DL TOTAL... 0,30 MG/DL VALORES DE REFERENCIA". O nome
+# "Bilirrubina total" só aparece na referência ("1 dia: até 5,1"). O rótulo "Total" vale como o nome, só antes da
+# referência do bloco (staging, 11/12/2026).
+_RX_BILIRRUBINAS_TOTAL = re.compile(
+    r"(?<![A-Z0-9])BILIRRUBINAS(?![A-Z0-9])(?:(?!REFERENCIA|BILIRRUBINA)[^#]){0,250}?(?<![A-Z0-9])(TOTAL\W{0,6})(?=\d)")
+
+
+class _NomeNoBloco:
+    """O rótulo "Total" do bloco no lugar do nome do parâmetro: mesma interface usada do `re.Match` em `_ler`."""
+
+    def __init__(self, m: re.Match):
+        self._a, self._b = m.span(1)
+
+    def start(self) -> int:
+        return self._a
+
+    def end(self) -> int:
+        return self._b
+
+    def span(self) -> tuple[int, int]:
+        return self._a, self._b
+
+
+def _nomes_no_texto(chave: str, norm: str) -> list:
+    achados = list(_RX_NOME[chave].finditer(norm))
+    if chave == "bilirrubina":
+        achados += [_NomeNoBloco(m) for m in _RX_BILIRRUBINAS_TOTAL.finditer(norm)]
+        achados.sort(key=lambda m: m.start())
+    return achados
+
+
 _RX_TRANSAMINASE_PARTIDA = re.compile(r"\bTRANSAMINASE (\d[^A-Z]{0,12}U\s?/\s?L\b.{0,45}?) (OXALACETICA|PIRUVICA)\b")
 
 
@@ -1600,7 +1640,7 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
     donos = {f: {k for k in PARAMETROS if _RX_NOME[k].match(norm, f)} for f in fronteiras}
     leituras: dict[str, Leitura] = {}
     for chave, p in PARAMETROS.items():
-        for m in _RX_NOME[chave].finditer(norm):
+        for m in _nomes_no_texto(chave, norm):
             if p.exclui_antes and norm[max(0, m.start() - 20):m.start()].rstrip().endswith(p.exclui_antes):
                 continue
             if chave == "creatinina" and _RX_CONTEXTO_TOXICOLOGICO.search(norm, max(0, m.start() - 250), m.end() + 150):

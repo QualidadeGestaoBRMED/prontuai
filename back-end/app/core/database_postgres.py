@@ -1412,6 +1412,7 @@ class PostgresUserDatabase:
             archived_at=_as_utc(getattr(model, "archived_at", None)),
             reenvio_de=getattr(model, "reenvio_de", None),
             origem=getattr(model, "origem", None),
+            encaminhar_medico=getattr(model, "encaminhar_medico", None),
             storage_filename=(getattr(model, "file_path", None) or "").rsplit("/", 1)[-1] or None,
             created_at=_as_utc(model.created_at),
             updated_at=_as_utc(model.updated_at)
@@ -1653,8 +1654,8 @@ class PostgresUserDatabase:
                     )
                     .exists()
                 )
-                # Aprovado na Checagem sem encaminhar ao médico (o ML liberou; 11/12/2026): a decisão já está tomada,
-                # pelo revisor, e o documento não vai à fila do médico.
+                # Decisão "Liberado" do revisor gravada pelo "Aprovar sem encaminhar" de 11/12/2026 (antes do checkbox):
+                # já decidido, não vai à fila do médico.
                 sem_medico = (
                     session.query(CondutaDecisaoModel.id)
                     .filter(
@@ -1665,10 +1666,11 @@ class PostgresUserDatabase:
                 )
                 # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
                 # ele não passou pela Checagem e foi o médico que pediu a análise.
-                # Liberado pelo ML e aprovado pelo revisor sem a decisão da Checagem: o revisor escolheu encaminhar ao
-                # médico (11/12/2026). Entra mesmo sem alteração, que é o caso comum do que o ML libera; senão o
-                # "encaminhar" deixava o documento sem destino, nem decidido nem na fila.
-                encaminhado_apesar_de_liberado = (
+                # "Deseja encaminhar para análise médica" (11/12/2026): o que o ML liberou só vai ao médico se o
+                # revisor marcou o checkbox ao aprovar, e então vai mesmo sem alteração (o caso comum do que o ML
+                # libera). Desmarcado, não vai. NULL (aprovado antes do checkbox) conta como marcado. O que o ML não
+                # liberou segue a regra de sempre, marcado ou não: vai ao médico se tiver alteração.
+                liberado_pelo_ml = (
                     session.query(DocumentoCondutaMlModel.document_id)
                     .filter(
                         DocumentoCondutaMlModel.document_id == DocumentModel.id,
@@ -1683,7 +1685,10 @@ class PostgresUserDatabase:
                         and_(
                             DocumentModel.validation_status == "validated",
                             DocumentModel.reviewed_by.isnot(None),
-                            or_(~sem_alteracao, encaminhado_apesar_de_liberado),
+                            or_(
+                                and_(liberado_pelo_ml, DocumentModel.encaminhar_medico.isnot(False)),
+                                and_(~liberado_pelo_ml, ~sem_alteracao),
+                            ),
                             ~sem_medico,
                         ),
                     )
@@ -2521,7 +2526,8 @@ class PostgresUserDatabase:
         content_hash: Optional[str] = None,
         uploaded_by_user_email: Optional[str] = None,
         review_timing: Optional[dict] = None,
-        rejection_codes: Optional[List[dict]] = None
+        rejection_codes: Optional[List[dict]] = None,
+        encaminhar_medico: Optional[bool] = None
     ) -> Document:
         """Atualiza documento.
 
@@ -2582,6 +2588,8 @@ class PostgresUserDatabase:
                 doc_model.reviewed_at = reviewed_at
             if approval_reason is not None:
                 doc_model.approval_reason = approval_reason
+            if encaminhar_medico is not None:
+                doc_model.encaminhar_medico = encaminhar_medico
             if rejection_reason is not None:
                 doc_model.rejection_reason = rejection_reason
             if rejection_codes is not None:
@@ -2875,6 +2883,24 @@ class PostgresUserDatabase:
         session = self._get_session()
         try:
             return self._decisoes_por_documento(session, document_ids)
+        finally:
+            session.close()
+
+    def documentos_liberados_pelo_ml(self, document_ids: list[str]) -> set[str]:
+        """Dos documentos dados, os que o ML liberou (LIBERADO, sem regra que exija reter): na fila do médico, só vão
+        se o revisor marcou "Deseja encaminhar para análise médica"."""
+        if not document_ids:
+            return set()
+        session = self._get_session()
+        try:
+            linhas = (
+                session.query(DocumentoCondutaMlModel.document_id)
+                .filter(DocumentoCondutaMlModel.document_id.in_(document_ids),
+                        DocumentoCondutaMlModel.situacao_aso == "LIBERADO",
+                        DocumentoCondutaMlModel.acao_obrigatoria.is_(None))
+                .all()
+            )
+            return {d for (d,) in linhas}
         finally:
             session.close()
 
