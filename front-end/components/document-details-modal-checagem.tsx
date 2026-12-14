@@ -3,26 +3,35 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogPortal,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
+import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
-import ExamesComparativoTable, { ExamesComparativoTableProps, motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
+import type { DivergenciaPagina } from "@/types/localizacao"
+import { ParametroLido } from "@/types/normalidade"
+import { motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
+import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
-import { TagNovo } from "@/components/tag-novo"
-import { carregarTextoDocumento, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
+import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
+import { authFetch } from "@/lib/auth-fetch"
+import { API_ENDPOINTS } from "@/lib/config"
 import { AvisoDeReenvio, EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { TagReenvio } from "@/components/tag-reenvio"
+import { centralizarDepoisDoPdf } from "@/lib/rolagem"
 
 // O que o destaque no PDF aponta: um exame (previsto no BRNET ou além do
 // previsto) ou um campo da Checklist de Campos.
@@ -46,10 +55,14 @@ function ItemChecklist({
   onLocalizar: () => void
 }) {
   // Como a lista de exames: ao passar de campo em campo pelo botão do PDF, a
-  // checklist rola até o campo em foco.
+  // checklist rola até o campo em foco; o clique no próprio campo não rola.
   const botao = useRef<HTMLButtonElement>(null)
+  const clicado = useRef(false)
   useEffect(() => {
-    if (selecionado) botao.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    const doClique = clicado.current
+    clicado.current = false
+    if (!selecionado || doClique) return
+    centralizarDepoisDoPdf(() => botao.current)
   }, [selecionado])
   if (!localizavel) {
     return <div className="flex items-center justify-between gap-2 rounded border px-3 py-2">{children}</div>
@@ -58,7 +71,10 @@ function ItemChecklist({
     <button
       ref={botao}
       type="button"
-      onClick={onLocalizar}
+      onClick={() => {
+        clicado.current = true
+        onLocalizar()
+      }}
       aria-pressed={selecionado}
       title="Ver no documento"
       className={cn(
@@ -71,13 +87,26 @@ function ItemChecklist({
   )
 }
 
-function ConteudoCampo({ item }: { item: FieldCheck }) {
+function ConteudoCampo({ item, aviso }: { item: FieldCheck; aviso?: ReactNode }) {
+  // ASO não encontrado é aviso (âmbar), não só um campo vazio: sem o ASO a conduta não se lê do documento.
+  // Não muda o status nem a decisão; quem decide é o revisor.
+  const avisoAso = item.field === "aso" && !item.found
   return (
     <>
-      <span className="text-sm">{item.label}</span>
+      <span className={cn("flex items-center gap-1.5 text-sm", avisoAso && "font-medium text-amber-800")}>
+        {item.label}
+        {aviso}
+      </span>
       <Badge
         variant="secondary"
-        className={item.found ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}
+        title={avisoAso ? "O título do ASO (Atestado de Saúde Ocupacional) não foi encontrado no documento" : undefined}
+        className={
+          item.found
+            ? "bg-emerald-100 text-emerald-700"
+            : avisoAso
+              ? "bg-amber-100 text-amber-800"
+              : "bg-slate-100 text-slate-600"
+        }
       >
         {item.found ? "Encontrado" : "Não encontrado"}
       </Badge>
@@ -127,76 +156,6 @@ function todasAsPaginas(pessoa: OutraPessoa): number[] {
   return paginas.sort((a, b) => a - b)
 }
 
-/**
- * Os exames da comparação em duas partes, na linguagem de quem confere a grade
- * do BRNET: os **previstos no BRNET** (o que está na timeline do atendimento) e,
- * numa seção à parte e fechada, os que vieram no prontuário **além do previsto**.
- * Antes ficava tudo numa tabela só ("Comparação Detalhada"), e o "Extra no OCR"
- * no meio dos previstos confundia a conferência.
- *
- * A seção dos além do previsto abre sozinha quando o destaque no PDF chega num
- * deles (pelo botão que passa de exame em exame), para a linha selecionada não
- * ficar escondida. Abre já no render em que o destaque chega, e não num efeito
- * depois: a tabela rola até a linha em seguida, e a linha precisa estar à vista.
- */
-function ExamesDaComparacao({
-  tabela,
-  localizar,
-}: {
-  tabela: TabelaComparacaoItem[]
-  localizar?: ExamesComparativoTableProps["localizar"]
-}) {
-  const previstos = tabela.filter((item) => item.status !== "extra_no_ocr")
-  const alem = tabela.filter((item) => item.status === "extra_no_ocr")
-  const [alemAberto, setAlemAberto] = useState(false)
-  const ativo = localizar?.ativo?.exame
-  const [ativoAnterior, setAtivoAnterior] = useState(ativo)
-  if (ativo !== ativoAnterior) {
-    setAtivoAnterior(ativo)
-    if (ativo && alem.some((item) => item.exame === ativo)) setAlemAberto(true)
-  }
-
-  return (
-    <div>
-      <h4 className={cn("font-semibold", localizar ? "mb-1" : "mb-3")}>Exames previstos no BR NET</h4>
-      {localizar && (
-        <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
-          Clique no exame para vê-lo no documento.
-          <TagNovo />
-        </p>
-      )}
-      {previstos.length > 0 && (
-        <div className="mb-4">
-          <ExamesComparativoTable tabela={previstos} mostrarEvidencia localizar={localizar} />
-        </div>
-      )}
-      {alem.length > 0 && (
-        <details
-          className="mb-6 rounded-lg border"
-          open={alemAberto}
-          onToggle={(e) => setAlemAberto(e.currentTarget.open)}
-        >
-          <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-            Exames além do previsto no BR NET ({alem.length})
-            <span className="block text-xs font-normal text-muted-foreground">
-              Vieram no prontuário, mas não estão previstos no BR NET para este atendimento.
-            </span>
-          </summary>
-          <div className="border-t px-1 pb-1">
-            <ExamesComparativoTable
-              tabela={alem}
-              mostrarEvidencia
-              localizar={localizar}
-              rotuloColunaExame="Exame no prontuário"
-              rotuloExtra="Além do previsto"
-            />
-          </div>
-        </details>
-      )}
-    </div>
-  )
-}
-
 interface DocumentDetailsModalChecagemProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -208,6 +167,11 @@ interface DocumentDetailsModalChecagemProps {
    */
   onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
   onViewDocument?: () => void
+  /**
+   * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
+   * da lista) as setas não aparecem. `onAnterior`/`onProximo` ausentes = ponta da lista.
+   */
+  entreDocumentos?: { posicao: number; total: number; onAnterior?: () => void; onProximo?: () => void }
   documentUrl?: string | null
   /**
    * O PDF já baixado. O visualizador lê os bytes daqui; a URL fica para o
@@ -237,6 +201,7 @@ export function DocumentDetailsModalChecagem({
   result,
   onSolicitarDecisao,
   onViewDocument,
+  entreDocumentos,
   documentUrl,
   documentBlob,
   onAbrirPdfExterno,
@@ -247,8 +212,82 @@ export function DocumentDetailsModalChecagem({
   // Atalho "clicar no exame e ir até ele no PDF". Os hooks vêm antes do
   // `return null` abaixo: a ordem deles não pode depender de haver documento.
   const localizacoes = useLocalizacoes(open ? result?.id : null)
-  const [destaque, setDestaque] = useState<(Destaque & { alvo: Alvo; indice: number }) | null>(null)
+  // Em que página o CPF ou o nome não bate (11/12/2026): embaixo do campo, na Checklist.
+  const divergencias = useDivergenciasPagina(open ? result?.id : null)
+  // Sobe a cada correção do revisor: a coluna Normalidade relê o documento com o valor corrigido.
+  const [versaoNormalidade, setVersaoNormalidade] = useState(0)
+  const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
+  // O revisor corrige o valor que o OCR leu errado (10/12/2026). Vale na Checagem, na tela do médico e na conduta.
+  const corrigirValor = async (
+    parametro: ParametroLido,
+    mudanca: { valor?: number | null; situacao?: "normal" | null },
+  ): Promise<string | null> => {
+    if (!result?.id) return "Documento indisponível."
+    try {
+      const resposta = await authFetch(API_ENDPOINTS.DOCUMENT_NORMALIDADE_CORRECAO(result.id), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parametro: parametro.chave, ...mudanca }),
+      })
+      if (!resposta.ok) {
+        const corpo = await resposta.json().catch(() => null)
+        return typeof corpo?.detail === "string" ? corpo.detail : "Não foi possível salvar a correção."
+      }
+      setVersaoNormalidade((v) => v + 1)
+      return null
+    } catch {
+      return "Não foi possível salvar a correção."
+    }
+  }
+  // `parametro` quando o destaque é um valor da coluna Normalidade.
+  const [destaque, setDestaque] = useState<
+    (Destaque & { alvo: Alvo; indice: number; parametro?: string }) | null
+  >(null)
   useEffect(() => setDestaque(null), [result?.id])
+
+  // Ao passar de um documento para outro (setas), mostra um esqueleto por um instante: a
+  // troca é imediata e, sem sinal, a revisora não percebe que a página mudou. O tempo é
+  // curto de propósito: o esqueleto avisa a troca, não espera nenhum carregamento real.
+  const [trocando, setTrocando] = useState(false)
+  const idAnterior = useRef<string | undefined>(undefined)
+  const conteudoRef = useRef<HTMLDivElement | null>(null)
+  const idAtual = result?.id
+  useEffect(() => {
+    if (!open) {
+      idAnterior.current = undefined
+      setTrocando(false)
+      return
+    }
+    const anterior = idAnterior.current
+    idAnterior.current = idAtual
+    if (!anterior || !idAtual || anterior === idAtual) return
+    conteudoRef.current?.scrollTo({ top: 0 })
+    setTrocando(true)
+    const t = window.setTimeout(() => setTrocando(false), TROCA_MS)
+    return () => window.clearTimeout(t)
+  }, [open, idAtual])
+
+  // Setas do teclado vão ao documento anterior e ao próximo. Não valem enquanto o
+  // revisor digita, com outro diálogo aberto (decisão, parecer) ou com tecla de apoio.
+  const entreDocumentosRef = useRef(entreDocumentos)
+  entreDocumentosRef.current = entreDocumentos
+  useEffect(() => {
+    if (!open) return
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+      const alvo = e.target as HTMLElement | null
+      if (alvo?.closest("input, textarea, select, [contenteditable='true'], [role='slider']")) return
+      if (document.querySelectorAll("[role='dialog']").length > 1) return
+      const nav = entreDocumentosRef.current
+      const ir = e.key === "ArrowLeft" ? nav?.onAnterior : nav?.onProximo
+      if (!ir) return
+      e.preventDefault()
+      ir()
+    }
+    window.addEventListener("keydown", aoTeclar)
+    return () => window.removeEventListener("keydown", aoTeclar)
+  }, [open])
 
   if (!result) return null
   const showPreview = Boolean(documentUrl || documentLoading)
@@ -266,13 +305,47 @@ export function DocumentDetailsModalChecagem({
     if (!documentUrl && !documentLoading) onViewDocument?.()
   }
   // Clicar de novo no mesmo exame (ou campo) passa para a próxima ocorrência.
-  const irPara = (alvo: Alvo) => mostrarOcorrencia(alvo, destaque && ehOAlvo(alvo) ? destaque.indice + 1 : 0)
+  const irPara = (alvo: Alvo) =>
+    mostrarOcorrencia(alvo, destaque && ehOAlvo(alvo) && !destaque.parametro ? destaque.indice + 1 : 0)
+  // A página do aviso de divergência: leva à página, com o trecho (outra pessoa) ou o título do laudo marcado. O
+  // alvo é próprio, para o botão flutuante não oferecer as ocorrências do campo.
+  const irParaDivergencia = (d: DivergenciaPagina) => {
+    setDestaque({ pagina: d.pagina, caixas: d.caixas, alvo: { tipo: "campo", nome: `divergencia:${d.campo}` }, indice: -1, chave: Date.now() })
+    if (!documentUrl && !documentLoading) onViewDocument?.()
+  }
+  const itemDoCampo = (item: FieldCheck) => (
+    <ItemChecklist
+      key={item.field}
+      localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
+      selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
+      onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
+    >
+      <ConteudoCampo
+        item={item}
+        aviso={<AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} />}
+      />
+    </ItemChecklist>
+  )
+  // O valor lido na coluna Normalidade: leva ao número no laudo, com o nome do
+  // parâmetro marcado junto.
+  const irParaValor = (exame: string, parametro: ParametroLido) => {
+    if (!parametro.localizacao) return
+    setDestaque({
+      ...parametro.localizacao,
+      alvo: { tipo: "exame", nome: exame },
+      indice: -1,
+      parametro: parametro.chave,
+      chave: Date.now(),
+    })
+    if (!documentUrl && !documentLoading) onViewDocument?.()
+  }
   // O botão flutuante do visualizador: à esquerda, o exame (ou campo) entre os
   // que têm ocorrência no PDF, na mesma sequência da tela — exames na ordem da
-  // lista (previstos no BRNET, depois os além do previsto), campos na da
-  // Checklist; à direita, as ocorrências do
-  // trecho, quando há mais de uma.
+  // lista (previstos no BRNET, depois os além do previsto, com os de valor fora
+  // da faixa subindo como na tabela), campos na da Checklist; à direita, as
+  // ocorrências do trecho, quando há mais de uma (não no valor lido, que é um só).
   const fieldChecks = result.result.analysis_details?.field_checks ?? []
+  const tabela = Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : []
   // A pessoa achada no laudo de um exame aparece na linha do exame; as demais,
   // como item da Checklist de Campos.
   // Também a que está num exame e aparece em outra página, e, sem tabela de
@@ -283,7 +356,7 @@ export function DocumentDetailsModalChecagem({
   )
   const sequencia = (tipo: Alvo["tipo"]) =>
     tipo === "exame"
-      ? [...new Set(ordenarComparativo(Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : [], true).map((i) => i.exame))]
+      ? [...new Set(ordenarComparativo(tabela, true, normalidade.fase === "pronta" ? normalidade.porExame : undefined).map((i) => i.exame))]
           .filter((exame) => localizacoes.porExame[exame]?.length)
       : [...fieldChecks.map((c) => c.field), ...pessoasSemExame.map((p) => p.chave)].filter(
           (campo) => localizacoes.porCampo[campo]?.length,
@@ -310,7 +383,7 @@ export function DocumentDetailsModalChecagem({
         onProximo: () => mostrarOcorrencia(vizinho(1), 0),
       })
     }
-    const total = ocorrenciasDe(destaque.alvo)?.length ?? 0
+    const total = destaque.parametro ? 0 : ocorrenciasDe(destaque.alvo)?.length ?? 0
     if (total > 1) {
       navegacao.push({
         rotulo: `ocorrência ${destaque.indice + 1} de ${total}`,
@@ -321,13 +394,17 @@ export function DocumentDetailsModalChecagem({
       })
     }
   }
-  const localizar = Object.keys(localizacoes.porExame).length
-    ? {
-        porExame: Object.fromEntries(Object.entries(localizacoes.porExame).map(([exame, o]) => [exame, o.length])),
-        ativo: destaque?.alvo.tipo === "exame" ? { exame: destaque.alvo.nome, indice: destaque.indice } : null,
-        onLocalizar: (exame: string) => irPara({ tipo: "exame", nome: exame }),
-      }
-    : undefined
+  // Sempre ligado: o valor lido pode ter posição mesmo sem exame localizado; a
+  // dica "Clique no exame..." só aparece quando há o que clicar.
+  const localizar = {
+    porExame: Object.fromEntries(Object.entries(localizacoes.porExame).map(([exame, o]) => [exame, o.length])),
+    ativo:
+      destaque?.alvo.tipo === "exame"
+        ? { exame: destaque.alvo.nome, indice: destaque.indice, parametro: destaque.parametro }
+        : null,
+    onLocalizar: (exame: string) => irPara({ tipo: "exame", nome: exame }),
+    onLocalizarValor: irParaValor,
+  }
   const camposLocalizaveis = Object.keys(localizacoes.porCampo).length > 0
   const highlightLiberacao = (text?: string | null) => {
     if (!text) return null
@@ -405,13 +482,31 @@ export function DocumentDetailsModalChecagem({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
+          ref={conteudoRef}
+          aria-busy={trocando}
           className={cn(
             "p-4",
+            // Com as setas, sobra sempre uma faixa livre de 4rem de cada lado (no escuro) para elas.
+            // O `sm:max-w-[1600px]` do DialogContent vence o `max-w-4xl`, daí o `sm:!`.
+            // Com o documento, em tela larga, o modal é uma coluna: o meio (detalhes e documento) ocupa o que sobra
+            // entre o cabeçalho e o rodapé. Com 70vh fixos, em tela baixa (notebook com a barra do navegador) o
+            // documento empurrava Aprovar/Rejeitar para fora do modal (STC-1282).
             showPreview
-              ? "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl"
-              : "max-h-[90vh] max-w-4xl"
+              ? cn(
+                  "lg:flex lg:flex-col",
+                  entreDocumentos
+                    ? "!w-[calc(100vw-8rem)] !h-[94svh] !max-w-[calc(100vw-8rem)] !max-h-[94svh] rounded-2xl"
+                    : "!w-[96vw] !h-[94svh] !max-w-[96vw] !max-h-[94svh] rounded-2xl",
+                )
+              : cn("max-h-[90vh] max-w-4xl", entreDocumentos && "sm:!max-w-[min(1600px,calc(100vw-8rem))]")
           )}
+          // As setas ficam FORA do modal, no escuro dos lados: clicar nelas conta como clicar
+          // fora e fecharia o diálogo, então este caso é barrado aqui.
+          onInteractOutside={(e) => {
+            if ((e.target as HTMLElement | null)?.closest?.("[data-nav-documento]")) e.preventDefault()
+          }}
         >
+          {trocando && <EsqueletoDeTroca />}
           <DialogHeader className="pr-8">
             <div className="space-y-1">
               <DialogTitle className="text-2xl">
@@ -420,14 +515,20 @@ export function DocumentDetailsModalChecagem({
               <DialogDescription>{result.filename}</DialogDescription>
             </div>
             <div className="absolute top-4 right-12 flex items-center gap-2">
+              {entreDocumentos && (
+                <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                  {entreDocumentos.posicao} de {entreDocumentos.total}
+                </span>
+              )}
+              <BotaoCopiarLink documentoId={result.id} />
               <TagReenvio reenvio={result.result.reenvio} />
               {getStatusBadge(result)}
             </div>
           </DialogHeader>
 
           {showPreview ? (
-            <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <ScrollArea className="h-[70vh] pr-2">
+            <div className="flex flex-col gap-4 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+              <ScrollArea className="h-[70vh] pr-2 lg:h-full">
                 <div className="space-y-6">
               {/* Basic Information */}
               <div className="grid grid-cols-2 gap-4">
@@ -544,20 +645,10 @@ export function DocumentDetailsModalChecagem({
                     {camposLocalizaveis && (
                       <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                         Clique no campo para vê-lo no documento.
-                        <TagNovo />
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-2">
-                      {fieldChecks.map((item) => (
-                        <ItemChecklist
-                          key={item.field}
-                          localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                          selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                          onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                        >
-                          <ConteudoCampo item={item} />
-                        </ItemChecklist>
-                      ))}
+                      {fieldChecks.map(itemDoCampo)}
                       {pessoasSemExame.map((pessoa) => (
                         <ItemChecklist
                           key={pessoa.chave}
@@ -596,15 +687,17 @@ export function DocumentDetailsModalChecagem({
 
               <Separator />
 
-              {/* Exames previstos no BR NET e, à parte, os além do previsto */}
-              <ExamesDaComparacao
-                tabela={Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : []}
+              {/* Exames previstos no BR NET e, à parte, os além do previsto, com a coluna de normalidade */}
+              <ComparacaoDetalhada
+                tabela={tabela}
+                estado={normalidade}
                 localizar={localizar}
+                corrigir={somenteLeitura ? undefined : corrigirValor}
               />
                 </div>
               </ScrollArea>
 
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 lg:min-h-0">
                 <div className="flex items-center justify-between">
                   <h4 className="font-semibold">Documento</h4>
                   {documentUrl && (
@@ -620,7 +713,7 @@ export function DocumentDetailsModalChecagem({
                     </Button>
                   )}
                 </div>
-                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden">
+                <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
                   {documentUrl ? (
                     <VisualizadorPdf
                       arquivo={documentBlob ?? null}
@@ -759,20 +852,10 @@ export function DocumentDetailsModalChecagem({
                       {camposLocalizaveis && (
                         <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                           Clique no campo para vê-lo no documento.
-                          <TagNovo />
                         </p>
                       )}
                       <div className="grid grid-cols-2 gap-2">
-                        {fieldChecks.map((item) => (
-                          <ItemChecklist
-                            key={item.field}
-                            localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-                            selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-                            onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-                          >
-                            <ConteudoCampo item={item} />
-                          </ItemChecklist>
-                        ))}
+                        {fieldChecks.map(itemDoCampo)}
                         {pessoasSemExame.map((pessoa) => (
                           <ItemChecklist
                             key={pessoa.chave}
@@ -811,17 +894,19 @@ export function DocumentDetailsModalChecagem({
 
                 <Separator />
 
-                {/* Exames previstos no BR NET e, à parte, os além do previsto */}
-                <ExamesDaComparacao
-                  tabela={Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : []}
-                  localizar={localizar}
-                />
+                {/* Exames previstos no BR NET e, à parte, os além do previsto, com a coluna de normalidade */}
+                <ComparacaoDetalhada
+                tabela={tabela}
+                estado={normalidade}
+                localizar={localizar}
+                corrigir={somenteLeitura ? undefined : corrigirValor}
+              />
               </div>
             </ScrollArea>
           )}
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-between pt-4 border-t">
+          <div className="flex shrink-0 items-center justify-between pt-4 border-t">
             {onViewDocument && (
               <div className="flex gap-2">
                 {onViewDocument && (
@@ -882,6 +967,37 @@ export function DocumentDetailsModalChecagem({
             </div>
           </div>
         </DialogContent>
+      {open && entreDocumentos && (
+        <DialogPortal>
+          {/* Fora do conteúdo do diálogo, no escuro dos lados. O `pointer-events-auto` é
+              necessário porque o Radix desliga o clique no <body> enquanto o modal está aberto. */}
+          {[
+            { lado: "esquerda" as const, Icone: ChevronLeftIcon, acao: entreDocumentos.onAnterior, rotulo: "Documento anterior", dica: "Documento anterior (←)" },
+            { lado: "direita" as const, Icone: ChevronRightIcon, acao: entreDocumentos.onProximo, rotulo: "Próximo documento", dica: "Próximo documento (→)" },
+          ].map(({ lado, Icone, acao, rotulo, dica }) => (
+            <Button
+              key={lado}
+              data-nav-documento
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="pointer-events-auto fixed top-1/2 z-[60] size-11 -translate-y-1/2 rounded-full shadow-lg disabled:opacity-30"
+              style={{
+                // Meio da faixa livre: 4rem de cada lado, ou mais quando a tela passa de 1600px.
+                [lado === "esquerda" ? "left" : "right"]: showPreview
+                  ? "0.625rem"
+                  : "calc(max(4rem, (100vw - 1600px) / 2) / 2 - 1.375rem)",
+              }}
+              disabled={!acao}
+              onClick={acao}
+              aria-label={rotulo}
+              title={dica}
+            >
+              <Icone className="size-6" />
+            </Button>
+          ))}
+        </DialogPortal>
+      )}
       </Dialog>
 
     </>
@@ -924,6 +1040,43 @@ function EvidenciasExames({ tabela }: { tabela?: TabelaComparacaoItem[] }) {
           ),
         )}
       </ul>
+    </div>
+  )
+}
+
+/** Quanto o esqueleto fica na tela ao trocar de documento. */
+const TROCA_MS = 450
+
+/** Esqueleto do modal, no lugar do conteúdo durante a troca de documento. */
+function EsqueletoDeTroca() {
+  return (
+    <div
+      role="status"
+      aria-label="Carregando documento"
+      className="absolute inset-0 z-20 grid content-start gap-6 rounded-[inherit] bg-background p-4"
+    >
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12" />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <Skeleton className="h-20" />
+        <Skeleton className="h-20" />
+        <Skeleton className="h-20" />
+      </div>
+      <Skeleton className="h-24" />
+      <div className="grid grid-cols-2 gap-3">
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+        <Skeleton className="h-9" />
+      </div>
     </div>
   )
 }

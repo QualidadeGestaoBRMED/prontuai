@@ -1,0 +1,418 @@
+/*
+ * Tela do médico (Revisão do ASO). Cópia fiel do protótipo
+ * tela-medico-prontuai-v4.html: mesmas regras e valores, só escopadas em `.tm`
+ * para não vazar para o resto do app (os tokens têm nomes iguais aos do shadcn).
+ * As linhas marcadas "preflight" desfazem o reset do Tailwind onde o protótipo
+ * contava com o padrão do navegador.
+ */
+.tm {
+  color-scheme: light;
+  --radius: 10px;
+  --canvas: #F3F3F3;
+  --surface: #FFFFFF;
+  --foreground: #193B4F;
+  --primary: #193B4F;
+  --secondary: #007891;
+  --secondary-soft: #EEF6F8;
+  --secondary-line: #CFE5EA;
+  --muted: #DFE0E2;
+  --muted-fg: #767A7B;
+  --border: #BFC3C6;
+  --line: #E6E8EA;
+  --ring: rgba(0, 120, 145, .4);
+
+  --ok-bg: #d1fae5; --ok-fg: #047857; --ok-icon: #059669;
+  --bad-bg: #fee2e2; --bad-fg: #b91c1c; --bad-icon: #dc2626;
+  --warn-bg: #fef3c7; --warn-fg: #b45309; --warn-icon: #d97706;
+
+  /* body do protótipo (html, body { height: 100% }); aqui ocupa a área de
+     conteúdo do layout do ProntuAI, abaixo do cabeçalho e ao lado da barra lateral */
+  height: 100%;
+  margin: 0; background: var(--canvas); color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+}
+
+/* Dentro do modal o fundo é o do próprio Dialog (escurecido), não o cinza do protótipo. */
+.tm.tm-modal { background: transparent; }
+
+.tm *, .tm *::before, .tm *::after { box-sizing: border-box; }
+.tm button, .tm select, .tm textarea, .tm input { font: inherit; color: inherit; }
+.tm :focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 6px; }
+.tm svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tm .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tm .link { background: none; border: 0; padding: 0; color: var(--secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+.tm .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tm .badge { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 500; }
+.tm .badge.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.tm .badge.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.tm .badge.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.tm .badge svg.i { width: 12px; height: 12px; }
+.tm .eyebrow { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .05em; display: flex; align-items: center; gap: 8px; }
+.tm .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 8px; padding: 0 14px; cursor: pointer; font-size: 13px; font-weight: 500; border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.tm .btn:hover { border-color: var(--secondary); color: var(--secondary); }
+.tm .btn svg.i { width: 14px; height: 14px; }
+/* Botão só com ícone (copiar link): quadrado, na altura dos outros. */
+.tm .btn.icon-btn { width: 34px; padding: 0; }
+
+/* Dialog */
+.tm .shell { max-width: 1320px; margin: 0 auto; padding: 20px; height: 100%; transition: max-width .25s ease; }
+.tm .shell.doc-open { max-width: 1840px; }
+/* Com as setas de documento: uma faixa de 56 px de cada lado, fora do cartão, para elas. */
+.tm.com-setas .shell { padding-inline: 76px; max-width: calc(1320px + 112px); }
+.tm.com-setas .shell.doc-open { max-width: calc(1840px + 112px); }
+.tm .title-row .pos { color: var(--muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tm .modal { position: relative; background: var(--surface); height: 100%; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px -10px rgb(25 59 79 / .18); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+
+/* Cabeçalho */
+.tm .head { display: flex; align-items: center; gap: 16px; padding: 18px 20px 18px 28px; border-bottom: 1px solid var(--line); }
+.tm .head .t { min-width: 0; }
+.tm .title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tm .head h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
+.tm .ctx { margin-top: 2px; color: var(--muted-fg); }
+.tm .ctx b { color: var(--foreground); font-weight: 500; }
+.tm .obs-revisor {
+  margin-top: 8px; padding: 6px 10px; max-width: 720px; border-radius: 8px;
+  background: var(--secondary-soft); border: 1px solid var(--secondary-line);
+  color: var(--foreground); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.tm .obs-revisor b { font-weight: 600; }
+.tm .head .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.tm .x { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; cursor: pointer; color: var(--muted-fg); }
+.tm .x:hover { background: var(--canvas); color: var(--foreground); }
+.tm .doc-open .doc-toggle { display: none; }
+
+/* Corpo: revisão | (documento) | decisão */
+.tm .body { display: grid; grid-template-columns: minmax(0, 1fr) 400px; min-height: 0; }
+.tm .doc-open .body { grid-template-columns: minmax(420px, .85fr) minmax(0, 1.15fr) 400px; }
+/* O espaço da barra de rolagem fica sempre reservado: sem isso, abrir um exame ou um grupo que faz a coluna rolar
+   faz a barra surgir e empurra os botões "Pág." 15 px para a esquerda (STC-1282). */
+.tm .review { overflow-y: auto; scrollbar-gutter: stable; padding: 24px 28px 32px; }
+.tm .doc { display: none; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; padding: 18px 20px 20px; background: var(--canvas); border-left: 1px solid var(--line); }
+.tm .doc-open .doc { display: grid; }
+.tm .side { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--line); }
+
+.tm section + section { margin-top: 32px; }
+
+/* Pontos de atenção */
+.tm .issues { list-style: none; margin: 0; padding: 0; }
+.tm .issue { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 2px 14px; padding: 14px 12px; margin: 0 -12px; border-radius: 10px; }
+.tm .issue + .issue { box-shadow: inset 0 1px 0 var(--line); }
+.tm .issue.active { background: var(--secondary-soft); box-shadow: none; }
+.tm .issue.active + .issue { box-shadow: none; }
+.tm .ico { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; grid-row: span 3; }
+.tm .ico.bad { background: var(--bad-bg); color: var(--bad-icon); }
+.tm .ico.warn { background: var(--warn-bg); color: var(--warn-icon); }
+.tm .ico.ok { background: var(--ok-bg); color: var(--ok-icon); }
+.tm .ico svg.i { stroke-width: 2.4; }
+.tm .issue .name { font-weight: 600; font-size: 15px; line-height: 32px; }
+.tm .issue .detail { grid-column: 2; color: var(--muted-fg); margin-top: -4px; }
+.tm .issue .detail .val { color: var(--foreground); font-weight: 600; }
+.tm .issue .detail .dir { color: var(--bad-fg); font-weight: 600; }
+/* Exame de laboratório que abre em níveis pelo clique (11/12/2026). */
+.tm .issue.abre { cursor: pointer; }
+.tm .issue.abre:hover:not(.active) { background: var(--muted, rgba(0, 0, 0, .025)); }
+.tm .issue.abre:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
+.tm .issue .detail .dica-detalhar { margin-left: 8px; font-size: 12px; color: var(--muted-fg); }
+.tm .issue .detail .niveis { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; }
+.tm .issue .fix { grid-column: 2; margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.tm .issue .fix select { font-size: 13px; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.tm .issue .fix select.changed { border-color: var(--secondary); color: var(--secondary); }
+/* Onde o exame está no documento: só indicação; quem leva até lá é o clique no exame. Encostado à direita: no exame de
+   laboratório, o "Corrigir leitura" (invisível até o mouse passar) divide a coluna com ele e é mais largo; sem isto o
+   "Pág." do exame com leitura andava ~18px para a esquerda dos outros, e só depois de a normalidade carregar. */
+.tm .page-ind { grid-row: 1; grid-column: 3; justify-self: end; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--muted-fg); white-space: nowrap; }
+
+.tm details.more { margin-top: 4px; }
+.tm details.more > summary { list-style: none; cursor: pointer; color: var(--muted-fg); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; }
+.tm details.more > summary::-webkit-details-marker { display: none; }
+.tm details.more > summary svg.i { width: 14px; height: 14px; transition: transform .15s; }
+.tm details.more[open] > summary svg.i { transform: rotate(90deg); }
+.tm details.more > summary:hover { color: var(--foreground); }
+
+/* Contexto */
+.tm .kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); margin: 0; }
+.tm .kv dt, .tm .kv dd { padding: 10px 0; box-shadow: inset 0 1px 0 var(--line); margin: 0; }
+.tm .kv dt:first-of-type, .tm .kv dd:first-of-type { box-shadow: none; padding-top: 0; }
+.tm .kv dt { color: var(--muted-fg); }
+.tm .kv dd { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.tm .kv .pair span { color: var(--muted-fg); }
+.tm .kv .pair b { font-weight: 600; }
+.tm .kv .pair b.na { font-weight: 400; color: var(--muted-fg); font-style: italic; }
+
+
+/* Documento */
+.tm .doc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tm .doc-head .eyebrow { margin: 0; }
+.tm .doc-head .right { display: flex; align-items: center; gap: 10px; }
+.tm .pages { display: flex; gap: 2px; }
+.tm .pages button { min-width: 30px; height: 30px; border: 0; background: transparent; border-radius: 6px; padding: 0 6px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.tm .pages button:hover { background: var(--surface); color: var(--foreground); }
+.tm .pages button[aria-current="true"] { background: var(--primary); color: #fff; }
+.tm .viewer { overflow: auto; min-height: 0; }
+/* PDF real no lugar da página simulada: o visualizador rola sozinho. */
+.tm .viewer.pdf { overflow: hidden; border-radius: 6px; }
+.tm .pdf-msg { height: 100%; display: grid; place-items: center; color: var(--muted-fg); font-size: 13px; }
+.tm .paper { background: #fff; color: #222; max-width: 680px; margin: 0 auto; padding: 32px 36px; box-shadow: 0 1px 3px rgba(0,0,0,.1); min-height: 820px; font-size: 12px; border-radius: 2px; }
+.tm .paper .ph { display: flex; justify-content: space-between; border-bottom: 2px solid #193B4F; padding-bottom: 10px; margin-bottom: 14px; }
+.tm .paper .brand { font-weight: 700; font-size: 20px; letter-spacing: .5px; color: #193B4F; }
+.tm .paper .title { font-weight: 600; font-size: 14px; }
+.tm .paper .pg { color: #777; font-size: 11px; }
+.tm .paper .bar { height: 7px; background: #ececec; border-radius: 3px; margin: 9px 0; }
+.tm .paper .hl { margin: 14px 0; padding: 8px 10px; border: 2px solid #007891; background: rgba(0, 120, 145, .08); border-radius: 4px; font-weight: 600; color: #193B4F; }
+.tm .paper .hl.flash { animation: tm-glow 1.6s ease-out 1; }
+@keyframes tm-glow { 0% { box-shadow: 0 0 0 8px rgba(0, 120, 145, .35); } 100% { box-shadow: 0 0 0 0 rgba(0, 120, 145, 0); } }
+@media (prefers-reduced-motion: reduce) { .tm .paper .hl.flash { animation: none; } }
+
+/* Coluna de decisão */
+.tm .side-scroll { overflow-y: auto; min-height: 0; }
+/* Exigência de regra (contrato v3.1): acima da sugestão, na cor de alerta. */
+.tm .exig { padding: 18px 24px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); }
+.tm .exig .eyebrow { color: var(--warn-fg); }
+.tm .exig .eyebrow svg.i { width: 14px; height: 14px; color: var(--warn-icon); }
+.tm .exig-hint { margin: 8px 0 0; font-size: 12px; color: var(--warn-fg); }
+.tm .opt .tag.exig-tag { color: var(--warn-fg); }
+.tm .opt .tag.exig-tag svg.i { fill: none; stroke: currentColor; color: var(--warn-icon); }
+.tm textarea[aria-invalid="true"] { border-color: var(--warn-icon); }
+.tm .sugg { padding: 20px 24px 18px; background: var(--secondary-soft); border-bottom: 1px solid var(--secondary-line); }
+.tm .sugg .eyebrow { color: var(--secondary); }
+.tm .sugg .eyebrow svg.i { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+.tm .sugg-val { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+.tm .sugg-val.RETIDO { color: var(--warn-fg); }
+.tm .sugg-val.LIBERADO, .tm .sugg-val.LIBERADO_COM_ENCAMINHAMENTO { color: var(--ok-fg); }
+.tm .sugg-val.INAPTO { color: var(--bad-fg); }
+.tm .sugg-val.none { color: var(--muted-fg); font-size: 20px; }
+/* Texto embaixo da barra: "Probabilidade de encaminhamento" não cabe ao lado dela na coluna. */
+.tm .conf { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted-fg); }
+.tm .conf b { color: var(--foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tm .meter { flex: none; width: 100%; max-width: 260px; height: 6px; border-radius: 999px; background: rgba(0, 120, 145, .15); overflow: hidden; }
+.tm .meter span { display: block; height: 100%; background: var(--secondary); border-radius: inherit; }
+.tm .sugg-expl { margin: 12px 0 0; line-height: 1.5; }
+.tm .sugg-carregando { display: flex; align-items: center; gap: 8px; color: var(--muted-fg); }
+.tm .sugg h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+.tm .sugg ul { margin: 0; padding-left: 18px; font-size: 13px; list-style: disc; /* preflight */ }
+.tm .sugg li + li { margin-top: 3px; }
+.tm .sugg .eff { color: var(--muted-fg); }
+/* Regra que disparou, em uma linha: critério → etiquetas com o que ela pede (simplificação de 09/12/2026). */
+.tm .regra-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 13px; color: var(--muted-fg); }
+.tm .regra-linha svg.i { width: 13px; height: 13px; }
+.tm .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+.tm .chip.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.tm .chip.sec { background: var(--secondary-soft); color: var(--secondary); box-shadow: inset 0 0 0 1px var(--secondary-line); }
+.tm .chip.neutro { background: var(--canvas); color: var(--foreground); }
+.tm .chip.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.tm .aviso-laudo { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px; border-radius: 6px; background: #fff7ed; color: var(--warn-fg); font-size: 12.5px; }
+.tm .aviso-laudo svg.i { width: 13px; height: 13px; color: var(--warn-icon); }
+.tm .regras-manuais { margin: 4px 0 0; padding-left: 16px; list-style: disc; font-size: 13px; color: var(--muted-fg); }
+.tm .regras-manuais li + li { margin-top: 2px; }
+.tm .sugg-expl.junto { margin-top: 0; font-size: 13px; }
+.tm .sugg .exig-hint { margin-top: 4px; }
+/* Encaminhamento e comunicado na coluna da decisão. */
+.tm .resumo-acoes { margin: 14px 0 0; display: grid; gap: 8px; }
+.tm .resumo-acoes dt { font-size: 12px; color: var(--muted-fg); }
+.tm .resumo-acoes dd { margin: 0; font-weight: 600; font-size: 14px; }
+
+/* Grupos da revisão e linhas recolhidas no fim. */
+.tm .grupo + .grupo { margin-top: 24px; }
+.tm .eyebrow-sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted-fg); }
+.tm .recolhidos { margin-top: 24px; display: grid; gap: 8px; }
+.tm details.recolhido { border-radius: 10px; background: #F7F8F9; border: 1px solid var(--line); }
+.tm details.recolhido > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-size: 13px; }
+.tm details.recolhido > summary::-webkit-details-marker { display: none; }
+.tm details.recolhido > summary b { font-weight: 600; white-space: nowrap; }
+.tm details.recolhido > summary .resumo { min-width: 0; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm details.recolhido > summary > svg.i:last-child { margin-left: auto; width: 14px; height: 14px; color: var(--muted-fg); transition: transform .15s; }
+.tm details.recolhido[open] > summary > svg.i:last-child { transform: rotate(90deg); }
+.tm details.recolhido .mini { width: 20px; height: 20px; flex: none; border-radius: 999px; display: grid; place-items: center; }
+.tm details.recolhido .mini svg.i { width: 12px; height: 12px; stroke-width: 2.6; }
+.tm .mini.ok { background: var(--ok-bg); color: var(--ok-icon); }
+.tm .mini.bad { background: var(--bad-bg); color: var(--bad-icon); }
+.tm .mini.warn { background: var(--warn-bg); color: var(--warn-icon); }
+.tm .mini.neutro { background: var(--line); color: var(--foreground); }
+.tm .recolhido-corpo { padding: 0 14px 12px 14px; }
+.tm .recolhido-corpo .issues { margin: 0; }
+.tm .recolhido-corpo .kv { margin-top: 4px; }
+.tm .regras-outras { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.tm .regras-outras > li + li { margin-top: 8px; }
+
+.tm .decide { padding: 18px 24px 20px; }
+.tm .decide h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+.tm .opts { display: grid; gap: 6px; }
+.tm .opt { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-weight: 500; transition: border-color .12s, background .12s, box-shadow .12s; }
+.tm .opt:hover { border-color: var(--secondary); }
+.tm .opt input { position: absolute; opacity: 0; pointer-events: none; }
+.tm .radio { width: 18px; height: 18px; flex: none; border-radius: 999px; border: 2px solid var(--border); display: grid; place-items: center; }
+.tm .opt:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--ring); }
+.tm .opt.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: #F7F9FA; }
+.tm .opt.selected .radio { border-color: var(--primary); }
+.tm .opt.selected .radio::after { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--primary); }
+.tm .opt .tag { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--secondary); }
+.tm .opt .tag svg.i { width: 12px; height: 12px; fill: currentColor; stroke: none; }
+.tm .note { display: none; margin-top: 12px; font-size: 13px; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); }
+.tm .note.show { display: flex; }
+.tm .note svg.i { width: 15px; height: 15px; margin-top: 2px; color: var(--warn-icon); }
+.tm .obs { margin-top: 14px; }
+.tm .obs label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+.tm .obs label span { color: var(--muted-fg); font-weight: 400; }
+.tm .obs textarea { min-height: 120px; }
+.tm textarea { display: block; width: 100%; min-height: 60px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); resize: vertical; font-size: 14px; }
+.tm textarea::placeholder { color: var(--muted-fg); opacity: 1; /* preflight */ }
+.tm textarea:focus-visible { border-color: var(--secondary); border-radius: 8px; }
+
+.tm .side-foot { padding: 16px 24px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.tm .submit { width: 100%; height: 46px; border: 0; border-radius: 10px; background: var(--secondary); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tm .submit:hover:not(:disabled) { filter: brightness(.94); }
+.tm .submit:disabled { background: var(--muted); color: var(--muted-fg); cursor: not-allowed; }
+.tm .foot-hint { margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted-fg); min-height: 18px; }
+
+/* Toast (sonner) */
+.tm .toast { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); display: none; align-items: center; gap: 8px; min-width: 260px; background: var(--surface); border: 1px solid var(--line); padding: 14px 16px; border-radius: 10px; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .15); font-weight: 500; z-index: 10; }
+.tm .toast.show { display: flex; }
+.tm .toast svg.i { color: var(--ok-icon); }
+
+@media (max-width: 1100px) {
+  .tm { overflow-y: auto; }
+  .tm .shell, .tm .shell.doc-open, .tm.com-setas .shell { height: auto; padding: 0; max-width: none; }
+  .tm .modal { height: auto; border-radius: 0; border: 0; overflow: visible; }
+  .tm .body, .tm .doc-open .body { grid-template-columns: minmax(0, 1fr); }
+  .tm .review, .tm .side-scroll { overflow: visible; }
+  .tm .doc, .tm .side { border-left: 0; border-top: 1px solid var(--line); }
+  .tm .viewer { max-height: 75vh; }
+  .tm .side-foot { position: sticky; bottom: 0; box-shadow: 0 -6px 16px -10px rgb(0 0 0 / .2); }
+}
+@media (max-width: 640px) {
+  .tm .head { padding: 14px 12px 14px 16px; align-items: flex-start; }
+  .tm .head .tools .btn span { display: none; }
+  .tm .review, .tm .sugg, .tm .decide, .tm .side-foot { padding-left: 16px; padding-right: 16px; }
+  .tm .doc { padding: 14px 12px; }
+  .tm .kv { grid-template-columns: minmax(0, 1fr); }
+  .tm .kv dd { box-shadow: none; padding-top: 0; }
+}
+
+/* "Ver o que foi enviado ao modelo": features, resposta do ml-exams e texto do OCR, para conferência. */
+.tm .tech { margin-top: 32px; font-size: 12px; }
+.tm .tech summary { color: var(--muted-fg); cursor: pointer; }
+.tm .tech details { margin-top: 10px; }
+.tm .tech h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; }
+.tm .tech h5 { margin: 10px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted-fg); }
+.tm .tech pre { margin: 6px 0 0; padding: 12px; background: var(--canvas); border-radius: 8px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+.tm .tech .tech-ocr { max-height: 520px; }
+.tm .tech .tech-msg { margin: 10px 0 0; color: var(--muted-fg); }
+.tm .tech .tech-link { border: 0; background: none; padding: 0; font: inherit; color: var(--secondary); text-decoration: underline; cursor: pointer; }
+.tm .tech .tech-ids { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0 0; }
+.tm .tech .tech-ids dt { color: var(--muted-fg); }
+.tm .tech .tech-ids dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; user-select: all; }
+.tm .tech .tech-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tm .tech .tech-cab h4, .tm .tech .tech-cab h5 { margin-bottom: 4px; }
+.tm .tech .tech-copiar { margin-left: 10px; border: 0; background: none; padding: 0; font: inherit; font-size: 11.5px; color: var(--secondary); text-decoration: underline; cursor: pointer; }
+
+/* Regra da empresa ao lado da faixa do laudo ("Regra Modec: ACIMA DE 350 mg/dL"); disparou = em vermelho. */
+.tm .cli { color: var(--secondary); font-size: 12.5px; }
+.tm .cli.hit { color: var(--bad-fg); font-weight: 600; }
+
+/* Regras manuais além das primeiras, ou todas quando uma regra automática já decide o exame. */
+.tm details.mais-regras { margin-top: 4px; font-size: 13px; }
+.tm details.mais-regras > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--muted-fg); }
+.tm details.mais-regras > summary::-webkit-details-marker { display: none; }
+.tm details.mais-regras > summary:hover { color: var(--foreground); }
+.tm details.mais-regras > summary svg.i { width: 13px; height: 13px; transition: transform .15s; }
+.tm details.mais-regras[open] > summary svg.i { transform: rotate(90deg); }
+.tm .aviso-laudo + .aviso-laudo { margin-left: 6px; }
+/* O resumo da linha recolhida corta com reticências em vez de alargar a coluna. */
+.tm .recolhidos > details.recolhido { min-width: 0; }
+.tm details.recolhido > summary { min-width: 0; }
+
+/*
+ * Limpeza visual (10/12/2026): a mesma informação com menos peso. Ícone sem círculo, "Pág." sem moldura,
+ * o que a regra pede em texto em vez de etiquetas, "Corrigir leitura" ao passar o mouse e as linhas recolhidas
+ * num bloco só.
+ */
+.tm .issue { grid-template-columns: 18px minmax(0, 1fr) auto; gap: 1px 12px; padding: 11px 12px; }
+.tm .ico, .tm .ico.bad, .tm .ico.warn, .tm .ico.ok { width: 18px; height: 22px; border-radius: 0; background: none; }
+.tm .ico svg.i { width: 15px; height: 15px; stroke-width: 2.2; }
+.tm .issue .name { font-size: 14.5px; line-height: 22px; }
+.tm .issue .detail { margin-top: 0; font-size: 13.5px; }
+.tm .issue .detail .val { font-weight: 500; }
+
+.tm .page-ind { height: 24px; padding: 0 6px; }
+.tm .issue.abre:hover .page-ind, .tm .issue.active .page-ind { color: var(--secondary); }
+.tm .page-ind svg.i { width: 13px; height: 13px; }
+
+/* Corrigir leitura: embaixo do "Pág.", aparece ao passar o mouse ou com o foco do teclado; aberto, ocupa a linha. */
+.tm .issue .fix { grid-column: 3; grid-row: 2; justify-self: end; margin-top: 0; opacity: 0; transition: opacity .12s; }
+.tm .issue:hover .fix, .tm .issue:focus-within .fix { opacity: 1; }
+.tm .issue .fix:has(select) { grid-column: 2 / 4; grid-row: auto; justify-self: start; margin-top: 6px; opacity: 1; }
+.tm .issue .fix .link { font-size: 12px; }
+
+/* O que a regra pede: texto separado por ponto; só reter e inapto em vermelho. */
+.tm .regra-linha { margin-top: 2px; gap: 2px 6px; font-size: 12.5px; }
+.tm .chip, .tm .chip.bad, .tm .chip.sec, .tm .chip.neutro, .tm .chip.warn { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: 12.5px; line-height: inherit; }
+.tm .chip.bad { color: var(--bad-fg); font-weight: 600; }
+.tm .chip.sec, .tm .chip.neutro { color: var(--foreground); }
+.tm .chip.warn { color: var(--warn-fg); }
+.tm .chip + .chip::before { content: "·"; margin-right: 6px; color: var(--muted-fg); font-weight: 400; }
+
+.tm .aviso-laudo { display: flex; width: fit-content; margin-top: 2px; padding: 0; background: none; font-size: 12.5px; }
+.tm .aviso-laudo + .aviso-laudo { margin-left: 0; }
+.tm .regras-manuais { margin-top: 2px; font-size: 12.5px; }
+.tm details.mais-regras { margin-top: 2px; font-size: 12.5px; }
+
+/* Contagem do grupo sem pílula colorida. */
+.tm .eyebrow .badge { padding: 0; background: none; color: var(--foreground); font-size: 12px; font-weight: 600; }
+
+/* Linhas recolhidas: um bloco com divisórias, ícone sem círculo. */
+.tm .recolhidos { gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tm details.recolhido { border: 0; border-radius: 0; background: none; }
+.tm details.recolhido + details.recolhido { border-top: 1px solid var(--line); }
+.tm details.recolhido > summary { padding: 9px 14px; }
+.tm details.recolhido > summary:hover { background: #F7F8F9; }
+.tm details.recolhido .mini, .tm .mini.ok, .tm .mini.bad, .tm .mini.warn, .tm .mini.neutro { width: 16px; height: 16px; background: none; }
+.tm details.recolhido .mini svg.i { width: 14px; height: 14px; stroke-width: 2.2; }
+.tm .mini.neutro { color: var(--muted-fg); }
+
+/* Coluna da decisão: o resumo de encaminhamento/comunicado mais leve. */
+.tm .resumo-acoes { gap: 6px; margin-top: 12px; }
+.tm .resumo-acoes dd { font-weight: 500; font-size: 13.5px; }
+/* Ações iguais em todas as regras: ficam só no título do grupo; em cada exame, só o critério. */
+.tm .acoes-grupo { margin: -4px 0 6px; }
+.tm .acoes-no-titulo .issues .regra-linha > svg.i, .tm .acoes-no-titulo .issues .regra-linha > .chip { display: none; }
+/* Regra só com as ações (o limite já está ao lado do valor): some quando as ações estão no título do grupo. */
+.tm .acoes-no-titulo .issues .regra-linha:not(:has(.crit)) { display: none; }
+/* Divisória reta entre exames (o raio da linha ativa curvava as pontas). */
+.tm .issue { border-radius: 0; }
+/* Referência ao lado do valor: a da empresa quando ela tem limite próprio, senão a do laudo. */
+.tm .issue .ref { color: var(--muted-fg); }
+
+/* "Conferir no laudo" expansivo: o título com os nomes dos exames, fechado por padrão. */
+.tm details.grupo-expansivo > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; margin: 0 -12px; border-radius: 8px; }
+.tm details.grupo-expansivo > summary::-webkit-details-marker { display: none; }
+.tm details.grupo-expansivo > summary:hover { background: #F7F8F9; }
+.tm details.grupo-expansivo > summary .eyebrow { margin: 0; }
+.tm details.grupo-expansivo > summary .resumo { flex: 1 1 200px; min-width: 0; color: var(--foreground); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm details.grupo-expansivo > summary > svg.i { width: 14px; height: 14px; color: var(--muted-fg); transition: transform .15s; }
+.tm details.grupo-expansivo[open] > summary > svg.i { transform: rotate(90deg); }
+.tm details.grupo-expansivo[open] > summary .resumo { visibility: hidden; }
+.tm details.grupo-expansivo > .issues { margin-top: 4px; }
+.tm details.grupo-expansivo > summary .resumo.alerta { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; color: var(--warn-fg); font-weight: 600; font-size: 12.5px; }
+.tm details.grupo-expansivo > summary .resumo.alerta svg.i { width: 14px; height: 14px; color: var(--warn-icon); }
+.tm details.grupo-expansivo[open] > summary .resumo { display: none; }
+.tm details.grupo-expansivo > summary > svg.i:last-child { margin-left: auto; }
+/* Seta do parâmetro que vai para o lado oposto ao do exame. */
+.tm .issue .dir-ico { display: inline-flex; vertical-align: -2px; color: var(--bad-icon); }
+.tm .issue .dir-ico svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
+
+/* Esqueleto dos Pontos de atenção enquanto a conduta chega (10/12/2026). */
+.tm .esqueleto .osso { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--line) 0%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 100%); background-size: 200% 100%; animation: tm-osso 1.4s ease-in-out infinite; }
+.tm .esqueleto .osso-titulo { width: 150px; height: 11px; margin-bottom: 14px; }
+.tm .esqueleto .issue { align-items: start; }
+.tm .esqueleto .osso-ico { width: 16px; height: 16px; border-radius: 50%; margin-top: 2px; }
+.tm .esqueleto .osso-linhas { display: grid; gap: 8px; }
+.tm .esqueleto .osso-nome { width: 42%; height: 13px; }
+.tm .esqueleto .osso-valor { width: 64%; height: 12px; }
+.tm .esqueleto .recolhidos { display: grid; gap: 10px; padding: 12px; margin-top: 20px; }
+.tm .esqueleto .osso-recolhido { width: 80%; height: 13px; }
+@keyframes tm-osso { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .tm .esqueleto .osso { animation: none; } }
+/* Aviso de que as referências ainda são as do laudo (conduta demorando ou fora do ar). */
+.tm .aviso-regras { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12.5px; color: var(--warn-fg, #b45309); }
+.tm .aviso-regras svg { width: 14px; height: 14px; flex: none; }

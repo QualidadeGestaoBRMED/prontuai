@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { API_ENDPOINTS } from "@/lib/config";
 import { authFetch } from "@/lib/auth-fetch";
 import { cn } from "@/lib/utils";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 import {
   CATEGORIAS_DOCUMENTO,
   CATEGORIAS_EXAME,
@@ -75,6 +76,13 @@ export type DecisaoConfirmada = {
    * aprovação, que a clínica lê na notificação.
    */
   aprovacao?: { motivo: string };
+  /**
+   * Só na aprovação: "Deseja encaminhar para análise médica?" (STC-1286). O ML roda depois da aprovação, Sim ou
+   * Não. Sim, o documento vai ao médico sempre; Não, só se tiver alteração (14/12/2026).
+   */
+  encaminharMedico?: boolean;
+  /** Só na aprovação: observação do revisor para o médico, que ele lê na Revisão do ASO. Pode ser vazia. */
+  observacaoEncaminhamento?: string;
 };
 
 type Props = {
@@ -348,6 +356,10 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
   const [existente, setExistente] = useState<DocumentFeedback | null>(null);
   /** Por que liberou o que a IA rejeitou, quando ela acertou a leitura. */
   const [motivoExterno, setMotivoExterno] = useState<MotivoExterno | null>(null);
+  /** "Deseja encaminhar para análise médica?": volta para "Não" a cada abertura, como o checkbox desmarcado. */
+  const [encaminharMedico, setEncaminharMedico] = useState(false);
+  /** Observação para o médico, ao lado da escolha de encaminhar. */
+  const [observacaoEncaminhamento, setObservacaoEncaminhamento] = useState("");
 
   // Depende de `alvo`, não de `alvo.documentId`: o componente fica montado entre
   // uma abertura e outra, e cada abertura cria um objeto novo. Com o id na lista
@@ -368,6 +380,8 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
     setNotas("");
     setComentando(false);
     setMotivoExterno(null);
+    setEncaminharMedico(false);
+    setObservacaoEncaminhamento("");
     setErro(null);
     setExistente(null);
     // No modo "decisao" o documento ainda nem foi decidido: não existe parecer
@@ -611,6 +625,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
           parecer,
           rejeicao: rejeicao ?? undefined,
           aprovacao: aprovacao ?? undefined,
+          ...(alvo.decisao === "aprovado" ? { encaminharMedico, observacaoEncaminhamento } : {}),
         });
         return;
       }
@@ -690,6 +705,10 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
           const tecla = e.key.toLowerCase();
           if (tecla === "a") escolherVeredito("acertou");
           if (tecla === "e") escolherVeredito("errou");
+          if (CONDUTA_MEDICA_VISIVEL && modoDecisao && !rejeitando && !salvando) {
+            if (tecla === "s") setEncaminharMedico(true);
+            if (tecla === "n") setEncaminharMedico(false);
+          }
         }}
       >
         <DialogHeader className="gap-1 px-6 pt-6 pr-12">
@@ -1064,6 +1083,46 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
         </div>
 
         <div className="grid gap-3 border-t px-6 pb-[18px] pt-3.5">
+          {/* Conduta Médica oculta (`lib/conduta-medica.ts`): sem a pergunta, a aprovação grava "Não" e sem observação. */}
+          {CONDUTA_MEDICA_VISIVEL && modoDecisao && !rejeitando && (
+            <section className="grid gap-2.5">
+              <p className="text-[15px] font-semibold text-foreground">Deseja encaminhar para análise médica?</p>
+              <div
+                className="grid grid-cols-2 gap-2.5"
+                role="radiogroup"
+                aria-label="Deseja encaminhar para análise médica?"
+              >
+                <BotaoVeredito
+                  tipo="acertou"
+                  ativo={encaminharMedico}
+                  desabilitado={salvando}
+                  onClick={() => setEncaminharMedico(true)}
+                  titulo="Sim"
+                  detalhe="Vai para a Conduta Médica"
+                  tecla="S"
+                />
+                <BotaoVeredito
+                  tipo="errou"
+                  ativo={!encaminharMedico}
+                  desabilitado={salvando}
+                  onClick={() => setEncaminharMedico(false)}
+                  titulo="Não"
+                  detalhe="Só vai se tiver alteração"
+                  tecla="N"
+                />
+              </div>
+              <Textarea
+                value={observacaoEncaminhamento}
+                onChange={(e) => setObservacaoEncaminhamento(e.target.value)}
+                rows={2}
+                maxLength={2000}
+                disabled={salvando}
+                aria-label="Observação para o médico"
+                placeholder="Observação para o médico (opcional)"
+                className="bg-white text-[13px] dark:bg-white/5"
+              />
+            </section>
+          )}
           {resumo && (
             <div className="grid gap-0.5 text-[13px] leading-normal text-foreground/85">
               <span className="text-[11px] text-muted-foreground">{resumo.rotulo}</span>
@@ -1112,7 +1171,10 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
   );
 }
 
-/** Um dos dois botões de "A IA acertou?". */
+/**
+ * Um dos dois botões de "A IA acertou?" e de "Deseja encaminhar para análise médica?". `tipo` dá a cor e o ícone
+ * (acertou = sim, errou = não); `tecla` é o atalho mostrado no canto.
+ */
 function BotaoVeredito({
   tipo,
   ativo,
@@ -1120,6 +1182,7 @@ function BotaoVeredito({
   onClick,
   titulo,
   detalhe,
+  tecla,
 }: {
   tipo: "acertou" | "errou";
   ativo: boolean;
@@ -1127,6 +1190,7 @@ function BotaoVeredito({
   onClick: () => void;
   titulo: string;
   detalhe: string;
+  tecla?: string;
 }) {
   const Icone = tipo === "acertou" ? CheckIcon : XIcon;
   return (
@@ -1156,7 +1220,7 @@ function BotaoVeredito({
         <span className="mt-px block text-xs text-muted-foreground">{detalhe}</span>
       </span>
       <kbd className="ml-auto hidden self-start rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">
-        {tipo === "acertou" ? "A" : "E"}
+        {tecla ?? (tipo === "acertou" ? "A" : "E")}
       </kbd>
     </button>
   );

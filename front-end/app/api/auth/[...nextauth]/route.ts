@@ -10,8 +10,8 @@ interface BackendAuthData {
     id: string;
     email: string;
     name: string;
-    role: "ADMIN" | "MANAGER" | "CURATOR" | "CHECKER" | "SENDER" | "VIEWER";
-    roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "CHECKER" | "SENDER" | "VIEWER")[];
+    role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
+    roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER")[];
     is_active: boolean;
   };
 }

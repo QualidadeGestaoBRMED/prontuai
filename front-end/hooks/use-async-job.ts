@@ -15,11 +15,15 @@ interface UploadTokenResponse {
   token_type: string
 }
 
+/** De onde vem o envio. Sem origem é o envio da clínica. */
+export type OrigemEnvio = "medico"
+
 interface UseAsyncJobReturn {
   /**
-   * Inicia o processamento de um documento
+   * Inicia o processamento de um documento. `origem: "medico"`: envio do médico pela Conduta Médica, sem Checagem
+   * (ver `_origem_do_envio` no back-end).
    */
-  startJob: (file: File, examesObrigatorios: string[]) => Promise<string>
+  startJob: (file: File, examesObrigatorios: string[], origem?: OrigemEnvio) => Promise<string>
 
   /**
    * Consulta o status de um job
@@ -149,7 +153,7 @@ export function useAsyncJob(): UseAsyncJobReturn {
   /**
    * Inicia o processamento de um documento
    */
-  const startJob = useCallback(async (file: File, examesObrigatorios: string[]): Promise<string> => {
+  const startJob = useCallback(async (file: File, examesObrigatorios: string[], origem?: OrigemEnvio): Promise<string> => {
     const fileKey = `${file.name}:${file.size}:${file.lastModified}`
     const existingPromise = inFlightJobsRef.current.get(fileKey)
     if (existingPromise) {
@@ -164,6 +168,7 @@ export function useAsyncJob(): UseAsyncJobReturn {
         const formData = new FormData()
         formData.append("arquivo", file)
         formData.append("exames_obrigatorios", JSON.stringify(examesObrigatorios))
+        if (origem) formData.append("origem", origem)
 
         if (!session?.user?.email && !isDevAuthBypass) {
           throw new Error("Sessão inválida. Faça login novamente.")

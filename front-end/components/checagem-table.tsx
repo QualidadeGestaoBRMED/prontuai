@@ -63,6 +63,11 @@ type CheckagemTableProps = {
   onAprovar?: (id: string, approvalReason: string) => void;
   onRejeitar?: (id: string, motivo: string) => void;
   onViewDetails?: (id: string) => void;
+  /**
+   * Avisa a ordem em que os documentos estão na tela (já com busca, filtro e
+   * ordenação). É por ela que o modal vai ao documento anterior e ao próximo.
+   */
+  onOrdemVisivel?: (ids: string[]) => void;
   serverPagination?: {
     page: number;
     totalPages: number;
@@ -160,6 +165,7 @@ function getDueLabel(value?: string): { text: string; className: string } | null
 export function CheckagemTable({
   documentos,
   onViewDetails,
+  onOrdemVisivel,
   serverPagination,
   serverSearch,
   serverStatus,
@@ -411,6 +417,16 @@ export function CheckagemTable({
     enableSortingRemoval: false,
     autoResetPageIndex: false,
   });
+
+  // A ordem que o usuário vê, para as setas do modal. A chave evita avisar de novo
+  // quando a lista só foi redesenhada, sem mudar de ordem.
+  const idsVisiveis = table.getRowModel().rows.map((row) => row.original.id);
+  const chaveOrdem = idsVisiveis.join(",");
+  const onOrdemVisivelRef = useRef(onOrdemVisivel);
+  onOrdemVisivelRef.current = onOrdemVisivel;
+  useEffect(() => {
+    onOrdemVisivelRef.current?.(chaveOrdem ? chaveOrdem.split(",") : []);
+  }, [chaveOrdem]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">

@@ -78,7 +78,8 @@ class DocumentModel(Base):
     __tablename__ = "documents"
 
     id = Column(String, primary_key=True)
-    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=False)
+    # NULL só no documento enviado pelo médico (migration 026): não é de nenhuma clínica.
+    clinic_id = Column(String, ForeignKey('clinics.id'), nullable=True)
     uploaded_by_user_id = Column(String, ForeignKey('users.id'), nullable=False)
     uploaded_by_user_email = Column(String, nullable=True, index=True)
     content_hash = Column(String, nullable=True, index=True)
@@ -129,6 +130,14 @@ class DocumentModel(Base):
     # Documento já liberado de que este é reenvio; vem com
     # validation_status = 'reenvio' (app/services/reenvio_service.py).
     reenvio_de = Column(String, nullable=True, index=True)
+    # 'medico' = enviado pelo médico na Conduta Médica (migration 026): sem Checagem, fora dos números das clínicas.
+    # NULL = envio de clínica, como sempre.
+    origem = Column(String(20), nullable=True)
+    # Escolha do revisor ao aprovar: "Deseja encaminhar para análise médica" (migration 029). Só vale quando o ML
+    # libera o documento: False = não vai ao médico. NULL = aprovado antes do checkbox, conta como encaminhado.
+    encaminhar_medico = Column(Boolean, nullable=True)
+    # Observação do revisor para o médico, escrita ao aprovar (migration 030). NULL = sem observação.
+    observacao_encaminhamento = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -394,6 +403,60 @@ class DocumentFeedbackModel(Base):
     )
 
 
+class CredenciadoAbordagemModel(Base):
+    """
+    Em que pé está a conversa com uma credenciada sem cadastro (migration 016).
+
+    Uma linha por credenciada, chaveada pelo rótulo do BRNET — a API de
+    monitoramento não manda id nem CNPJ. Mudar o status atualiza a linha; o
+    histórico de quem mudou o quê fica no `audit_logs`, como no parecer da
+    checagem. Sem linha = "Não abordada".
+    """
+    __tablename__ = "credenciado_abordagens"
+
+    credenciado = Column(String, primary_key=True)
+    status = Column(String, nullable=False, index=True)
+    # Só na recusa. Texto livre sobre a clínica, não sobre paciente.
+    motivo = Column(Text, nullable=True)
+    atualizado_por_id = Column(String, ForeignKey("users.id"), nullable=True)
+    atualizado_por_email = Column(String, nullable=True)
+    # Gravado junto para a lista mostrar o autor sem juntar com `users`.
+    atualizado_por_nome = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('NAO_ABORDADA', 'EM_CONTATO', 'AGUARDANDO_RETORNO', 'ACEITOU', 'RECUSOU')",
+            name="ck_credenciado_abordagens_status",
+        ),
+    )
+
+
+class FaixaNormalidadeModel(Base):
+    """
+    Ajuste da faixa de referência de um parâmetro de exame (migration 017).
+
+    Os parâmetros e a faixa padrão estão no código
+    (`app/services/normalidade_exames.py`); aqui fica só o que alguém mudou na
+    tela. Sem linha = vale o padrão. Restaurar o padrão apaga a linha, e o
+    histórico de quem mudou o quê fica no `audit_logs`.
+    """
+    __tablename__ = "faixas_normalidade"
+
+    parametro = Column(String, primary_key=True)
+    minimo = Column(Float, nullable=True)
+    maximo = Column(Float, nullable=True)
+    atualizado_por_id = Column(String, ForeignKey("users.id"), nullable=True)
+    atualizado_por_email = Column(String, nullable=True)
+    atualizado_por_nome = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        CheckConstraint("minimo IS NOT NULL OR maximo IS NOT NULL", name="ck_faixas_normalidade_limite"),
+        CheckConstraint("minimo IS NULL OR maximo IS NULL OR minimo <= maximo", name="ck_faixas_normalidade_ordem"),
+    )
+
+
 class DocumentoLayoutModel(Base):
     """
     Posição de cada linha do OCR na página do PDF (migration 018).
@@ -408,3 +471,289 @@ class DocumentoLayoutModel(Base):
     document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
     layout = Column(JSONB, nullable=False)
     criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CondutaSugestaoModel(Base):
+    """
+    Cada chamada ao POST /prever do ml-exams (migration 020), com a resposta
+    inteira ou a falha. Só recebe linhas novas. Abrir o documento de novo
+    reaproveita a última resposta com as mesmas features (`features_hash`).
+    Sem nome, CPF nem texto: as features são as que já saem para o ml-exams.
+    """
+    __tablename__ = "conduta_sugestoes"
+    __table_args__ = (Index("ix_conduta_sugestoes_documento", "document_id", "criado_em"),)
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    features_hash = Column(String(64), nullable=False)
+    versao_features = Column(String, nullable=False)
+    versao_modelo = Column(String, nullable=True)
+    features = Column(JSONB, nullable=False)
+    # none_as_null: a falha grava NULL do banco, não o `null` do JSON. Com o `null` do JSON, o filtro "tem
+    # resposta" (IS NOT NULL) deixava a falha passar como resposta guardada e o documento nunca mais chamava o
+    # ml-exams (10 casos na staging, 09/12/2026).
+    resposta = Column(JSONB(none_as_null=True), nullable=True)
+    status_http = Column(Integer, nullable=True)
+    erro = Column(String, nullable=True)
+    duracao_ms = Column(Integer, nullable=True)
+    request_id = Column(String(64), nullable=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Contrato v2 (migration 023): o que foi mandado em casos[].particularidades, a versão das regras e de qual
+    # empresa (e por qual sinal: cnpj, cnpj_texto, nome) o documento foi tomado. Sem empresa = Protocolo BR MED.
+    particularidades = Column(JSONB, nullable=True)
+    particularidades_versao = Column(String, nullable=True)
+    empresa_id = Column(String, nullable=True)
+    empresa_fonte = Column(String, nullable=True)
+    # Contrato v6: features lidas pelas regras automáticas da empresa que se aplicam ao caso (nulo = protocolo).
+    campos_regulados = Column(JSONB, nullable=True)
+    # Contrato v6: regras da empresa sem condição automática que valem para o caso (nulo = protocolo).
+    regras_manuais = Column(JSONB, nullable=True)
+
+
+class CondutaCalculoModel(Base):
+    """Entrada já calculada da conduta (migration 021): com o mesmo texto, extrator, exames e ficha, a abertura usa a
+    sugestão apontada aqui sem remontar as features. Sem nome, CPF nem texto: só o hash."""
+    __tablename__ = "conduta_calculos"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    entrada_hash = Column(String(64), primary_key=True)
+    sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="CASCADE"), nullable=False)
+    ficha_fonte = Column(String, nullable=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class DocumentoAlteracaoModel(Base):
+    """Alterações do documento aprovado (migration 024): a tela do médico só lista o aprovado com alteração.
+    Lista vazia = sem alteração (sai da tela); sem linha = ainda não calculado (continua na tela).
+    Só nomes de exame e a situação, nunca valor, nome ou CPF (app/services/conduta/alteracao.py)."""
+    __tablename__ = "documento_alteracoes"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    alteracoes = Column(JSONB, nullable=False, default=list)
+    versao = Column(String, nullable=False)
+    calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class NormalidadeCorrecaoModel(Base):
+    """Valor de laboratório corrigido pelo revisor na Checagem (migration 027): substitui o lido pelo OCR na Checagem,
+    na tela do médico, na fila do médico e na conduta. A faixa continua a do laudo."""
+    __tablename__ = "normalidade_correcoes"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    parametro = Column(String, primary_key=True)
+    valor = Column(Float, nullable=True)
+    valor_lido = Column(String, nullable=True)
+    # "normal": o revisor ajustou o alterado lido para normal (vale no lugar da situação pela faixa).
+    situacao = Column(String, nullable=True)
+    corrigido_por_id = Column(String, nullable=True)
+    corrigido_por_email = Column(String, nullable=True)
+    corrigido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class DocumentoCondutaMlModel(Base):
+    """A conduta sugerida que vale para o documento: a do último cálculo da fila (migration 028). O ML_Exams roda logo
+    após o envio da clínica (11/12/2026), e a Checagem mostra "Liberado pelo ML" e filtra por aqui, sem remontar as
+    features documento a documento. A situação é a final do ProntuAI, depois das regras do contrato, não a resposta
+    crua do modelo. Sem nome, CPF nem valor."""
+    __tablename__ = "documento_conduta_ml"
+
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    # LIBERADO | LIBERADO_COM_ENCAMINHAMENTO | RETIDO | INAPTO; NULL = sem sugestão (ver motivo_sem_sugestao).
+    situacao_aso = Column(String, nullable=True, index=True)
+    motivo_sem_sugestao = Column(String, nullable=True)
+    # reter_aso | inapto: a regra exige; o documento nunca conta como liberado pelo ML.
+    acao_obrigatoria = Column(String, nullable=True)
+    sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="SET NULL"), nullable=True)
+    calculado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Recálculo pedido (aprovação, correção de valor) depois de `calculado_em`: a conduta guardada é de antes do que o
+    # revisor mudou, e a fila do médico espera o novo cálculo.
+    recalculo_pedido_em = Column(DateTime, nullable=True)
+
+
+class CondutaExibicaoModel(Base):
+    """Cada vez que a tela Conduta Médica mostrou a sugestão (ou a falta dela) a alguém (migration 020)."""
+    __tablename__ = "conduta_exibicoes"
+    __table_args__ = (Index("ix_conduta_exibicoes_documento", "document_id", "exibido_em"),)
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    sugestao_id = Column(BigInteger, ForeignKey("conduta_sugestoes.id", ondelete="SET NULL"), nullable=True)
+    situacao_aso = Column(String, nullable=True)
+    motivo_sem_sugestao = Column(String, nullable=True)
+    confianca = Column(Float, nullable=True)
+    versao_modelo = Column(String, nullable=True)
+    user_id = Column(String, nullable=True)
+    user_email = Column(String, nullable=True)
+    exibido_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Exigência mostrada (reter_aso | inapto; contrato v3.1, migration 023): mudar a conduta exigida pede justificativa.
+    acao_obrigatoria = Column(String, nullable=True)
+
+
+class CondutaDecisaoModel(Base):
+    """Cada decisão do médico na tela Conduta Médica, com a sugestão que ele viu (migration 020). A última vale.
+    Desde a migration 028, também a do revisor que aprova sem encaminhar ao médico (`origem='checagem'`)."""
+    __tablename__ = "conduta_decisoes"
+    __table_args__ = (Index("ix_conduta_decisoes_documento", "document_id", "registrado_em"),)
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    document_id = Column(String, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    exibicao_id = Column(BigInteger, ForeignKey("conduta_exibicoes.id", ondelete="SET NULL"), nullable=True)
+    sugestao_exibida = Column(Boolean, nullable=False)
+    situacao_sugerida = Column(String, nullable=True)
+    concordou_com_sugestao = Column(Boolean, nullable=True)
+    situacao_final = Column(String, nullable=False)
+    observacao = Column(Text, nullable=True)
+    normalidade_final = Column(JSONB, nullable=False, default=list)
+    versao_modelo = Column(String, nullable=True)
+    decidido_em = Column(DateTime, nullable=False)
+    user_id = Column(String, nullable=True)
+    user_email = Column(String, nullable=True)
+    registrado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Quem decidiu (migration 028): NULL = o médico; 'checagem' = o revisor aprovou sem encaminhar ao médico o
+    # documento que o ML liberou (11/12/2026). Com decisão da Checagem, o documento não entra na fila do médico.
+    origem = Column(String, nullable=True)
+
+
+# Tipos de exame aceitos em `conduta_regras_empresa.tipos_exame` (o CHECK da migration 022).
+TIPOS_EXAME_CONDUTA = ("Admissional", "Periódico", "Mudança de risco", "Retorno ao trabalho", "Demissional")
+
+
+class CondutaEmpresaModel(Base):
+    """Empresa com regras de conduta próprias (migration 022). Carga inicial: artifact "Conduta ASO por Empresa"."""
+    __tablename__ = "conduta_empresas"
+
+    id = Column(String, primary_key=True)
+    nome = Column(String, nullable=False)
+    # Como a empresa chama o ASO retido ("Inapto", "Pendente"); nulo quando o documento dela não diz.
+    termo_reter = Column(String, nullable=True)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+    # Identificação do documento (migration 023): raízes de 8 dígitos do CNPJ e nomes no ASO (reserva).
+    cnpj_raizes = Column(ARRAY(String), nullable=True)
+    nomes_documento = Column(ARRAY(String), nullable=True)
+
+
+class CondutaRegraEmpresaModel(Base):
+    """
+    Regra de conduta de uma empresa para um exame e uma alteração (migration 022).
+
+    Booleano nulo = a empresa não define, e o médico decide; não é o mesmo que "não". `tipos_exame` nulo vale para
+    todos os tipos. Nada se apaga: desativar é `ativo = false`, e o antes/depois fica em
+    `conduta_regras_historico`.
+    """
+    __tablename__ = "conduta_regras_empresa"
+    __table_args__ = (
+        Index("ix_conduta_regras_empresa_ordem", "empresa_id", "ordem"),
+        CheckConstraint(
+            "tipos_exame IS NULL OR tipos_exame <@ ARRAY['Admissional', 'Periódico', 'Mudança de risco', "
+            "'Retorno ao trabalho', 'Demissional']::VARCHAR[]",
+            name="ck_conduta_regras_tipos_exame",
+        ),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    empresa_id = Column(String, ForeignKey("conduta_empresas.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    exame = Column(String, nullable=False)
+    alteracao = Column(Text, nullable=False)
+    reter_aso = Column(Boolean, nullable=True)
+    encaminhar = Column(Boolean, nullable=True)
+    comunicado = Column(Boolean, nullable=True)
+    avaliar_individualmente = Column(Boolean, nullable=True)
+    referencia = Column(Text, nullable=True)
+    observacao = Column(Text, nullable=True)
+    tipos_exame = Column(ARRAY(String), nullable=True)
+    escopo = Column(String, nullable=True)
+    termo = Column(String, nullable=True)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    criado_por_email = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+    # Migration 023: a regra em condição sobre as features (condicao_regra.py); nula = não avaliada sozinha.
+    condicao = Column(JSONB, nullable=True)
+    # Atividades críticas a que a regra se limita (nr_33, nr_35, ...); nula = qualquer.
+    atividades = Column(ARRAY(String), nullable=True)
+    # Migration 025: na regra manual, as features do achado que ela cobre (nula = pelo nome do exame, como antes;
+    # lista vazia = só alerta, sem campo). Contrato v6, regras_manuais[].campos.
+    campos_manuais = Column(ARRAY(String), nullable=True)
+
+
+class CondutaObsEmpresaModel(Base):
+    """Observação geral de conduta de uma empresa (migration 022)."""
+    __tablename__ = "conduta_obs_empresa"
+    __table_args__ = (Index("ix_conduta_obs_empresa_ordem", "empresa_id", "ordem"),)
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    empresa_id = Column(String, ForeignKey("conduta_empresas.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    texto = Column(Text, nullable=False)
+    ativo = Column(Boolean, nullable=False, default=True)
+    criado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    criado_por_email = Column(String, nullable=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaProtocoloFluxoModel(Base):
+    """Fluxo do protocolo BR MED (migration 022). Desligado = deixa de travar o liberar do modelo no ml-exams."""
+    __tablename__ = "conduta_protocolo_fluxos"
+
+    id = Column(String, primary_key=True)
+    nome = Column(String, nullable=False)
+    descricao = Column(Text, nullable=True)
+    ordem = Column(Integer, nullable=False)
+    ligado = Column(Boolean, nullable=False, default=True)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaProtocoloParametroModel(Base):
+    """Limite numérico do protocolo BR MED (migration 022), mandado ao ml-exams no POST /prever. `padrao` é o valor
+    da versão 08/01/2026; `minimo`/`maximo` só barram digitação absurda."""
+    __tablename__ = "conduta_protocolo_parametros"
+    __table_args__ = (
+        CheckConstraint("valor BETWEEN minimo AND maximo", name="ck_conduta_protocolo_parametros_faixa"),
+    )
+
+    chave = Column(String, primary_key=True)
+    fluxo_id = Column(String, ForeignKey("conduta_protocolo_fluxos.id", ondelete="RESTRICT"), nullable=False)
+    ordem = Column(Integer, nullable=False)
+    rotulo = Column(Text, nullable=False)
+    unidade = Column(String, nullable=True)
+    valor = Column(Float, nullable=False)
+    padrao = Column(Float, nullable=False)
+    minimo = Column(Float, nullable=False)
+    maximo = Column(Float, nullable=False)
+    atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+    atualizado_por_email = Column(String, nullable=True)
+
+
+class CondutaRegrasHistoricoModel(Base):
+    """Cada mudança nas regras de conduta, com o registro inteiro antes e depois (migration 022). Só linhas novas."""
+    __tablename__ = "conduta_regras_historico"
+    __table_args__ = (
+        Index("ix_conduta_regras_historico_registro", "entidade", "registro_id", "alterado_em"),
+        Index("ix_conduta_regras_historico_empresa", "empresa_id", "alterado_em"),
+        CheckConstraint(
+            "entidade IN ('empresa', 'regra', 'observacao', 'protocolo', 'protocolo_fluxo', 'protocolo_parametro')",
+            name="ck_conduta_regras_historico_entidade",
+        ),
+        CheckConstraint(
+            "acao IN ('carga', 'criar', 'editar', 'desativar', 'reativar')", name="ck_conduta_regras_historico_acao",
+        ),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    entidade = Column(String, nullable=False)
+    registro_id = Column(String, nullable=False)
+    empresa_id = Column(String, nullable=False)
+    acao = Column(String, nullable=False)
+    antes = Column(JSONB, nullable=True)
+    depois = Column(JSONB, nullable=True)
+    user_id = Column(String, nullable=True)
+    user_email = Column(String, nullable=True)
+    user_nome = Column(String, nullable=True)
+    alterado_em = Column(DateTime, nullable=False, default=datetime.utcnow)

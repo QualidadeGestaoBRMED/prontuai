@@ -4,6 +4,7 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePermissions } from "@/hooks/usePermissions";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
 import {
   Sidebar,
@@ -27,6 +28,8 @@ import {
   RiFileSearchLine,
   RiTestTubeLine,
   RiBarChartBoxLine,
+  RiStethoscopeLine,
+  RiListCheck3,
 } from "@remixicon/react";
 import { CentroAjudaDialog } from "@/components/centro-ajuda-dialog";
 import { TourGuiado } from "@/components/tour-guiado";
@@ -60,6 +63,14 @@ const data = {
           roles: ["ADMIN", "SENDER", "CURATOR"],
         },
         {
+          // O "Anexar Prontuário" do médico: o envio da Conduta Médica ("Enviar documento para conduta"), sem Checagem. Só para
+          // quem não tem o Anexar da clínica, senão o menu teria dois itens com o mesmo nome.
+          title: "Anexar Prontuário",
+          url: "/medico/enviar",
+          icon: RiUploadLine,
+          roles: ["MEDICO"],
+        },
+        {
           title: "Pendentes",
           url: "/pendentes",
           icon: RiHistoryLine,
@@ -77,13 +88,20 @@ const data = {
           icon: RiCheckDoubleLine,
           roles: ["ADMIN", "CHECKER", "CURATOR"],
         },
+        {
+          // Espelho de `CONDUTA_ROLES` (hooks/usePermissions.ts).
+          title: "Conduta Médica",
+          url: "/medico",
+          icon: RiStethoscopeLine,
+          roles: ["ADMIN", "MANAGER", "MEDICO"],
+        },
       ],
     },
   ],
 };
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdmin, isManagement, canCurateExams, canViewDashboard, roles } = usePermissions();
+  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, roles } = usePermissions();
   const documentsRoutes = new Set(["/pendentes", "/historico", "/checagem"]);
   const handleDocumentsRefresh = (url?: string) => {
     if (!url || !documentsRoutes.has(url)) return;
@@ -95,6 +113,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     );
   };
   const visibleItems = data.navMain[0]?.items.filter((item) => {
+    // Conduta Médica oculta (`lib/conduta-medica.ts`): some a tela e o envio do médico, para todos os cargos.
+    if (item.url.startsWith("/medico") && !CONDUTA_MEDICA_VISIVEL) return false;
+    if (item.url === "/medico/enviar") {
+      const temAnexarDaClinica = isManagement || roles.some((r) => ["ADMIN", "SENDER", "CURATOR"].includes(r));
+      return roles.includes("MEDICO") && !temAnexarDaClinica;
+    }
     if (isManagement) return true;
     if (!roles.length) return false;
     if (!item.roles || item.roles.length === 0) return true;
@@ -124,7 +148,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarGroupContent className="px-2">
               <SidebarMenu>
                 {visibleItems.map((item) => (
-                  <SidebarMenuItem key={item.title}>
+                  <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton
                       asChild
                       className="group/menu-button font-medium gap-3 h-9 rounded-md data-[active=true]:hover:bg-transparent data-[active=true]:bg-gradient-to-b data-[active=true]:from-sidebar-primary data-[active=true]:to-sidebar-primary/70 data-[active=true]:shadow-[0_1px_2px_0_rgb(0_0_0/.05),inset_0_1px_0_0_rgb(255_255_255/.12)] [&>svg]:size-auto"
@@ -153,7 +177,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         )}
 
         {/* Admin Section - Apenas para administradores */}
-        {(isManagement || canCurateExams || canViewDashboard) && (
+        {(isManagement || canCurateExams || canViewDashboard || canUseConduta) && (
           <SidebarGroup>
             <SidebarGroupLabel className="uppercase text-sidebar-foreground/50">
               Administração
@@ -258,6 +282,23 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                         aria-hidden="true"
                       />
                       <span>Catálogo de Exames</span>
+                    </a>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canUseConduta && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    className="group/menu-button font-medium gap-3 h-9 rounded-md data-[active=true]:hover:bg-transparent data-[active=true]:bg-gradient-to-b data-[active=true]:from-sidebar-primary data-[active=true]:to-sidebar-primary/70 data-[active=true]:shadow-[0_1px_2px_0_rgb(0_0_0/.05),inset_0_1px_0_0_rgb(255_255_255/.12)] [&>svg]:size-auto"
+                  >
+                    <a href="/admin/criterios-aptidao">
+                      <RiListCheck3
+                        className="text-sidebar-foreground/50 group-data-[active=true]/menu-button:text-sidebar-foreground"
+                        size={22}
+                        aria-hidden="true"
+                      />
+                      <span>Critérios de Aptidão</span>
                     </a>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

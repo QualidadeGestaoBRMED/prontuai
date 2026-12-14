@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { withAuth } from "next-auth/middleware";
 import { SESSION_COOKIE_NAME } from "@/lib/session-cookie";
+import {
+  PAGINA_FERRAMENTAS_DE_STAGING,
+  ehRotaDeStaging,
+  ferramentasDeStagingAtivas,
+} from "@/lib/staging";
+import { CONDUTA_MEDICA_VISIVEL, PAGINAS_DA_CONDUTA_MEDICA } from "@/lib/conduta-medica";
 
 const bypassAuth =
   process.env.NODE_ENV !== "production" &&
@@ -19,6 +25,21 @@ const authMiddleware = withAuth({
 });
 
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
+  // Ferramentas só de staging (`lib/staging.ts`): fora de staging a página não
+  // existe, nem para quem está logado. Vem antes do login e do bypass de dev.
+  if (
+    ehRotaDeStaging(req.nextUrl.pathname, PAGINA_FERRAMENTAS_DE_STAGING) &&
+    !ferramentasDeStagingAtivas()
+  ) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
+  // Conduta Médica oculta (`lib/conduta-medica.ts`): a página não existe, como as ferramentas de staging.
+  if (
+    !CONDUTA_MEDICA_VISIVEL &&
+    PAGINAS_DA_CONDUTA_MEDICA.some((pagina) => ehRotaDeStaging(req.nextUrl.pathname, pagina))
+  ) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   if (bypassAuth) {
     return NextResponse.next();
   }
@@ -26,5 +47,5 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
 }
 
 export const config = {
-  matcher: ["/anexar-prontuario", "/chat", "/checagem", "/dashboard", "/insights", "/historico", "/pendentes", "/admin/:path*"],
+  matcher: ["/anexar-prontuario", "/chat", "/checagem", "/medico", "/medico/enviar", "/dashboard", "/insights", "/historico", "/pendentes", "/admin/:path*"],
 };

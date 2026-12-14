@@ -166,15 +166,6 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 014 necessária: coluna brnet_id ou email não existe em clinics")
             migrations_needed.append("014_add_clinic_brnet_id.sql")
 
-        # Verificar migration 018: posição das linhas do OCR no PDF
-        cursor.execute("""
-            SELECT table_name
-            FROM information_schema.tables
-            WHERE table_name='documento_layout'
-        """)
-        if not cursor.fetchone():
-            logger.warning("⚠️  Migration 018 necessária: tabela documento_layout não existe")
-            migrations_needed.append("018_add_documento_layout.sql")
         # Verificar migration 015: reenvio de prontuário já liberado.
         cursor.execute("""
             SELECT count(*)
@@ -185,6 +176,36 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 015 necessária: coluna pedido_exame_id ou reenvio_de não existe")
             migrations_needed.append("015_add_document_reenvio.sql")
 
+        # Verificar migration 016: status de abordagem das credenciadas sem cadastro
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='credenciado_abordagens'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 016 necessária: tabela credenciado_abordagens não existe")
+            migrations_needed.append("016_add_credenciado_abordagens.sql")
+
+        # Verificar migration 017: ajuste das faixas de referência da normalidade
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='faixas_normalidade'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 017 necessária: tabela faixas_normalidade não existe")
+            migrations_needed.append("017_add_faixas_normalidade.sql")
+
+        # Verificar migration 018: posição das linhas do OCR no PDF
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='documento_layout'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 018 necessária: tabela documento_layout não existe")
+            migrations_needed.append("018_add_documento_layout.sql")
+
         # Verificar migration 019: regras de identificação de exame (STC-1052).
         cursor.execute("""
             SELECT table_name
@@ -194,6 +215,126 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
         if not cursor.fetchone():
             logger.warning("⚠️  Migration 019 necessária: tabela exam_report_rules não existe")
             migrations_needed.append("019_add_exam_report_rules.sql")
+
+        # Verificar migration 020: trilha da conduta sugerida (resposta do ml-exams, exibição, decisão).
+        cursor.execute("""
+            SELECT count(*)
+            FROM information_schema.tables
+            WHERE table_name IN ('conduta_sugestoes', 'conduta_exibicoes', 'conduta_decisoes')
+        """)
+        if cursor.fetchone()[0] < 3:
+            logger.warning("⚠️  Migration 020 necessária: tabelas da conduta sugerida não existem")
+            migrations_needed.append("020_add_conduta_sugestoes.sql")
+
+        # Verificar migration 021: cálculo da conduta guardado por entrada (não relê o documento a cada abertura).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='conduta_calculos'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 021 necessária: tabela conduta_calculos não existe")
+            migrations_needed.append("021_add_conduta_calculos.sql")
+
+        # Verificar migration 022: regras de conduta por empresa, editáveis na tela (STC-1240).
+        cursor.execute("""
+            SELECT count(*)
+            FROM information_schema.tables
+            WHERE table_name IN (
+                'conduta_empresas', 'conduta_regras_empresa', 'conduta_obs_empresa', 'conduta_regras_historico',
+                'conduta_protocolo_fluxos', 'conduta_protocolo_parametros'
+            )
+        """)
+        if cursor.fetchone()[0] < 6:
+            logger.warning("⚠️  Migration 022 necessária: tabelas das regras de conduta (empresas e protocolo BR MED) não existem")
+            migrations_needed.append("022_add_regras_conduta_empresa.sql")
+
+        # Verificar migration 023: empresa do documento e particularidades da conduta (STC-1246).
+        cursor.execute("""
+            SELECT count(*)
+            FROM information_schema.columns
+            WHERE (table_name='conduta_empresas' AND column_name IN ('cnpj_raizes', 'nomes_documento'))
+               OR (table_name='conduta_regras_empresa' AND column_name IN ('condicao', 'atividades'))
+               OR (table_name='conduta_sugestoes' AND column_name IN (
+                   'particularidades', 'particularidades_versao', 'empresa_id', 'empresa_fonte',
+                   'campos_regulados', 'regras_manuais'))
+               OR (table_name='conduta_exibicoes' AND column_name = 'acao_obrigatoria')
+        """)
+        if cursor.fetchone()[0] < 11:
+            logger.warning("⚠️  Migration 023 necessária: colunas da empresa do documento e das particularidades não existem")
+            migrations_needed.append("023_add_particularidades_empresa.sql")
+
+        # Verificar migration 024: alterações do documento aprovado (a tela do médico só lista o com alteração).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='documento_alteracoes'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 024 necessária: tabela documento_alteracoes não existe")
+            migrations_needed.append("024_add_documento_alteracoes.sql")
+
+        # Verificar migration 025: achado da regra manual (critério estruturado nas regras de conduta, 09/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='conduta_regras_empresa' AND column_name='campos_manuais'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 025 necessária: coluna campos_manuais das regras de conduta não existe")
+            migrations_needed.append("025_add_campos_manuais_regras.sql")
+
+        # Verificar migration 026: documento enviado pelo médico, sem Checagem e sem clínica (10/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='origem'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 026 necessária: coluna origem de documents não existe")
+            migrations_needed.append("026_add_documento_origem.sql")
+
+        # Verificar migration 027: valor corrigido e situação ajustada pelo revisor na Checagem (10/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='normalidade_correcoes' AND column_name='situacao'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 027 necessária: coluna situacao de normalidade_correcoes não existe")
+            migrations_needed.append("027_add_normalidade_correcoes.sql")
+
+        # Verificar migration 028: conduta do ML na Checagem e decisão do revisor que aprova sem encaminhar (11/12/2026).
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE (table_name='conduta_decisoes' AND column_name='origem')
+               OR (table_name='documento_conduta_ml' AND column_name='recalculo_pedido_em')
+        """)
+        if len(cursor.fetchall()) < 2:
+            logger.warning("⚠️  Migration 028 necessária: coluna origem de conduta_decisoes ou recalculo_pedido_em de "
+                           "documento_conduta_ml não existe")
+            migrations_needed.append("028_conduta_ml_na_checagem.sql")
+
+        # Verificar migration 029: escolha do revisor de encaminhar à análise médica o documento que o ML liberar.
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='encaminhar_medico'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 029 necessária: coluna encaminhar_medico de documents não existe")
+            migrations_needed.append("029_add_documento_encaminhar_medico.sql")
+
+        # Verificar migration 030: observação do revisor para o médico, escrita ao aprovar na Checagem.
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='observacao_encaminhamento'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 030 necessária: coluna observacao_encaminhamento de documents não existe")
+            migrations_needed.append("030_add_documento_observacao_encaminhamento.sql")
 
         cursor.close()
         conn.close()
@@ -377,6 +518,45 @@ def semear_regras_de_exame() -> bool:
             conn.close()
 
 
+def semear_regras_de_conduta() -> bool:
+    """
+    Grava as cargas iniciais da migração 022 quando as tabelas existem e estão
+    vazias: regras de conduta por empresa e ajustes do protocolo BR MED, cada uma
+    por conta própria; depois a da 023 (raízes de CNPJ e condições das regras). Roda em todo startup, como a das regras de exame: é só um
+    COUNT quando já há dados, e nada do que foi ajustado na tela é regravado.
+    """
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        return False
+    from sqlalchemy import create_engine, inspect
+    from sqlalchemy.orm import Session
+
+    engine = create_engine(database_url)
+    try:
+        if not inspect(engine).has_table("conduta_empresas"):
+            return False
+        from app.services.conduta import protocolo_brmed, regras_empresa
+
+        with Session(engine) as session:
+            regras_empresa.semear_se_vazio(session)
+        if inspect(engine).has_table("conduta_protocolo_parametros"):
+            with Session(engine) as session:
+                protocolo_brmed.semear_se_vazio(session)
+        # Raízes de CNPJ, nomes e condições das regras (023), por cima da carga da 022.
+        colunas = {c["name"] for c in inspect(engine).get_columns("conduta_regras_empresa")}
+        if "condicao" in colunas:
+            from app.services.conduta import particularidades
+
+            with Session(engine) as session:
+                particularidades.semear_se_vazio(session)
+        return True
+    except Exception as e:
+        logger.exception(f"❌ Erro ao gravar a carga inicial das regras de conduta: {e}")
+        return False
+    finally:
+        engine.dispose()
+
+
 def auto_migrate():
     """
     Função principal - executa migração automaticamente se necessário.
@@ -392,6 +572,7 @@ def auto_migrate():
     if not needs_migration:
         logger.info("Nenhuma migração necessária - banco já atualizado")
         semear_regras_de_exame()
+        semear_regras_de_conduta()
         return
 
     # 2. Executar migrações SQL
@@ -404,6 +585,8 @@ def auto_migrate():
     # Carga inicial das regras de exame (019). Fora do SQL porque ela vem do
     # JSON que o teste de regressão também lê.
     semear_regras_de_exame()
+    # Carga inicial das regras de conduta por empresa (022), do JSON da migração.
+    semear_regras_de_conduta()
 
     # 3. Migrar dados existentes (somente se migration 001 foi executada)
     if "001_add_multi_tenant.sql" in migration_files:

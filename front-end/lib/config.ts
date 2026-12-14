@@ -57,14 +57,45 @@ export const API_ENDPOINTS = {
   DOCUMENT_VIEW: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/view`,
   // Parecer do revisor sobre o acerto da IA (GET devolve null se nunca avaliado).
   DOCUMENT_FEEDBACK: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/feedback`,
+  DOCUMENT_COMPLEMENTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/complemento`,
+  // Valores lidos no laudo e a situação de cada um (normal / acima / abaixo).
+  DOCUMENT_NORMALIDADE: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/normalidade`,
+  DOCUMENT_NORMALIDADE_CORRECAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/normalidade/correcoes`,
+  DOCUMENT_CONDUTA_SUGERIDA: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida`,
+  DOCUMENT_CONDUTA_DETALHES: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida/detalhes`,
+  DOCUMENT_CONDUTA_DECISAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-decisao`,
   DOCUMENT_ENVIOS: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/envios`,
   DOCUMENTS_ENVIOS_ANTERIORES: `${API_PROXY_BASE}/v1/documents/envios-anteriores`,
   REENVIOS_POR_CLINICA: (dias: number) => `${API_PROXY_BASE}/v1/documents/reenvios/por-clinica?dias=${dias}`,
   // Onde cada exame e cada campo da checklist aparecem no PDF (página e caixa).
   DOCUMENT_LOCALIZACOES: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/localizacoes`,
   // Texto do OCR com a posição de cada linha, para a busca no documento.
+  DOCUMENT_DIVERGENCIAS_PAGINA: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/divergencias-pagina`,
   DOCUMENT_TEXTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/texto`,
-  DOCUMENT_COMPLEMENTO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/complemento`,
+
+
+  // Regras de conduta por empresa (Administração › Regras de Conduta)
+  CONDUTA_REGRAS_EMPRESAS: `${API_PROXY_BASE}/v1/conduta-regras/empresas`,
+  CONDUTA_REGRAS_CRITERIO_CATALOGO: `${API_PROXY_BASE}/v1/conduta-regras/criterio/catalogo`,
+  CONDUTA_REGRAS_EMPRESA: (id: string) => `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}`,
+  CONDUTA_REGRAS_EMPRESA_ATIVO: (id: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(id)}/ativo`,
+  CONDUTA_REGRAS_NOVA_REGRA: (empresaId: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(empresaId)}/regras`,
+  CONDUTA_REGRAS_REGRA: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/regras/${id}`,
+  CONDUTA_REGRAS_REGRA_ATIVO: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/regras/${id}/ativo`,
+  CONDUTA_REGRAS_NOVA_OBS: (empresaId: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/empresas/${encodeURIComponent(empresaId)}/obs`,
+  CONDUTA_REGRAS_OBS: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/obs/${id}`,
+  CONDUTA_REGRAS_OBS_ATIVO: (id: number) => `${API_PROXY_BASE}/v1/conduta-regras/obs/${id}/ativo`,
+  CONDUTA_REGRAS_HISTORICO: `${API_PROXY_BASE}/v1/conduta-regras/historico`,
+  CONDUTA_REGRAS_PROTOCOLO: `${API_PROXY_BASE}/v1/conduta-regras/protocolo`,
+  CONDUTA_REGRAS_PROTOCOLO_PARAMETRO: (chave: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/parametros/${encodeURIComponent(chave)}`,
+  CONDUTA_REGRAS_PROTOCOLO_PADRAO: (chave: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/parametros/${encodeURIComponent(chave)}/padrao`,
+  CONDUTA_REGRAS_PROTOCOLO_FLUXO: (id: string) =>
+    `${API_PROXY_BASE}/v1/conduta-regras/protocolo/fluxos/${encodeURIComponent(id)}/ligado`,
 
   // Notifications
   NOTIFICATIONS: `${API_PROXY_BASE}/v1/notifications`,
@@ -82,6 +113,9 @@ export const API_ENDPOINTS = {
 
   // Dashboard de indicadores
   DASHBOARD_INDICADORES: `${API_PROXY_BASE}/v1/dashboard/indicadores`,
+
+  // Ferramenta só de staging (components/staging): fora de lá, 404.
+  PEDIDOS_GUARDADOS: `${API_PROXY_BASE}/v1/testes-staging/pedidos-guardados`,
 
   // Maintenance
   MAINTENANCE_STATUS: "/api/maintenance-status",

@@ -1,7 +1,18 @@
 export type DocumentApi = {
   id: string
-  clinic_id: string
+  /** null só no documento enviado pelo médico (`origem: "medico"`). */
+  clinic_id: string | null
   clinic_name?: string | null
+  /** "medico": enviado pelo médico na Conduta Médica, sem Checagem. null = envio de clínica. */
+  origem?: string | null
+  /** Só na fila `medico`: a conduta da última decisão do médico gravada no banco; null = aguardando. */
+  conduta_decisao?: string | null
+  /** Observação do revisor para o médico, escrita ao aprovar na Checagem; null = sem observação. */
+  observacao_encaminhamento?: string | null
+  /** Só na fila `checagem` e no documento aberto por link: a conduta que o ML sugeriu logo após o envio. */
+  conduta_ml?: string | null
+  /** O ML liberou (LIBERADO, sem regra que exija reter): o revisor pode aprovar sem encaminhar ao médico. */
+  liberado_pelo_ml?: boolean | null
   uploaded_by_user_id: string
   uploaded_by_user_email?: string | null
   filename: string
@@ -27,7 +38,8 @@ export type DocumentApi = {
   updated_at?: string | null
 }
 
-export type DocumentQueue = "pendentes" | "checagem" | "historico"
+/** `medico`: só o que um revisor aprovou na Checagem (tela do médico). */
+export type DocumentQueue = "pendentes" | "checagem" | "historico" | "medico"
 
 export type DocumentSummaryCounts = {
   approved: number

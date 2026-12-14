@@ -3,9 +3,15 @@ Endpoints para gerenciamento de documentos.
 """
 from fastapi import APIRouter, HTTPException, status, Depends, Query, Request, BackgroundTasks
 from fastapi.responses import FileResponse
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 from pydantic import BaseModel, Field
-from app.core.auth import get_current_user, require_admin, require_checker, require_document_reader, require_roles
+from app.core.auth import (
+    get_current_user,
+    require_admin,
+    require_checker,
+    require_document_reader,
+    require_roles,
+)
 from app.core.database import user_db
 from app.models.user import User, UserRole, GLOBAL_READ_ROLES
 from app.models.document import (
@@ -21,6 +27,8 @@ from app.core.config import settings
 from app.core import metrics
 from app.services import drive_service
 from app.services.review_timing import sanitizar_review_timing
+from app.services.conduta import fila_aprovacao as fila_conduta
+from app.services.conduta import alteracao as alteracao_medico
 import logging
 import time
 import json
@@ -55,6 +63,22 @@ def _compact_result_payload(payload: dict | None) -> dict | None:
         compact["ocr_result"] = ocr_result
     return compact
 
+def _juntar_payload(existente: dict, recebido: dict) -> dict:
+    """O que a atualização manda por cima do que o documento já tem, sem apagar o resto (11/12/2026). A Checagem
+    manda o payload da lista, que vem compacto (`ocr_result.text` nulo), e, no documento aberto pelo link fora da
+    página carregada, só quem revisou e quando: substituir apagava o nome do paciente, a comparação e o OCR.
+    Dicionário dentro de dicionário junta do mesmo jeito; nulo recebido não apaga o valor guardado."""
+    junto = dict(existente)
+    for chave, valor in recebido.items():
+        atual = junto.get(chave)
+        if isinstance(valor, dict) and isinstance(atual, dict):
+            junto[chave] = _juntar_payload(atual, valor)
+        elif valor is None and atual is not None:
+            continue
+        else:
+            junto[chave] = valor
+    return junto
+
 def _get_cache_entry(cache_key: str) -> dict | None:
     with _DOCS_CACHE_LOCK:
         return _DOCS_CACHE.get(cache_key)
@@ -78,9 +102,11 @@ def _load_documents(
     clinic_id: str | None,
     compact: bool,
     user_id: str | None = None,
+    incluir_medico: bool = False,
 ) -> List[Document]:
     if role in GLOBAL_READ_ROLES:
-        documents = user_db.get_all_documents(use_compact_payload=compact)
+        # O enviado pelo médico só entra quando a fila é a dele (ver `list_documents_paged`).
+        documents = user_db.get_all_documents(use_compact_payload=compact, incluir_medico=incluir_medico)
         logger.debug(f"[DOCUMENTS] {role.value} listou {len(documents)} documentos (todas clínicas)")
     else:
         if not clinic_id:
@@ -185,6 +211,10 @@ def _in_memory_paged_documents(
     uploaded_to: datetime | None = None,
     previsao_from: date | None = None,
     previsao_to: date | None = None,
+    aprovado_from: datetime | None = None,
+    aprovado_to: datetime | None = None,
+    origem: str | None = None,
+    situacao_conduta: str | None = None,
 ) -> dict[str, Any]:
     normalized_search = (search or "").strip().lower()
 
@@ -221,6 +251,18 @@ def _in_memory_paged_documents(
             )
 
         filtered = [d for d in filtered if _na_previsao(d)]
+    if aprovado_from or aprovado_to:
+        # Quando chegou ao médico: a aprovação do revisor ou, no enviado pelo médico, o envio.
+        filtered = [
+            d for d in filtered
+            if (d.reviewed_at or d.uploaded_at)
+            and (not aprovado_from or _utc_sem_fuso(d.reviewed_at or d.uploaded_at) >= aprovado_from)
+            and (not aprovado_to or _utc_sem_fuso(d.reviewed_at or d.uploaded_at) < aprovado_to)
+        ]
+
+    # O enviado pelo médico só existe na fila dele, como em `list_documents_paged` do Postgres.
+    if queue != DocumentQueue.MEDICO:
+        filtered = [d for d in filtered if getattr(d, "origem", None) is None]
 
     summary_counts ={"approved": 0, "rejected": 0, "pending_review": 0, "total": len(filtered)}
     for doc in filtered:
@@ -234,6 +276,39 @@ def _in_memory_paged_documents(
             if d.validation_status in {"validated", "pending"}
             or (d.validation_status == "rejected" and not d.reviewed_by)
         ]
+    elif queue == DocumentQueue.MEDICO:
+        # O enviado pelo próprio médico entra direto, sem revisor e com ou sem alteração.
+        do_medico = [d for d in filtered if getattr(d, "origem", None) == "medico"]
+        filtered = [d for d in filtered if d.validation_status == "validated" and d.reviewed_by]
+        # Como no banco: "Deseja encaminhar para análise médica" marcado vai sempre; com alteração vai marcado ou
+        # não; desmarcado e sem alteração, não vai. NULL (antes do checkbox): o liberado pelo ML conta como marcado e
+        # o resto só vai com alteração.
+        ids = [d.id for d in filtered]
+        sem_alteracao = getattr(user_db, "documentos_sem_alteracao", None)
+        liberados_pelo_ml = getattr(user_db, "documentos_liberados_pelo_ml", None)
+        fora = sem_alteracao(ids) if callable(sem_alteracao) and ids else set()
+        liberados = liberados_pelo_ml(ids) if callable(liberados_pelo_ml) and ids else set()
+        filtered = [
+            d for d in filtered
+            if getattr(d, "encaminhar_medico", None) is True
+            or d.id not in fora
+            or (getattr(d, "encaminhar_medico", None) is None and d.id in liberados)
+        ]
+        filtered = do_medico + [d for d in filtered if getattr(d, "origem", None) != "medico"]
+        # Filtro Origem da tela: só os enviados pelo médico ou só os que vieram da Checagem.
+        if origem == "medico":
+            filtered = [d for d in filtered if getattr(d, "origem", None) == "medico"]
+        elif origem == "checagem":
+            filtered = [d for d in filtered if getattr(d, "origem", None) != "medico"]
+        # A decisão gravada do médico: a coluna Situação e o filtro Aguardando/Registrado.
+        por_documento = getattr(user_db, "decisoes_por_documento", None)
+        decisoes = por_documento([d.id for d in filtered]) if callable(por_documento) and filtered else {}
+        for d in filtered:
+            d.conduta_decisao = decisoes.get(d.id)
+        if situacao_conduta == "registrado":
+            filtered = [d for d in filtered if d.conduta_decisao]
+        elif situacao_conduta == "aguardando":
+            filtered = [d for d in filtered if not d.conduta_decisao]
 
     if status_filter == "approved":
         filtered = [d for d in filtered if d.validation_status == "validated"]
@@ -253,6 +328,8 @@ def _in_memory_paged_documents(
     reverse = sort_dir.lower() != "asc"
     if sort_by == "updated_at":
         filtered.sort(key=lambda d: _to_ts(d.updated_at), reverse=reverse)
+    elif sort_by == "reviewed_at":
+        filtered.sort(key=lambda d: _to_ts(d.reviewed_at or d.uploaded_at), reverse=reverse)
     elif sort_by == "filename":
         filtered.sort(key=lambda d: (d.filename or "").lower(), reverse=reverse)
     elif sort_by == "cpf":
@@ -312,13 +389,36 @@ async def list_documents_paged(
     page_size: int = Query(20, ge=1, le=100),
     search: str | None = Query(None, max_length=120),
     status_filter: str | None = Query(None, pattern="^(approved|rejected|pending_review)$"),
-    sort_by: str = Query("uploaded_at", pattern="^(uploaded_at|updated_at|filename|cpf|status|previsao)$"),
+    sort_by: str = Query("uploaded_at", pattern="^(uploaded_at|updated_at|filename|cpf|status|previsao|reviewed_at)$"),
     sort_dir: str = Query("desc", pattern="^(asc|desc)$"),
     filter_clinic_id: str | None = Query(None, alias="clinic_id", description="Filtra documentos de uma clínica específica"),
     uploaded_from: datetime | None = Query(None, description="Enviados a partir deste instante (inclusive), ISO 8601"),
     uploaded_to: datetime | None = Query(None, description="Enviados antes deste instante (exclusive), ISO 8601"),
     previsao_from: date | None = Query(None, description="Previsão de liberação a partir deste dia (inclusive), AAAA-MM-DD"),
     previsao_to: date | None = Query(None, description="Previsão de liberação até este dia (inclusive), AAAA-MM-DD"),
+    # `Annotated` para o padrão ser None de verdade quando a função é chamada
+    # direto (os testes fazem isso): com `= Query(None)` viria o objeto Query.
+    aprovado_from: Annotated[
+        datetime | None, Query(description="Aprovados pelo revisor a partir deste instante (inclusive), ISO 8601")
+    ] = None,
+    aprovado_to: Annotated[
+        datetime | None, Query(description="Aprovados pelo revisor antes deste instante (exclusive), ISO 8601")
+    ] = None,
+    origem: Annotated[
+        str | None,
+        Query(pattern="^(medico|checagem)$",
+              description="Fila medico: medico = enviados pelo médico; checagem = aprovados pelo revisor"),
+    ] = None,
+    situacao_conduta: Annotated[
+        str | None,
+        Query(pattern="^(aguardando|registrado)$",
+              description="Fila medico: registrado = com decisão do médico; aguardando = sem decisão"),
+    ] = None,
+    conduta_ml: Annotated[
+        str | None,
+        Query(pattern="^liberado$",
+              description="Fila checagem: liberado = só os que o ML liberou logo após o envio"),
+    ] = None,
 ):
     """
     Lista documentos com paginação e filtros server-side.
@@ -330,6 +430,10 @@ async def list_documents_paged(
             status_code=422,  # literal: o nome da constante mudou entre versões do Starlette
             detail="uploaded_from deve ser anterior a uploaded_to.",
         )
+    aprovado_from = _utc_sem_fuso(aprovado_from) if aprovado_from else None
+    aprovado_to = _utc_sem_fuso(aprovado_to) if aprovado_to else None
+    if aprovado_from and aprovado_to and aprovado_from >= aprovado_to:
+        raise HTTPException(status_code=422, detail="aprovado_from deve ser anterior a aprovado_to.")
     # Pontas inclusas: o mesmo dia nas duas é um dia só, e vale.
     if previsao_from and previsao_to and previsao_from > previsao_to:
         raise HTTPException(
@@ -364,6 +468,11 @@ async def list_documents_paged(
                 uploaded_to=uploaded_to,
                 previsao_from=previsao_from,
                 previsao_to=previsao_to,
+                aprovado_from=aprovado_from,
+                aprovado_to=aprovado_to,
+                origem=origem,
+                situacao_conduta=situacao_conduta,
+                conduta_ml=conduta_ml,
             )
         else:
             docs = _load_documents(
@@ -371,6 +480,7 @@ async def list_documents_paged(
                 clinic_id,
                 compact,
                 user_id=user_id,
+                incluir_medico=queue == DocumentQueue.MEDICO,
             )
             payload = _in_memory_paged_documents(
                 docs,
@@ -386,6 +496,10 @@ async def list_documents_paged(
                 uploaded_to=uploaded_to,
                 previsao_from=previsao_from,
                 previsao_to=previsao_to,
+                aprovado_from=aprovado_from,
+                aprovado_to=aprovado_to,
+                origem=origem,
+                situacao_conduta=situacao_conduta,
             )
 
         items = payload.get("items", [])
@@ -557,6 +671,16 @@ async def get_document(document_id: str, current_user: User = Depends(require_do
                 )
 
         logger.debug(f"[DOCUMENTS] {current_user.email} acessou documento {document_id}")
+        # A conduta sugerida pelo ML (o modal da Checagem aberto por link): informação médica, nunca para a clínica.
+        if current_user.role != UserRole.SENDER and hasattr(user_db, "obter_conduta_ml"):
+            try:
+                conduta_ml = user_db.obter_conduta_ml(document_id)
+            except Exception as conduta_error:  # noqa: BLE001 — o modal segue sem a etiqueta
+                logger.warning("[CONDUTA] conduta do ML de %s não lida: %s", document_id, type(conduta_error).__name__)
+                conduta_ml = None
+            if conduta_ml:
+                document.conduta_ml = conduta_ml.get("situacao_aso")
+                document.liberado_pelo_ml = fila_conduta.liberado_pelo_ml(conduta_ml)
         return document
 
     except HTTPException:
@@ -681,7 +805,9 @@ async def envios_do_colaborador(document_id: str, current_user: User = Depends(r
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    restrito = not current_user.tem_papel(UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR)
+    restrito = not current_user.tem_papel(
+        UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO
+    )
     if restrito and (not current_user.clinic_id or document.clinic_id != current_user.clinic_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Você não tem permissão para acessar este documento")
     envios = user_db.envios_relacionados(document_id)
@@ -869,12 +995,6 @@ async def update_document(
     - CHECKER/ADMIN: atualiza status de validação e payload de revisão
     """
     try:
-        if current_user.role not in [UserRole.CHECKER, UserRole.ADMIN, UserRole.MANAGER]:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Apenas checadores, administradores ou gestores podem atualizar validações",
-            )
-
         document = user_db.get_document_by_id(document_id)
         if not document:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
@@ -904,7 +1024,7 @@ async def update_document(
         if not reviewed_at:
             reviewed_at = existing_reviewed_at
 
-        is_human_reviewer = current_user.role in [UserRole.ADMIN, UserRole.CHECKER, UserRole.MANAGER]
+        is_human_reviewer = current_user.tem_papel(UserRole.ADMIN, UserRole.CHECKER, UserRole.MANAGER)
         effective_status = payload.validation_status or document.validation_status
 
         if effective_status == "validated" and is_human_reviewer and not reviewed_by:
@@ -915,6 +1035,8 @@ async def update_document(
             merged_payload["reviewed_at"] = reviewed_at
             payload.result_payload = merged_payload
             payload_result = merged_payload
+        if isinstance(payload.result_payload, dict) and existing_result:
+            payload.result_payload = _juntar_payload(existing_result, payload.result_payload)
         reviewed_at_dt = None
         if reviewed_at:
             try:
@@ -939,6 +1061,17 @@ async def update_document(
                 payload.validation_status != document.validation_status
                 or not document.reviewed_by
             )
+        )
+        # "Deseja encaminhar para análise médica" (11/12/2026): a escolha do revisor só é gravada na aprovação. O ML
+        # ainda não rodou (roda depois, marcado ou não); a fila do médico é que confere, quando ele liberar.
+        encaminhar_medico = (
+            payload.encaminhar_medico if e_decisao and payload.validation_status == "validated" else None
+        )
+        # A observação para o médico vai junto da escolha, e só na aprovação. "" = o revisor deixou o campo vazio.
+        observacao_encaminhamento = (
+            (payload.observacao_encaminhamento or "").strip()
+            if e_decisao and payload.validation_status == "validated" and payload.observacao_encaminhamento is not None
+            else None
         )
         review_timing = (
             sanitizar_review_timing(payload.review_timing, document_id) if e_decisao else None
@@ -968,6 +1101,8 @@ async def update_document(
                 rejection_reason=rejection_reason,
                 review_timing=review_timing,
                 rejection_codes=rejection_codes,
+                encaminhar_medico=encaminhar_medico,
+                observacao_encaminhamento=observacao_encaminhamento,
             )
         except TypeError:
             # Compatibilidade com implementações antigas do backend de persistência.
@@ -1019,6 +1154,23 @@ async def update_document(
                         "[REENVIO] falha ao devolver os repetidos do rejeitado %s: %s",
                         document_id, type(devolver_error).__name__,
                     )
+        # Aprovado na Checagem (pelo revisor), a sugestão do modelo começa a ser calculada agora, na fila, com o
+        # checkbox de encaminhar marcado ou não: é ela que diz se o documento foi liberado (e então só vai ao médico
+        # se o revisor marcou) ou não (vai ao médico pela regra de sempre).
+        if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO:
+            try:
+                # Marca o recálculo: o médico só vê o documento depois dele (o parecer, gravado logo depois, também
+                # pede o seu).
+                fila_conduta.pedir_recalculo(document_id)
+            except Exception as fila_error:  # noqa: BLE001 — a fila nunca impede a aprovação
+                logger.warning("[CONDUTA] falha ao enfileirar %s: %s", document_id, type(fila_error).__name__)
+        # A tela do médico só lista o aprovado com alteração: calcula depois da resposta (leitura local, ~0,1 s).
+        # Até calcular, ou se falhar, o documento aparece para o médico.
+        if e_decisao and payload.validation_status == "validated":
+            if background_tasks is not None:
+                background_tasks.add_task(alteracao_medico.calcular_e_gravar, document_id)
+            else:
+                alteracao_medico.calcular_e_gravar(document_id)
         payload_reviewed_by = None
         if isinstance(payload_result, dict):
             payload_reviewed_by = payload_result.get("reviewed_by") or payload_result.get("reviewedBy")

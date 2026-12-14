@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { ProcessResult, TabelaComparacaoItem } from "@/types/process"
@@ -20,6 +21,8 @@ import { useRouter } from "next/navigation"
 import { CLASSE_TAG_REENVIO, rotuloReenvio } from "@/lib/reenvio"
 import { TagReenvio } from "@/components/tag-reenvio"
 import { EnviosDoColaborador } from "@/components/envios-do-colaborador"
+import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
+import { useDivergenciasPagina } from "@/hooks/use-localizacoes"
 
 interface DocumentDetailsModalProps {
   open: boolean
@@ -69,6 +72,8 @@ export function DocumentDetailsModal({
   onDownloadPDF,
 }: DocumentDetailsModalProps) {
   const router = useRouter()
+  // Em que página o CPF ou o nome não bate (11/12/2026): a clínica vê embaixo do campo, sem o atalho até o PDF.
+  const divergencias = useDivergenciasPagina(open ? result?.id : null)
   if (!result) return null
 
   const getStatusBadge = (result: ProcessResult) => {
@@ -175,7 +180,8 @@ export function DocumentDetailsModal({
             </DialogTitle>
             <DialogDescription>{result.filename}</DialogDescription>
           </div>
-          <div className="absolute top-4 right-12">
+          <div className="absolute top-4 right-12 flex items-center gap-2">
+            <BotaoCopiarLink documentoId={result.id} />
             {getStatusBadge(result)}
           </div>
         </DialogHeader>
@@ -314,11 +320,11 @@ export function DocumentDetailsModal({
                   <h4 className="font-semibold mb-3">Checklist de Campos</h4>
                   <div className="grid grid-cols-2 gap-2">
                     {result.result.analysis_details.field_checks.map((item) => (
-                      <div
-                        key={item.field}
-                        className="flex items-center justify-between rounded border px-3 py-2"
-                      >
-                        <span className="text-sm">{item.label}</span>
+                      <div key={item.field} className="flex items-center justify-between rounded border px-3 py-2">
+                        <span className="flex items-center gap-1.5 text-sm">
+                          {item.label}
+                          <AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} />
+                        </span>
                         <Badge
                           variant="secondary"
                           className={item.found ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}

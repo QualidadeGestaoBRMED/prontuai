@@ -55,6 +55,11 @@ class DocumentQueue(str, Enum):
     # paginação sem precisar omitir o parâmetro — omitir significaria "sem
     # fila", que é o mesmo resultado mas não diz a intenção em log nem em trace.
     HISTORICO = "historico"
+    # Tela do médico (`/medico`): só o que um REVISOR aprovou na Checagem. O
+    # "validated" que a IA grava sozinha (sem `reviewed_by`) ainda espera o
+    # revisor e não chega ao médico; rejeitado também não. O documento que o
+    # próprio médico enviou (`origem = "medico"`) entra direto, sem revisor.
+    MEDICO = "medico"
 
 
 # Motivos de rejeição estruturados: o que a CLÍNICA precisa corrigir.
@@ -124,7 +129,8 @@ class RejectionCode(BaseModel):
 class Document(BaseModel):
     """Modelo de documento processado no sistema"""
     id: Optional[str] = None
-    clinic_id: str  # Chave estrangeira para Clinic
+    # Chave estrangeira para Clinic; None só no documento enviado pelo médico (`origem = "medico"`).
+    clinic_id: Optional[str] = None
     clinic_name: Optional[str] = None
     uploaded_by_user_id: str  # Chave estrangeira para User
     uploaded_by_user_email: Optional[str] = None
@@ -154,6 +160,20 @@ class Document(BaseModel):
     archived_at: Optional[datetime] = None
     # Reenvio de prontuário já liberado: id do documento liberado.
     reenvio_de: Optional[str] = None
+    # "medico" = enviado pelo médico na Conduta Médica, sem Checagem (migration 026). None = envio de clínica.
+    origem: Optional[str] = None
+    # A escolha do revisor ao aprovar (migration 029): False = não encaminhar ao médico se o ML liberar.
+    encaminhar_medico: Optional[bool] = None
+    # Observação do revisor para o médico, escrita ao aprovar (migration 030). Aparece na Revisão do ASO.
+    observacao_encaminhamento: Optional[str] = None
+    # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
+    # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
+    conduta_decisao: Optional[str] = None
+    # Fila da Checagem (11/12/2026): a conduta que o ML sugeriu logo após o envio (LIBERADO, LIBERADO_COM_ENCAMINHAMENTO,
+    # RETIDO, INAPTO) e se ele liberou o documento (LIBERADO sem regra que exija reter): só então o revisor pode aprovar
+    # sem encaminhar ao médico. None = ainda não calculado.
+    conduta_ml: Optional[str] = None
+    liberado_pelo_ml: Optional[bool] = None
     # Nome do arquivo como ele existe no armazenamento (e, portanto, no Drive):
     # "<uuid-do-upload>_<nome-sanitizado>.pdf". É o que Qualidade e Gestão
     # precisa para localizar o PDF no arquivo morto — o `id` do documento NÃO
@@ -247,6 +267,12 @@ class DocumentUpdate(BaseModel):
     # Só é gravado quando o documento termina rejeitado (ver update_document em
     # app/api/v1/documents.py). O teto barra payload absurdo, não uso real.
     rejection_codes: Optional[List[RejectionCode]] = Field(default=None, max_length=200)
+    # "Deseja encaminhar para análise médica", no modal de aprovação da Checagem (11/12/2026). O ML roda depois da
+    # aprovação, marcado ou não; a escolha só vale se ele liberar o documento: False = não vai ao médico. None = o
+    # cliente não mandou a escolha (conta como encaminhado, como antes do checkbox).
+    encaminhar_medico: Optional[bool] = None
+    # Observação do revisor para o médico, junto da escolha de encaminhar (14/12/2026). Só vale na aprovação.
+    observacao_encaminhamento: Optional[str] = Field(default=None, max_length=2000)
     confidence_score: Optional[float] = None
     quality_score: Optional[float] = None
     mandatory_coverage: Optional[float] = None

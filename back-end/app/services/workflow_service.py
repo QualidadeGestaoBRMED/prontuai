@@ -531,6 +531,13 @@ _CAMPO_CPF = re.compile(r"\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b|\b[A-Z]{2}/
 _CAMPO_DATA = re.compile(r"\b\d{2}[/-]\d{2}[/-]\d{2,4}\b")
 _CAMPO_CRM = re.compile(r"\bCRM\b|\bCRBM\b|\bCREMEC\b|\bCRO\b", re.IGNORECASE)
 _CAMPO_ASSINATURA = ("ASSINATURA", "ASSINADO", "CARIMBO", "RUBRICA")
+# Título do ASO na linha já normalizada (`_normalizar_busca`): "Atestado de Saúde Ocupacional", "Medical Health
+# Certificate", "## ASO" ou "ASO - Atestado de" (título quebrado em duas linhas). A sigla solta no meio da frase não
+# vale: e-mail e observação citam o ASO sem trazê-lo ("liberação do ASO", "imprimir ASO"). Em novembro/2026, 4% dos
+# documentos chegaram sem ASO; a Conduta Médica não sugere conduta sem ele (o ml-exams manda para revisão).
+_CAMPO_ASO = re.compile(
+    r"^ASO ATESTADO(?: DE SAUDE OCUPACIONAL)?\b|ATESTADO DE SAUDE OCUPACIONAL|MEDICAL HEALTH CERTIFICATE|^ASO$"
+)
 # O número do conselho logo depois da sigla: "CRM 52.12345-6", "CRM/RJ 123456".
 _NUMERO_CONSELHO = re.compile(r"[\s:./\-A-Z]{0,6}\d[\d.\-/]*", re.IGNORECASE)
 _TRECHO_ASSINATURA = re.compile(r"assinatura|assinado|carimbo|rubrica|_{3,}", re.IGNORECASE)
@@ -578,6 +585,8 @@ def linhas_dos_campos(
         ("assinatura", "Assinatura/Carimbo", lambda texto, normalizado: (
             any(termo in normalizado for termo in _CAMPO_ASSINATURA) or "___" in texto
         )),
+        # Aviso para o revisor: "Não encontrado" aqui é documento sem o ASO. Não muda status nem decisão.
+        ("aso", "ASO (Atestado de Saúde Ocupacional)", lambda texto, normalizado: bool(_CAMPO_ASO.search(normalizado))),
     ]
     campos = []
     for campo, rotulo, casa in regras:
@@ -634,6 +643,9 @@ def trecho_do_campo(
     if campo == "assinatura":
         m = _TRECHO_ASSINATURA.search(texto)
         return m.span() if m else None
+    if campo == "aso":
+        m = _CAMPO_ASO.search(_normalizar_busca(texto))
+        return _trecho_normalizado(texto, m.group(0)) if m else None
     if campo == "nome_paciente" and patient_name:
         return _trecho_normalizado(texto, _normalizar_busca(patient_name))
     return None
@@ -1038,6 +1050,7 @@ async def _processar_documento_completo_impl(
     clinic_cnpj: Optional[str] = None,
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
+    contar_nas_metricas: bool = True,
 ) -> Dict[str, Any]:
     """
     Orquestra o processo completo de OCR, extração de CPF/exames, consulta da API ProntuAI
@@ -1337,7 +1350,8 @@ async def _processar_documento_completo_impl(
         if motivo_outra_pessoa:
             mensagem_falha = f"{mensagem_falha} {motivo_outra_pessoa}"
             analise_falha = f"{analise_falha} {motivo_outra_pessoa}"
-        metrics.DOCUMENTOS_PROCESSADOS.add(1, {"status": "error", **clinica_labels})
+        if contar_nas_metricas:
+            metrics.DOCUMENTOS_PROCESSADOS.add(1, {"status": "error", **clinica_labels})
         metrics.WORKFLOW_DURACAO.record(time.perf_counter() - start_total)
         return {
             # Posição das linhas no PDF. Sai daqui antes de gravar o payload:
@@ -1764,11 +1778,12 @@ async def _processar_documento_completo_impl(
         status=resposta_final.get("status"),
         elapsed_seconds=round(time.perf_counter() - start_total, 3),
     )
-    metrics.DOCUMENTOS_PROCESSADOS.add(
-        1, {"status": resposta_final.get("status") or "desconhecido", **clinica_labels}
-    )
+    if contar_nas_metricas:
+        metrics.DOCUMENTOS_PROCESSADOS.add(
+            1, {"status": resposta_final.get("status") or "desconhecido", **clinica_labels}
+        )
     metrics.WORKFLOW_DURACAO.record(time.perf_counter() - start_total)
-    if resposta_final.get("status") == "success":
+    if contar_nas_metricas and resposta_final.get("status") == "success":
         metrics.CONFIANCA_SCORE.record(confiabilidade_score, clinica_labels)
         exames_faltantes = resposta_final["validation_result"]["exames_faltantes"]
         metrics.VALIDACAO_DOCUMENTOS.add(
@@ -1789,7 +1804,10 @@ async def processar_documento_completo(
     clinic_cnpj: Optional[str] = None,
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
+    contar_nas_metricas: bool = True,
 ) -> Dict[str, Any]:
+    """`contar_nas_metricas=False`: o envio do médico (Conduta Médica) não é envio de clínica e fica fora das métricas
+    de documentos (processados, validação, confiança). A duração do workflow, que é técnica, continua."""
     try:
         processing_semaphore = _get_processing_semaphore()
         if processing_semaphore is None:
@@ -1800,6 +1818,7 @@ async def processar_documento_completo(
                 clinic_cnpj=clinic_cnpj,
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
+                contar_nas_metricas=contar_nas_metricas,
             )
         async with processing_semaphore:
             return await _processar_documento_completo_impl(
@@ -1809,15 +1828,17 @@ async def processar_documento_completo(
                 clinic_cnpj=clinic_cnpj,
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
+                contar_nas_metricas=contar_nas_metricas,
             )
     except Exception:
         # Falhas não tratadas também contam como documento processado (com erro)
-        metrics.DOCUMENTOS_PROCESSADOS.add(
-            1,
-            {
-                "status": "exception",
-                "clinica_id": clinic_id or "desconhecida",
-                "clinica_nome": clinic_name or "desconhecida",
-            },
-        )
+        if contar_nas_metricas:
+            metrics.DOCUMENTOS_PROCESSADOS.add(
+                1,
+                {
+                    "status": "exception",
+                    "clinica_id": clinic_id or "desconhecida",
+                    "clinica_nome": clinic_name or "desconhecida",
+                },
+            )
         raise

@@ -6,6 +6,7 @@ import time
 import httpx
 from app.core.config import settings
 from app.core import metrics
+from app.staging import pedidos_guardados
 
 logger = logging.getLogger(__name__)
 
@@ -241,4 +242,10 @@ async def consultar_exames_prontuai(
 ) -> Dict[str, Any]:
     resultado = await consultar_exames_prontuai_api(cpf=cpf, passaporte=passaporte, cnpj=cnpj)
     metrics.PRONTUAI_API_CONSULTAS.add(1, {"resultado": "falha" if "erro" in resultado else "sucesso"})
-    return resultado
+    # Gancho das ferramentas de staging: fora de lá devolve `resultado` sem tocar
+    # em nada. Ver `app/staging/pedidos_guardados.py`.
+    return await pedidos_guardados.aplicar(
+        resultado,
+        _normalize_cpf(cpf) or _normalize_passport(passaporte),
+        _normalize_cnpj(cnpj),
+    )

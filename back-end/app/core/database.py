@@ -14,6 +14,8 @@ from typing import List, Optional, Protocol
 from app.models.audit_log import AuditLog, AuditLogCreate
 from app.models.clinic import Clinic, ClinicCreate, ClinicUpdate
 from app.models.document import Document
+from app.models.abordagem import Abordagem
+from app.models.normalidade import AjusteFaixa
 from app.models.feedback import DocumentFeedback
 from app.models.notification import Notification, NotificationCreate
 from app.models.user import User, UserRole, UserUpdate
@@ -69,6 +71,66 @@ class UserDatabaseProtocol(Protocol):
     ) -> int: ...
     def save_document_layout(self, document_id: str, layout: dict) -> None: ...
     def get_document_layout(self, document_id: str) -> Optional[dict]: ...
+    def correcoes_normalidade(self, document_id: str) -> dict[str, dict]: ...
+    def gravar_correcao_normalidade(self, document_id: str, parametro: str, campos: dict,
+                                    valor_lido: Optional[str], user_id: Optional[str],
+                                    user_email: Optional[str]) -> None: ...
+    def registrar_conduta_sugestao(
+        self,
+        document_id: str,
+        features_hash: str,
+        versao_features: str,
+        versao_modelo: Optional[str],
+        features: dict,
+        resposta: Optional[dict],
+        status_http: Optional[int],
+        erro: Optional[str],
+        duracao_ms: Optional[int],
+        request_id: Optional[str],
+        particularidades: Optional[list] = None,
+        particularidades_versao: Optional[str] = None,
+        empresa_id: Optional[str] = None,
+        empresa_fonte: Optional[str] = None,
+        campos_regulados: Optional[list] = None,
+        regras_manuais: Optional[list] = None,
+    ) -> int: ...
+    def ultima_conduta_sugestao(self, document_id: str, features_hash: str) -> Optional[dict]: ...
+    def registrar_conduta_calculo(
+        self, document_id: str, entrada_hash: str, sugestao_id: int, ficha_fonte: Optional[str]
+    ) -> None: ...
+    def obter_conduta_calculo(self, document_id: str, entrada_hash: str) -> Optional[dict]: ...
+    def obter_conduta_sugestao(self, document_id: str, sugestao_id: Optional[int] = None) -> Optional[dict]: ...
+    def registrar_conduta_exibicao(
+        self,
+        document_id: str,
+        sugestao_id: Optional[int],
+        situacao_aso: Optional[str],
+        motivo_sem_sugestao: Optional[str],
+        confianca: Optional[float],
+        versao_modelo: Optional[str],
+        user_id: Optional[str],
+        user_email: Optional[str],
+        acao_obrigatoria: Optional[str] = None,
+    ) -> int: ...
+    def obter_conduta_exibicao(
+        self, document_id: str, exibicao_id: Optional[int] = None, user_id: Optional[str] = None
+    ) -> Optional[dict]: ...
+    def registrar_conduta_decisao(
+        self,
+        document_id: str,
+        exibicao_id: Optional[int],
+        sugestao_exibida: bool,
+        situacao_sugerida: Optional[str],
+        concordou_com_sugestao: Optional[bool],
+        situacao_final: str,
+        observacao: Optional[str],
+        normalidade_final: list,
+        versao_modelo: Optional[str],
+        decidido_em: datetime,
+        user_id: Optional[str],
+        user_email: Optional[str],
+    ) -> dict: ...
+    def ultima_conduta_decisao(self, document_id: str) -> Optional[dict]: ...
     def get_document_feedback(self, document_id: str) -> Optional[DocumentFeedback]: ...
     def upsert_document_feedback(
         self,
@@ -81,6 +143,28 @@ class UserDatabaseProtocol(Protocol):
         reviewed_by_id: Optional[str] = None,
         reviewed_by_email: Optional[str] = None,
     ) -> DocumentFeedback: ...
+    def list_credenciado_abordagens(self) -> List[Abordagem]: ...
+    def get_credenciado_abordagem(self, credenciado: str) -> Optional[Abordagem]: ...
+    def upsert_credenciado_abordagem(
+        self,
+        credenciado: str,
+        status: str,
+        motivo: Optional[str],
+        atualizado_por_id: Optional[str],
+        atualizado_por_email: Optional[str],
+        atualizado_por_nome: Optional[str],
+    ) -> Abordagem: ...
+    def list_faixas_normalidade(self) -> List[AjusteFaixa]: ...
+    def upsert_faixa_normalidade(
+        self,
+        parametro: str,
+        minimo: Optional[float],
+        maximo: Optional[float],
+        atualizado_por_id: Optional[str],
+        atualizado_por_email: Optional[str],
+        atualizado_por_nome: Optional[str],
+    ) -> AjusteFaixa: ...
+    def delete_faixa_normalidade(self, parametro: str) -> bool: ...
     def create_audit_log(self, data: AuditLogCreate) -> AuditLog: ...
     def list_audit_logs(
         self,

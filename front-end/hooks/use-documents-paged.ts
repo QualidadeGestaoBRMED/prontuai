@@ -9,7 +9,8 @@ import { DocumentApi, DocumentQueue, DocumentSummaryCounts, PaginatedDocumentsRe
 
 type UseDocumentsPagedOptions = {
   queue: DocumentQueue
-  pageSize?: number
+  /** `null`: a tela ainda está medindo quantas linhas cabem; não busca até saber (evita buscar 10 e logo 14). */
+  pageSize?: number | null
   compact?: boolean
   refreshIntervalMs?: number
 }
@@ -22,10 +23,19 @@ type UseDocumentsPagedOptions = {
  */
 export type PeriodoDias = { from?: string; to?: string }
 
-/** Qual data do documento o filtro recorta: o envio ou a previsão de liberação do BRNET. */
-export type CampoData = "envio" | "previsao"
+/**
+ * Qual data do documento o filtro recorta: o envio, a previsão de liberação do
+ * BRNET ou a aprovação na Checagem (esta só a tela do médico usa).
+ */
+export type CampoData = "envio" | "previsao" | "aprovacao"
 
 export type FiltroData = { campo: CampoData; periodo: PeriodoDias } | null
+
+/** De onde o documento chegou à Conduta Médica: aprovado na Checagem ou enviado pelo médico (só a fila `medico`). */
+export type FiltroOrigem = "all" | "checagem" | "medico"
+
+/** Decisão do médico gravada no banco (só a fila `medico`): aguardando = sem decisão, registrado = com. */
+export type FiltroSituacaoConduta = "all" | "aguardando" | "registrado"
 
 /**
  * Meia-noite LOCAL do dia, deslocada em `dias`. O back-end guarda `uploaded_at`
@@ -39,10 +49,14 @@ function inicioDoDia(dia: string, dias = 0): Date {
 
 export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const { queue, pageSize = 10, compact = true, refreshIntervalMs = 7000 } = options
-  const { data: session } = useSession()
+  const { data: session, status: statusSessao } = useSession()
+  // Sem isto a primeira busca sai com a sessão ainda carregando, e a chegada dela (que muda `session.user.email`)
+  // refaz a mesma busca: duas idas ao back-end para a mesma página ao abrir a tela.
+  const pronto = statusSessao !== "loading" && pageSize !== null
 
   const [documents, setDocuments] = useState<DocumentApi[]>([])
-  const [loading, setLoading] = useState(false)
+  // Começa carregando: a primeira busca espera a sessão, e a tela não deve piscar "nenhum documento" antes dela.
+  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -53,6 +67,10 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
   const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "rejected" | "pending_review">("all")
   const [clinicFilter, setClinicFilter] = useState("all")
   const [dataFilter, setDataFilter] = useState<FiltroData>(null)
+  const [origemFilter, setOrigemFilter] = useState<FiltroOrigem>("all")
+  // A Conduta Médica abre só com o que espera decisão (11/12/2026): registrada a decisão, o documento sai da lista, e o
+  // filtro "Registrado" mostra os já decididos.
+  const [situacaoFilter, setSituacaoFilter] = useState<FiltroSituacaoConduta>(queue === "medico" ? "aguardando" : "all")
   const [summaryCounts, setSummaryCounts] = useState<DocumentSummaryCounts>({
     approved: 0,
     rejected: 0,
@@ -70,6 +88,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
 
   const fetchPage = useCallback(
     async (silent = false) => {
+      if (!pronto) return
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
@@ -81,17 +100,21 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         const url = new URL(API_ENDPOINTS.DOCUMENTS_PAGED, window.location.origin)
         url.searchParams.set("queue", queue)
         url.searchParams.set("page", String(page))
-        url.searchParams.set("page_size", String(pageSize))
+        url.searchParams.set("page_size", String(pageSize ?? 10))
         url.searchParams.set("compact", String(compact))
         // Filtrando pela previsão, a lista vem na ordem dela — atrasados primeiro.
         // Na ordem de envio, o topo da lista quase não mudava: os documentos mais
         // recentes costumam vencer nos próximos dias e caíam em qualquer período.
+        // Na tela do médico, a aprovação mais recente no topo: é a ordem em que
+        // os documentos chegam até ele.
         const porPrevisao = dataFilter?.campo === "previsao"
-        url.searchParams.set("sort_by", porPrevisao ? "previsao" : "uploaded_at")
+        url.searchParams.set("sort_by", porPrevisao ? "previsao" : queue === "medico" ? "reviewed_at" : "uploaded_at")
         url.searchParams.set("sort_dir", porPrevisao ? "asc" : "desc")
         if (search.trim()) url.searchParams.set("search", search.trim())
         if (statusFilter !== "all") url.searchParams.set("status_filter", statusFilter)
         if (clinicFilter !== "all") url.searchParams.set("clinic_id", clinicFilter)
+        if (queue === "medico" && origemFilter !== "all") url.searchParams.set("origem", origemFilter)
+        if (queue === "medico" && situacaoFilter !== "all") url.searchParams.set("situacao_conduta", situacaoFilter)
         const periodo = dataFilter?.periodo
         if (dataFilter?.campo === "envio" && periodo) {
           // Intervalo semiaberto: o fim é a meia-noite do dia SEGUINTE ao último
@@ -103,6 +126,10 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
           // fuso, com as duas pontas inclusas.
           if (periodo.from) url.searchParams.set("previsao_from", periodo.from)
           if (periodo.to) url.searchParams.set("previsao_to", periodo.to)
+        } else if (dataFilter?.campo === "aprovacao" && periodo) {
+          // Mesmo intervalo semiaberto do envio, sobre a aprovação do revisor.
+          if (periodo.from) url.searchParams.set("aprovado_from", inicioDoDia(periodo.from).toISOString())
+          if (periodo.to) url.searchParams.set("aprovado_to", inicioDoDia(periodo.to, 1).toISOString())
         }
 
         const response = await authFetch(url.toString(), {
@@ -156,7 +183,7 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
         }
       }
     },
-    [session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter],
+    [pronto, session?.user?.email, queue, page, pageSize, compact, search, statusFilter, clinicFilter, dataFilter, origemFilter, situacaoFilter],
   )
 
   useEffect(() => {
@@ -213,6 +240,16 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setPage(1)
   }, [])
 
+  const aplicarOrigemFilter = useCallback((valor: FiltroOrigem) => {
+    setOrigemFilter(valor)
+    setPage(1)
+  }, [])
+
+  const aplicarSituacaoFilter = useCallback((valor: FiltroSituacaoConduta) => {
+    setSituacaoFilter(valor)
+    setPage(1)
+  }, [])
+
   // `queue` e `pageSize` vêm das opções do hook, não de um setter daqui.
   useEffect(() => {
     setPage(1)
@@ -236,6 +273,10 @@ export function useDocumentsPaged(options: UseDocumentsPagedOptions) {
     setClinicFilter: aplicarClinicFilter,
     dataFilter,
     setDataFilter: aplicarDataFilter,
+    origemFilter,
+    setOrigemFilter: aplicarOrigemFilter,
+    situacaoFilter,
+    setSituacaoFilter: aplicarSituacaoFilter,
     summaryCounts,
     refresh: fetchPage,
   }
