@@ -1432,9 +1432,6 @@ export function TelaMedico({
                         setDecididoEm(agoraIso())
                       }}
                     />
-                    {!obsEditada && obs && !pedeJustificativa && (
-                      <p className="obs-dica">Texto montado pelas regras do caso. Revise antes de registrar.</p>
-                    )}
                   </div>
                 </div>
               </div>
