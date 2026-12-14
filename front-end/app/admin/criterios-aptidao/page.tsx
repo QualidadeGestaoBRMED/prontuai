@@ -397,13 +397,7 @@ export default function RegrasCondutaPage() {
                         key={e.id}
                         ativo={e.id === empresaId}
                         nome={e.nome}
-                        detalhe={
-                          !e.ativo
-                            ? "Desativada"
-                            : dataCurta(e.atualizado_em)
-                              ? `Atualizada ${dataCurta(e.atualizado_em)}`
-                              : undefined
-                        }
+                        detalhe={!e.ativo ? "Desativada" : undefined}
                         qtd={e.regras_ativas}
                         apagado={!e.ativo}
                         onClick={() => setEmpresaId(e.id)}
