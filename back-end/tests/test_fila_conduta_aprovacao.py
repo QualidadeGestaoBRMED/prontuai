@@ -249,8 +249,8 @@ def test_retomar_poe_os_aprovados_sem_conduta_na_fila(monkeypatch):
     assert asyncio.run(caso()) == 2  # repetido não entra duas vezes
     assert sorted(feitos) == ["a", "b"]
     assert len(pedidos) == 1
-    # Com o ML logo após o envio (padrão), a retomada também pega os que esperam a Checagem.
-    assert pedidos[0][1] is True
+    # Sem o ML logo após o envio (padrão desde a STC-1286), a retomada só pega os aprovados.
+    assert pedidos[0][1] is False
 
 
 def test_retomar_com_zero_dias_nao_consulta(monkeypatch):

@@ -148,10 +148,10 @@ def _origem_do_envio(origem: str | None, user: User) -> str | None:
     return None
 
 
-# O ML_Exams roda logo após o envio da clínica (11/12/2026): a Checagem já recebe a conduta sugerida e, no documento
-# que o ML liberou, o revisor pode aprovar sem encaminhar ao médico. CONDUTA_NO_ENVIO=false volta a calcular só na
-# aprovação.
-CONDUTA_NO_ENVIO = os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true"
+# ML_Exams logo após o envio da clínica: ligado na staging em 11/12/2026 e desligado no mesmo dia (STC-1286). A conduta
+# volta a ser calculada só depois da aprovação, e o revisor diz ao aprovar se o documento que o ML liberar vai ao
+# médico ("Deseja encaminhar para análise médica"). CONDUTA_NO_ENVIO=true religa o cálculo no envio.
+CONDUTA_NO_ENVIO = os.getenv("CONDUTA_NO_ENVIO", "false").lower() == "true"
 # Status da IA com que o documento vai à Checagem. O rejeitado volta à clínica e o reenvio de documento já liberado
 # fica no Histórico: nenhum dos dois precisa de conduta.
 _STATUS_COM_CONDUTA_NO_ENVIO = ("pending", "validated")

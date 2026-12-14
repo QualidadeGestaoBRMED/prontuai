@@ -220,9 +220,9 @@ def corrigir_valor(
         alteracao_medico.calcular_e_gravar(document_id)
         if CONDUTA_NA_APROVACAO:
             pedir_recalculo(document_id, de_outra_thread=True)
-    # Ainda na Checagem, com o ML rodando logo após o envio (11/12/2026): a sugestão (e a etiqueta "Liberado pelo ML")
-    # foi calculada com a leitura antiga. Enquanto recalcula, aprovar sem encaminhar ao médico espera (409).
-    elif document.validation_status in ("pending", "validated") and os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true":
+    # Ainda na Checagem, com o ML rodando logo após o envio (CONDUTA_NO_ENVIO, desligado desde a STC-1286): a sugestão
+    # foi calculada com a leitura antiga.
+    elif document.validation_status in ("pending", "validated") and os.getenv("CONDUTA_NO_ENVIO", "false").lower() == "true":
         from app.services.conduta.fila_aprovacao import pedir_recalculo
 
         pedir_recalculo(document_id, de_outra_thread=True)

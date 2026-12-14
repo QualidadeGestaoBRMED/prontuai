@@ -101,8 +101,8 @@ def pedir_recalculo(document_id: str, de_outra_thread: bool = False) -> bool:
 
 
 def liberado_pelo_ml(conduta_ml: Optional[dict]) -> bool:
-    """O ML liberou o documento: sugestão LIBERADO, sem regra que exija reter ou inapto. Só nesse caso o revisor pode
-    aprovar sem encaminhar ao médico (11/12/2026)."""
+    """O ML liberou o documento: sugestão LIBERADO, sem regra que exija reter ou inapto. Só nesse caso vale a escolha
+    do revisor de não encaminhar ao médico (STC-1286)."""
     return bool(conduta_ml) and conduta_ml.get("situacao_aso") == "LIBERADO" and not conduta_ml.get("acao_obrigatoria")
 
 
@@ -274,7 +274,7 @@ class FilaConduta:
             return 0
         try:
             # Com o ML logo após o envio, entram também os que esperam a Checagem (ver v1_brmed.CONDUTA_NO_ENVIO).
-            com_checagem = os.getenv("CONDUTA_NO_ENVIO", "true").lower() == "true"
+            com_checagem = os.getenv("CONDUTA_NO_ENVIO", "false").lower() == "true"
             ids = await asyncio.to_thread(user_db.aprovados_sem_conduta, datetime.utcnow() - timedelta(days=dias),
                                           limite, com_checagem)
         except Exception as exc:  # noqa: BLE001 — sem a lista, esses documentos calculam na abertura
