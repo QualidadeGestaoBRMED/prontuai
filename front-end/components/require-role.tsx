@@ -73,9 +73,6 @@ export function RequireRole({
     if (papeis.includes("MEDICO")) {
       redirect("/medico");
     }
-    if (papeis.includes("FILIAL")) {
-      redirect("/filial");
-    }
     if (papeis.includes("SENDER")) {
       redirect("/anexar-prontuario");
     }

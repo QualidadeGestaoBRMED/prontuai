@@ -71,7 +71,6 @@ const roleLabels: Record<UserRole, string> = {
   MEDICO: "Médico",
   CHECKER: "Checador",
   SENDER: "Enviador",
-  FILIAL: "Filial",
   VIEWER: "Visualizador",
 };
 
@@ -84,7 +83,6 @@ const roleDescriptions: Record<UserRole, string> = {
   MEDICO: "Conduta Médica e critérios de aptidão por empresa",
   CHECKER: "Checagem de documentos",
   SENDER: "Envio de documentos de uma clínica",
-  FILIAL: "Aprova os documentos que enviou (inclui Enviador)",
   VIEWER: "Dashboard de indicadores",
 };
 
@@ -95,7 +93,6 @@ const roleBadges: Record<UserRole, string> = {
   MEDICO: "bg-rose-100 text-rose-800",
   CHECKER: "bg-blue-100 text-blue-800",
   SENDER: "bg-green-100 text-green-800",
-  FILIAL: "bg-emerald-100 text-emerald-800",
   VIEWER: "bg-slate-100 text-slate-800",
 };
 
@@ -132,17 +129,11 @@ function SeletorCargos({
   podeTodos: boolean;
 }) {
   const opcoes = podeTodos ? PRECEDENCIA_PAPEIS : PRECEDENCIA_PAPEIS.filter((p) => PAPEIS_DO_GESTOR.includes(p));
-  // Filial não existe sem Enviador (o servidor recusa): marcar uma traz o outro,
-  // e desmarcar o Enviador leva a Filial junto.
   const alternar = (papel: UserRole, marcado: boolean) =>
     onChange(
       marcado
-        ? semCargosContidos([
-            ...value.filter((p) => p !== papel && !(papel === "FILIAL" && p === "SENDER")),
-            papel,
-            ...(papel === "FILIAL" ? (["SENDER"] as UserRole[]) : []),
-          ])
-        : value.filter((p) => p !== papel && !(papel === "SENDER" && p === "FILIAL")),
+        ? semCargosContidos([...value.filter((p) => p !== papel), papel])
+        : value.filter((p) => p !== papel),
     );
 
   return (

@@ -2,14 +2,14 @@
 
 import { useSession } from "next-auth/react";
 
-export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER";
+export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
 
 /**
  * Um usuário pode ter mais de um cargo. Esta é a ordem do back-end
  * (`PRECEDENCIA_PAPEIS` em back-end/app/models/user.py): o primeiro da lista é
  * o papel principal, o que vai para a auditoria. Mude as duas juntas.
  */
-export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "FILIAL", "VIEWER"];
+export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"];
 
 /**
  * Os cargos do usuário, na ordem de precedência. Sessão aberta antes do deploy
@@ -27,9 +27,8 @@ export function papeisDoUsuario(user?: { role?: UserRole; roles?: UserRole[] } |
  * aqui ela só some da tela. Mude os dois juntos.
  */
 export const CARGOS_CONTIDOS: Partial<Record<UserRole, UserRole[]>> = {
-  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "FILIAL", "VIEWER"],
-  MANAGER: ["CHECKER", "SENDER", "FILIAL", "VIEWER", "MEDICO"],
-  CHECKER: ["FILIAL"],
+  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"],
+  MANAGER: ["CHECKER", "SENDER", "VIEWER", "MEDICO"],
 };
 
 /** O cargo da lista que já contém `papel`, ou undefined. */
@@ -79,8 +78,6 @@ export interface PermissionsHook {
   canUseConduta: boolean;
   isChecker: boolean;
   isSender: boolean;
-  /** Envia e decide só os próprios documentos, na tela `/filial`. Quem é CHECKER ou gestão não entra. */
-  isFilial: boolean;
   canManageUsers: boolean;
   canValidateExams: boolean;
   canSendDocuments: boolean;
@@ -115,7 +112,6 @@ function buildPermissions(roles: UserRole[]) {
     canUseConduta,
     isChecker,
     isSender,
-    isFilial: tem("FILIAL") && !isChecker,
     canManageUsers: isManagement,
     canValidateExams: isChecker,
     canSendDocuments: isSender,

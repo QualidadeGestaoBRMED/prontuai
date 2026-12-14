@@ -22,9 +22,7 @@ export default function LoginPage() {
     // CHECKER + SENDER cai na checagem.
     const papeis = papeisDoUsuario(session?.user);
     const role = papeis[0];
-    if (role === "SENDER" && papeis.includes("FILIAL")) {
-      router.replace("/filial");
-    } else if (role === "CHECKER") {
+    if (role === "CHECKER") {
       router.replace("/checagem");
     } else if (role === "CURATOR") {
       router.replace("/admin/exames");

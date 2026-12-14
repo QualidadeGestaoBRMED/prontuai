@@ -26,12 +26,7 @@ import { API_ENDPOINTS } from "@/lib/config"
 import { Loader2 } from "lucide-react"
 import { authFetch } from "@/lib/auth-fetch"
 
-/**
- * Cards, lista, modal de detalhes e decisão da Checagem. Mora aqui, e não na
- * página, porque a tela da filial (`app/filial/page.tsx`) usa o mesmo fluxo: o
- * que muda entre as duas é só o que vem em volta e quais documentos o back-end
- * devolve para cada perfil.
- */
+/** Cards, lista, modal de detalhes e decisão da Checagem. */
 export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: number }) {
   const [selectedResult, setSelectedResult] = useState<ProcessResult | null>(null)
   // Ordem dos documentos na tela, informada pela tabela: as setas do modal andam por ela.
@@ -73,10 +68,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   // requisição extra. Ver docs/tempo-de-revisao-desenho.md.
   const reviewTimer = useReviewTimer()
   // Só lê quem não tem cargo que decide: o CURATOR, sozinho ou junto de um
-  // SENDER (que envia, mas não aprova). Com CHECKER na lista, decide. A filial
-  // também decide: o back-end só devolve a ela os documentos que ela enviou.
-  const { canValidateExams, isFilial } = usePermissions()
-  const isReadOnly = !canValidateExams && !isFilial
+  // SENDER (que envia, mas não aprova). Com CHECKER na lista, decide.
+  const { canValidateExams } = usePermissions()
+  const isReadOnly = !canValidateExams
   const {
     options: clinicOptions,
     loading: clinicOptionsLoading,
@@ -582,14 +576,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
         onAbrirPdfExterno={
           selectedResult ? () => reviewTimer.registrarPdfExterno(selectedResult.id) : undefined
         }
-        // O documento da filial segue na Checagem central: se um checador decidiu
-        // antes, o parecer é dele, e o back-end recusaria o da filial.
-        onAvaliarIA={
-          selectedResult &&
-          !(isFilial && selectedResult.reviewedBy && selectedResult.reviewedBy !== session?.user?.email)
-            ? () => abrirAvaliacao(selectedResult)
-            : undefined
-        }
+        onAvaliarIA={selectedResult ? () => abrirAvaliacao(selectedResult) : undefined}
         onSolicitarDecisao={solicitarDecisao}
         somenteLeitura={isReadOnly}
         documentUrl={documentPreviewUrl}
