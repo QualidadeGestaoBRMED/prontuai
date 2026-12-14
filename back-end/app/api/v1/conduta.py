@@ -13,7 +13,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from app.core.auth import require_conduta
+from app.core.auth import require_admin, require_conduta
 from app.core.database import user_db
 from app.models.user import User
 from app.services import faltantes_encontrados
@@ -96,11 +96,11 @@ async def conduta_do_documento(
 def detalhes_da_sugestao(
     document_id: str,
     sugestao_id: Optional[int] = None,
-    current_user: User = Depends(require_conduta),
+    current_user: User = Depends(require_admin),
 ) -> dict:
     """O que foi enviado ao ml-exams e o que ele respondeu, mais o que o OCR leu do documento.
 
-    Só para conferência na tela Conduta Médica (bloco recolhido, carregado ao abrir). O texto do OCR é o mesmo que o
+    Só para conferência na tela Conduta Médica (bloco recolhido, carregado ao abrir), e só para ADMIN. O texto do OCR é o mesmo que o
     PDF mostra a quem já tem acesso ao documento; nada disto sai do ProntuAI além das features, que já foram ao modelo.
     """
     document = user_db.get_document_by_id(document_id)
