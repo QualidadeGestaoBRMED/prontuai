@@ -316,6 +316,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
                            "documento_conduta_ml não existe")
             migrations_needed.append("028_conduta_ml_na_checagem.sql")
 
+        # Verificar migration 029: escolha do revisor de encaminhar à análise médica o documento que o ML liberar.
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='encaminhar_medico'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 029 necessária: coluna encaminhar_medico de documents não existe")
+            migrations_needed.append("029_add_documento_encaminhar_medico.sql")
+
         cursor.close()
         conn.close()
 

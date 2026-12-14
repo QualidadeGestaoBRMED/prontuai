@@ -1412,6 +1412,7 @@ class PostgresUserDatabase:
             archived_at=_as_utc(getattr(model, "archived_at", None)),
             reenvio_de=getattr(model, "reenvio_de", None),
             origem=getattr(model, "origem", None),
+            encaminhar_medico=getattr(model, "encaminhar_medico", None),
             storage_filename=(getattr(model, "file_path", None) or "").rsplit("/", 1)[-1] or None,
             created_at=_as_utc(model.created_at),
             updated_at=_as_utc(model.updated_at)
@@ -2521,7 +2522,8 @@ class PostgresUserDatabase:
         content_hash: Optional[str] = None,
         uploaded_by_user_email: Optional[str] = None,
         review_timing: Optional[dict] = None,
-        rejection_codes: Optional[List[dict]] = None
+        rejection_codes: Optional[List[dict]] = None,
+        encaminhar_medico: Optional[bool] = None
     ) -> Document:
         """Atualiza documento.
 
@@ -2586,6 +2588,8 @@ class PostgresUserDatabase:
                 doc_model.rejection_reason = rejection_reason
             if rejection_codes is not None:
                 doc_model.rejection_codes = rejection_codes
+            if encaminhar_medico is not None:
+                doc_model.encaminhar_medico = encaminhar_medico
             if confidence_score is not None:
                 doc_model.confidence_score = confidence_score
             if quality_score is not None:

@@ -162,6 +162,8 @@ class Document(BaseModel):
     reenvio_de: Optional[str] = None
     # "medico" = enviado pelo médico na Conduta Médica, sem Checagem (migration 026). None = envio de clínica.
     origem: Optional[str] = None
+    # A escolha do revisor ao aprovar (migration 029): False = não encaminhar ao médico se o ML liberar.
+    encaminhar_medico: Optional[bool] = None
     # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
     # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
     conduta_decisao: Optional[str] = None
@@ -263,8 +265,9 @@ class DocumentUpdate(BaseModel):
     # Só é gravado quando o documento termina rejeitado (ver update_document em
     # app/api/v1/documents.py). O teto barra payload absurdo, não uso real.
     rejection_codes: Optional[List[RejectionCode]] = Field(default=None, max_length=200)
-    # Aprovação na Checagem (11/12/2026): False = aprovar sem encaminhar ao médico, só no documento que o ML liberou
-    # (a conduta "Liberado" fica registrada como decisão do revisor). None ou True = encaminha, como sempre.
+    # "Deseja encaminhar para análise médica", no modal de aprovação da Checagem (11/12/2026). O ML roda depois da
+    # aprovação, marcado ou não; a escolha só vale se ele liberar o documento: False = não vai ao médico. None = o
+    # cliente não mandou a escolha (conta como encaminhado, como antes do checkbox).
     encaminhar_medico: Optional[bool] = None
     confidence_score: Optional[float] = None
     quality_score: Optional[float] = None
