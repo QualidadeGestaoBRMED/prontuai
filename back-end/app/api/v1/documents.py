@@ -282,8 +282,9 @@ def _in_memory_paged_documents(
         # O enviado pelo próprio médico entra direto, sem revisor e com ou sem alteração.
         do_medico = [d for d in filtered if getattr(d, "origem", None) == "medico"]
         filtered = [d for d in filtered if d.validation_status == "validated" and d.reviewed_by]
-        # Como no banco: o que o ML liberou só vai se o revisor marcou "Deseja encaminhar para análise médica" (e
-        # então vai mesmo sem alteração); o resto, só com alteração (sai o calculado sem nenhuma).
+        # Como no banco: "Deseja encaminhar para análise médica" marcado vai sempre; com alteração vai marcado ou
+        # não; desmarcado e sem alteração, não vai. NULL (antes do checkbox): o liberado pelo ML conta como marcado e
+        # o resto só vai com alteração.
         ids = [d.id for d in filtered]
         sem_alteracao = getattr(user_db, "documentos_sem_alteracao", None)
         liberados_pelo_ml = getattr(user_db, "documentos_liberados_pelo_ml", None)
@@ -291,7 +292,9 @@ def _in_memory_paged_documents(
         liberados = liberados_pelo_ml(ids) if callable(liberados_pelo_ml) and ids else set()
         filtered = [
             d for d in filtered
-            if (getattr(d, "encaminhar_medico", None) is not False if d.id in liberados else d.id not in fora)
+            if getattr(d, "encaminhar_medico", None) is True
+            or d.id not in fora
+            or (getattr(d, "encaminhar_medico", None) is None and d.id in liberados)
         ]
         filtered = do_medico + [d for d in filtered if getattr(d, "origem", None) != "medico"]
         # Filtro Origem da tela: só os enviados pelo médico ou só os que vieram da Checagem.

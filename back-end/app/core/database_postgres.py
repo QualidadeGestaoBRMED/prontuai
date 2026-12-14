@@ -1666,10 +1666,10 @@ class PostgresUserDatabase:
                 )
                 # O enviado pelo próprio médico entra direto, com qualquer decisão da IA e com ou sem alteração:
                 # ele não passou pela Checagem e foi o médico que pediu a análise.
-                # "Deseja encaminhar para análise médica" (11/12/2026): o que o ML liberou só vai ao médico se o
-                # revisor marcou o checkbox ao aprovar, e então vai mesmo sem alteração (o caso comum do que o ML
-                # libera). Desmarcado, não vai. NULL (aprovado antes do checkbox) conta como marcado. O que o ML não
-                # liberou segue a regra de sempre, marcado ou não: vai ao médico se tiver alteração.
+                # "Deseja encaminhar para análise médica" (14/12/2026): marcado, vai ao médico sempre, liberado pelo
+                # ML ou não, com ou sem alteração. Com alteração, vai marcado ou não. Desmarcado e sem alteração, não
+                # vai. NULL (aprovado antes do checkbox) segue a regra de 11/12: o liberado pelo ML conta como
+                # marcado e o resto só vai com alteração (assim o histórico sem alteração não volta à fila).
                 liberado_pelo_ml = (
                     session.query(DocumentoCondutaMlModel.document_id)
                     .filter(
@@ -1686,8 +1686,9 @@ class PostgresUserDatabase:
                             DocumentModel.validation_status == "validated",
                             DocumentModel.reviewed_by.isnot(None),
                             or_(
-                                and_(liberado_pelo_ml, DocumentModel.encaminhar_medico.isnot(False)),
-                                and_(~liberado_pelo_ml, ~sem_alteracao),
+                                DocumentModel.encaminhar_medico.is_(True),
+                                ~sem_alteracao,
+                                and_(liberado_pelo_ml, DocumentModel.encaminhar_medico.is_(None)),
                             ),
                             ~sem_medico,
                         ),
