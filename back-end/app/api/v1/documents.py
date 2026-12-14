@@ -1081,7 +1081,7 @@ async def update_document(
             )
         )
         # "Deseja encaminhar para análise médica" (11/12/2026): a escolha do revisor só é gravada na aprovação. O ML
-        # ainda não rodou (roda depois, marcado ou não); a fila do médico é que confere, quando ele liberar.
+        # ainda não rodou (roda depois, marcado ou não); a fila do médico é que confere a escolha.
         encaminhar_medico = (
             payload.encaminhar_medico if e_decisao and payload.validation_status == "validated" else None
         )
@@ -1166,8 +1166,8 @@ async def update_document(
                         document_id, type(devolver_error).__name__,
                     )
         # Aprovado na Checagem (revisor ou filial), a sugestão do modelo começa a ser calculada agora, na fila, com o
-        # checkbox de encaminhar marcado ou não: é ela que diz se o documento foi liberado (e então só vai ao médico
-        # se o revisor marcou) ou não (vai ao médico pela regra de sempre).
+        # checkbox de encaminhar marcado ou não. Na fila do médico (14/12/2026), marcado vai sempre (o liberado pelo
+        # ML inclusive) e com alteração vai marcado ou não; o médico só vê depois de a conduta ser calculada.
         if e_decisao and payload.validation_status == "validated" and fila_conduta.CONDUTA_NA_APROVACAO:
             try:
                 # Marca o recálculo: o médico só vê o documento depois dele (o parecer, gravado logo depois, também
