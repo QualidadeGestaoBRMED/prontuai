@@ -233,10 +233,17 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    * persistido depois. Lança se a decisão falhar: o diálogo continua aberto
    * com tudo marcado.
    */
-  const confirmarDecisao = async ({ parecer, rejeicao, aprovacao, encaminharMedico }: DecisaoConfirmada) => {
+  const confirmarDecisao = async ({
+    parecer,
+    rejeicao,
+    aprovacao,
+    encaminharMedico,
+    observacaoEncaminhamento,
+  }: DecisaoConfirmada) => {
     const alvo = feedbackAlvo
     if (!alvo) return
-    if (alvo.decisao === "aprovado") await handleAprovar(alvo.documentId, aprovacao?.motivo, encaminharMedico)
+    if (alvo.decisao === "aprovado")
+      await handleAprovar(alvo.documentId, aprovacao?.motivo, encaminharMedico, observacaoEncaminhamento)
     else await handleRejeitar(alvo.documentId, rejeicao)
 
     // Decisão gravada: fecha o diálogo e o modal de detalhes que ficou atrás.
@@ -269,9 +276,15 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
 
   // `approvalReason` é opcional: o modal de decisão só manda texto quando o
   // revisor libera o que a IA rejeitou por motivo externo.
-  // `encaminharMedico`: o checkbox "Deseja encaminhar para análise médica" do diálogo de aprovação (STC-1286). O ML
-  // roda depois da aprovação de qualquer jeito; marcado, vai ao médico sempre; desmarcado, só com alteração.
-  const handleAprovar = async (id: string, approvalReason?: string, encaminharMedico = false) => {
+  // `encaminharMedico`: o "Deseja encaminhar para análise médica?" do diálogo de aprovação (STC-1286). O ML roda
+  // depois da aprovação de qualquer jeito; Sim vai ao médico sempre; Não, só com alteração. A observação vai junto
+  // e o médico a lê na Revisão do ASO.
+  const handleAprovar = async (
+    id: string,
+    approvalReason?: string,
+    encaminharMedico = false,
+    observacaoEncaminhamento = "",
+  ) => {
     const reviewTiming = reviewTimer.encerrar(id)
     // Aberto pelo link fora da página carregada, o documento não está na lista: vale o que está no modal. Sem isto
     // a decisão ia só com quem revisou e quando, e o back-end substituía o payload inteiro (11/12/2026).
@@ -291,6 +304,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           validation_status: "validated",
           approval_reason: approvalReasonNormalized,
           encaminhar_medico: encaminharMedico,
+          observacao_encaminhamento: observacaoEncaminhamento.trim(),
           ...(reviewTiming ? { review_timing: reviewTiming } : {}),
           result_payload: {
             ...(result?.result || {}),
