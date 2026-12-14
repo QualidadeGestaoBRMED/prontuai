@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { papeisDoUsuario } from "@/hooks/usePermissions";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
@@ -26,7 +27,7 @@ export default function LoginPage() {
       router.replace("/checagem");
     } else if (role === "CURATOR") {
       router.replace("/admin/exames");
-    } else if (role === "MEDICO") {
+    } else if (role === "MEDICO" && CONDUTA_MEDICA_VISIVEL) {
       router.replace("/medico");
     } else if (role === "VIEWER") {
       // Principal VIEWER = só o Visualizador: a única tela dele é o dashboard.

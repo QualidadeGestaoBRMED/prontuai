@@ -4,6 +4,7 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePermissions } from "@/hooks/usePermissions";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
 import {
   Sidebar,
@@ -112,6 +113,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     );
   };
   const visibleItems = data.navMain[0]?.items.filter((item) => {
+    // Conduta Médica oculta (`lib/conduta-medica.ts`): some a tela e o envio do médico, para todos os cargos.
+    if (item.url.startsWith("/medico") && !CONDUTA_MEDICA_VISIVEL) return false;
     if (item.url === "/medico/enviar") {
       const temAnexarDaClinica = isManagement || roles.some((r) => ["ADMIN", "SENDER", "CURATOR"].includes(r));
       return roles.includes("MEDICO") && !temAnexarDaClinica;

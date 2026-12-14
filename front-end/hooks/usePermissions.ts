@@ -1,6 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
 export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
 
@@ -100,7 +101,8 @@ function buildPermissions(roles: UserRole[]) {
   // Curadoria do catálogo é separada da gestão: MANAGER não entra de propósito.
   const canCurateExams = tem("ADMIN", "CURATOR");
   const canViewDashboard = temAlgumPapel(roles, DASHBOARD_ROLES);
-  const canUseConduta = temAlgumPapel(roles, CONDUTA_ROLES);
+  // Com a Conduta Médica oculta (`lib/conduta-medica.ts`), ninguém a usa, nem os Critérios de Aptidão.
+  const canUseConduta = CONDUTA_MEDICA_VISIVEL && temAlgumPapel(roles, CONDUTA_ROLES);
   const isChecker = tem("CHECKER") || isManagement;
   const isSender = tem("SENDER") || isManagement;
 
