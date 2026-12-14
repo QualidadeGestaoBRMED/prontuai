@@ -492,7 +492,7 @@ export default function RegrasCondutaPage() {
                       </div>
                       <div className="ml-auto flex items-center gap-3">
                         <Select value={tipo} onValueChange={setTipo}>
-                          <SelectTrigger className="w-[210px]">
+                          <SelectTrigger className="w-[240px]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
