@@ -125,6 +125,8 @@ export interface RegraDisparada {
   especialidades: string[]
   /** Exames que a regra lê (`triglic`, `ecg`, `ficha_pa_sistolica`): liga a regra à linha dos Pontos de atenção. */
   chaves?: string[]
+  /** Observação do cadastro da empresa ou providência do Protocolo BR MED: entram na Observação pré-preenchida. */
+  orientacoes?: string[]
 }
 
 /** Exame de laudo (sem valor de laboratório) com conclusão ou achado alterado, como a fila do médico o conta. */
