@@ -1040,6 +1040,12 @@ export function TelaMedico({
                     </Fragment>
                   ))}
               </div>
+              {/* Escrita pelo revisor ao aprovar na Checagem, no "Deseja encaminhar para análise médica?". */}
+              {analise.observacao_revisor && (
+                <p className="obs-revisor">
+                  <b>Observação do revisor:</b> {analise.observacao_revisor}
+                </p>
+              )}
             </div>
             <div className="tools">
               <button

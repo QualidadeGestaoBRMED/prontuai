@@ -204,6 +204,8 @@ export interface Analise {
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).
    */
   contexto_disponivel?: boolean
+  /** Observação do revisor para o médico, escrita ao aprovar na Checagem; null = sem observação. */
+  observacao_revisor?: string | null
 }
 
 /** Uma regra da empresa que vale para o caso, com a referência dela, para mostrar ao lado da faixa do laudo. */
@@ -249,6 +251,8 @@ export interface DocumentoAprovado {
   extras: string[]
   /** A decisão do médico gravada no banco (de qualquer médico); null = aguardando. */
   decisao: SituacaoAso | null
+  /** Observação do revisor para o médico, escrita ao aprovar na Checagem; null = sem observação. */
+  observacao_revisor: string | null
 }
 
 /** Corpo do `POST /v1/analises/{analise_id}/decisao`. Não leva nome, CPF nem CRM. */
