@@ -100,8 +100,13 @@ def enviar(monkeypatch, existente):
         filename="prontuario.pdf",
         headers=Headers({"content-type": "application/pdf"}),
     )
-    usuario = types.SimpleNamespace(id="u1", email="clinica@x.com", role=UserRole.SENDER, clinic_id="c1")
-    resposta = asyncio.run(mod.processar_documento_async_api(arquivo=arquivo, exames_obrigatorios="[]", current_user=usuario))
+    usuario = types.SimpleNamespace(
+        id="u1", email="clinica@x.com", role=UserRole.SENDER, roles=[UserRole.SENDER], clinic_id="c1",
+        tem_papel=lambda *papeis: UserRole.SENDER in papeis,
+    )
+    # `origem` explícito: chamada direta não resolve o `Form(None)` do FastAPI (envio da clínica, não do médico).
+    resposta = asyncio.run(mod.processar_documento_async_api(
+        arquivo=arquivo, exames_obrigatorios="[]", origem=None, current_user=usuario))
     return mod, resposta, jobs
 
 
