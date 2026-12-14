@@ -41,6 +41,7 @@ export function paraDocumentoAprovado(doc: DocumentApi): DocumentoAprovado {
     enviado_em: doc.uploaded_at ?? null,
     aprovado_em: doc.reviewed_at ?? (doc.origem === "medico" ? (doc.uploaded_at ?? null) : null),
     decisao: (doc.conduta_decisao as SituacaoAso | null | undefined) ?? null,
+    observacao_revisor: texto(doc.observacao_encaminhamento),
     tipo_exame: texto(brmed.tipo_pedido_exame),
     pedido_exame_id: brmed.pedido_exame_id != null ? String(brmed.pedido_exame_id) : null,
     exames: tabela
@@ -145,6 +146,7 @@ export function montarAnalise(
   return {
     analise_id: doc.documento_id,
     status: "concluido",
+    observacao_revisor: doc.observacao_revisor,
     pedido_exame_id: doc.pedido_exame_id,
     origem_pedido: "encontrado",
     versao_modelo: "",
