@@ -35,16 +35,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Localização no PDF"])
 
 # Quem checa ou acompanha a checagem, e o MEDICO na tela Conduta Médica. Espelha o modal: CHECKER decide, CURATOR
-# acompanha em modo leitura, gestão vê tudo. A FILIAL usa o mesmo modal, mas só
-# nos documentos que enviou (`_garantir_leitura`).
-_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO, UserRole.FILIAL]
+# acompanha em modo leitura, gestão vê tudo.
+_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO]
 # A divergência por página vai também à clínica, no Histórico e nos Pendentes: é
 # o PDF que ela mesma enviou (`_garantir_leitura` a prende aos próprios envios).
 _LEITORES_DIVERGENCIA = [*_LEITORES, UserRole.SENDER]
 
 
 def _garantir_leitura(current_user: User, document) -> None:
-    """Principal SENDER aqui só pode ser a filial: o SENDER puro nem chega à rota."""
+    """O SENDER só chega aqui pela divergência por página, e só no que ele mesmo enviou."""
     if current_user.role == UserRole.SENDER and document.uploaded_by_user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
