@@ -2,7 +2,7 @@
 Sistema de gerenciamento de jobs assíncronos para processamento OCR.
 Evita timeouts de workers ao executar tarefas longas em background.
 """
-import asyncio
+import threading
 import uuid
 import os
 from typing import Dict, Any, Optional, Callable
@@ -103,7 +103,12 @@ class JobManager:
 
     def __init__(self, max_jobs_history: int = 1000, cleanup_after_hours: int = 24):
         self._jobs: Dict[str, Job] = {}
-        self._lock = asyncio.Lock()
+        # threading.Lock, e não asyncio.Lock: o job manager é usado pelo loop principal do uvicorn E pelos
+        # asyncio.run() das threads de processamento (v1_brmed._run_background_job_in_thread). Um asyncio.Lock se
+        # prende ao loop de quem o disputou primeiro; quando esse loop é o de uma thread que já terminou, o acquire
+        # seguinte levanta "is bound to a different event loop" (incidentes de 29/10, 06/11 e 11/12/2026). As
+        # seções protegidas são curtas e só mexem no dicionário em memória: nenhuma faz await nem I/O.
+        self._lock = threading.Lock()
         self.max_jobs_history = max_jobs_history
         self.cleanup_after_hours = cleanup_after_hours
         self._persist_enabled = os.getenv("JOB_PERSISTENCE", "true").lower() == "true"
@@ -184,11 +189,11 @@ class JobManager:
         job_id = str(uuid.uuid4())
         job = Job(job_id, job_type, metadata)
 
-        async with self._lock:
+        with self._lock:
             self._jobs[job_id] = job
             # Limpeza preventiva se houver muitos jobs
             if len(self._jobs) > self.max_jobs_history:
-                await self._cleanup_old_jobs()
+                self._cleanup_old_jobs()
 
         self._persist_create(job)
         logger.info(f"[JobManager] Job criado: {job_id} (tipo={job_type})")
@@ -196,14 +201,14 @@ class JobManager:
 
     async def get_job(self, job_id: str) -> Optional[Job]:
         """Retorna um job pelo ID."""
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
         if job is None and self._db_enabled():
             try:
                 record = user_db.get_job_record(job_id)
                 if record:
                     job = self._hydrate_job_from_record(record)
-                    async with self._lock:
+                    with self._lock:
                         self._jobs[job_id] = job
             except Exception as exc:
                 logger.warning("[JobManager] Falha ao buscar job %s no DB: %s", job_id, exc)
@@ -224,7 +229,7 @@ class JobManager:
     async def update_job_progress(self, job_id: str, progress: int, step: str, message: str):
         """Atualiza o progresso de um job."""
         job = None
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job.update_progress(progress, step, message)
@@ -248,7 +253,7 @@ class JobManager:
         nesse caso atualizamos direto no DB para manter o estado consistente.
         """
         job = None
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job.start()
@@ -268,7 +273,7 @@ class JobManager:
     async def complete_job(self, job_id: str, result: Dict[str, Any]):
         """Marca um job como completo (com fallback DB direto em multi-worker)."""
         job = None
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job.complete(result)
@@ -290,7 +295,7 @@ class JobManager:
     async def fail_job(self, job_id: str, error: str):
         """Marca um job como falho (com fallback DB direto em multi-worker)."""
         job = None
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job.fail(error)
@@ -311,7 +316,7 @@ class JobManager:
     async def cancel_job(self, job_id: str) -> Optional[Job]:
         """Cancela um job e persiste no banco, se habilitado."""
         job = None
-        async with self._lock:
+        with self._lock:
             job = self._jobs.get(job_id)
             if job:
                 job.status = JobStatus.CANCELLED
@@ -351,7 +356,7 @@ class JobManager:
                 return user_db.list_job_records(status=status_value, limit=limit)
             except Exception as exc:
                 logger.warning("[JobManager] Falha ao listar jobs no DB: %s", exc)
-        async with self._lock:
+        with self._lock:
             jobs = list(self._jobs.values())
 
         if status:
@@ -374,7 +379,7 @@ class JobManager:
         stale_jobs: list[Job] = []
         seen_ids: set[str] = set()
 
-        async with self._lock:
+        with self._lock:
             for job in self._jobs.values():
                 if job.status not in [JobStatus.PENDING, JobStatus.IN_PROGRESS]:
                     continue
@@ -425,8 +430,8 @@ class JobManager:
 
         return stale_jobs
 
-    async def _cleanup_old_jobs(self):
-        """Remove jobs antigos e completos da memória."""
+    def _cleanup_old_jobs(self):
+        """Remove jobs antigos e completos da memória. Chamado com `self._lock` já adquirido."""
         cutoff_time = datetime.utcnow() - timedelta(hours=self.cleanup_after_hours)
 
         jobs_to_remove = [
