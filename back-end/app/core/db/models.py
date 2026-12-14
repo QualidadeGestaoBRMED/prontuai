@@ -136,6 +136,8 @@ class DocumentModel(Base):
     # Escolha do revisor ao aprovar: "Deseja encaminhar para análise médica" (migration 029). Só vale quando o ML
     # libera o documento: False = não vai ao médico. NULL = aprovado antes do checkbox, conta como encaminhado.
     encaminhar_medico = Column(Boolean, nullable=True)
+    # Observação do revisor para o médico, escrita ao aprovar (migration 030). NULL = sem observação.
+    observacao_encaminhamento = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

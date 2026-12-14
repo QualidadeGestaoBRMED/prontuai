@@ -326,6 +326,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 029 necessária: coluna encaminhar_medico de documents não existe")
             migrations_needed.append("029_add_documento_encaminhar_medico.sql")
 
+        # Verificar migration 030: observação do revisor para o médico, escrita ao aprovar na Checagem.
+        cursor.execute("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name='documents' AND column_name='observacao_encaminhamento'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 030 necessária: coluna observacao_encaminhamento de documents não existe")
+            migrations_needed.append("030_add_documento_observacao_encaminhamento.sql")
+
         cursor.close()
         conn.close()
 
