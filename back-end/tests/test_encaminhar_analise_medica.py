@@ -38,7 +38,7 @@ class BancoDaChecagem(BancoDoPatch):
         return {"id": 1}
 
 
-def decidir(monkeypatch, validation_status, encaminhar_medico):
+def decidir(monkeypatch, validation_status, encaminhar_medico, observacao=None):
     banco = BancoDaChecagem(documento_do_patch(uploaded_by_user_id="clinica"))
     documents = carregar(monkeypatch, "app.api.v1.documents", banco)
     enfileirados = []
@@ -49,6 +49,7 @@ def decidir(monkeypatch, validation_status, encaminhar_medico):
         documents.update_document(
             document_id="doc1",
             payload=DocumentUpdate(validation_status=validation_status, encaminhar_medico=encaminhar_medico,
+                                   observacao_encaminhamento=observacao,
                                    rejection_reason="ilegível" if validation_status == "rejected" else None),
             background_tasks=BackgroundTasks(),
             current_user=usuario("revisora", UserRole.CHECKER),
@@ -66,6 +67,21 @@ def test_aprovar_grava_a_escolha_e_sempre_calcula_a_conduta(monkeypatch, encamin
     assert banco.gravado["encaminhar_medico"] is encaminhar
     assert enfileirados == ["doc1"]
     assert banco.decisoes == []
+
+
+def test_aprovar_grava_a_observacao_para_o_medico_sem_espacos(monkeypatch):
+    banco, _ = decidir(monkeypatch, "validated", True, observacao="  Paciente com queixa visual.  ")
+    assert banco.gravado["observacao_encaminhamento"] == "Paciente com queixa visual."
+
+
+def test_aprovar_com_observacao_vazia_apaga_a_anterior(monkeypatch):
+    banco, _ = decidir(monkeypatch, "validated", False, observacao="   ")
+    assert banco.gravado["observacao_encaminhamento"] == ""
+
+
+def test_rejeitar_nao_grava_observacao(monkeypatch):
+    banco, _ = decidir(monkeypatch, "rejected", None, observacao="não deveria gravar")
+    assert banco.gravado["observacao_encaminhamento"] is None
 
 
 def test_rejeitar_nao_grava_escolha_nem_calcula(monkeypatch):

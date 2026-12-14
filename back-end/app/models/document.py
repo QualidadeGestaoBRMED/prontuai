@@ -164,6 +164,8 @@ class Document(BaseModel):
     origem: Optional[str] = None
     # A escolha do revisor ao aprovar (migration 029): False = não encaminhar ao médico se o ML liberar.
     encaminhar_medico: Optional[bool] = None
+    # Observação do revisor para o médico, escrita ao aprovar (migration 030). Aparece na Revisão do ASO.
+    observacao_encaminhamento: Optional[str] = None
     # A conduta da última decisão do médico (conduta_decisoes), só na fila `medico`: a coluna Situação e o filtro
     # Aguardando/Registrado da Conduta Médica. None = ainda sem decisão (ou fora da fila).
     conduta_decisao: Optional[str] = None
@@ -269,6 +271,8 @@ class DocumentUpdate(BaseModel):
     # aprovação, marcado ou não; a escolha só vale se ele liberar o documento: False = não vai ao médico. None = o
     # cliente não mandou a escolha (conta como encaminhado, como antes do checkbox).
     encaminhar_medico: Optional[bool] = None
+    # Observação do revisor para o médico, junto da escolha de encaminhar (14/12/2026). Só vale na aprovação.
+    observacao_encaminhamento: Optional[str] = Field(default=None, max_length=2000)
     confidence_score: Optional[float] = None
     quality_score: Optional[float] = None
     mandatory_coverage: Optional[float] = None

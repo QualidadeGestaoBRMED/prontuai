@@ -1085,6 +1085,12 @@ async def update_document(
         encaminhar_medico = (
             payload.encaminhar_medico if e_decisao and payload.validation_status == "validated" else None
         )
+        # A observação para o médico vai junto da escolha, e só na aprovação. "" = o revisor deixou o campo vazio.
+        observacao_encaminhamento = (
+            (payload.observacao_encaminhamento or "").strip()
+            if e_decisao and payload.validation_status == "validated" and payload.observacao_encaminhamento is not None
+            else None
+        )
         review_timing = (
             sanitizar_review_timing(payload.review_timing, document_id) if e_decisao else None
         )
@@ -1114,6 +1120,7 @@ async def update_document(
                 review_timing=review_timing,
                 rejection_codes=rejection_codes,
                 encaminhar_medico=encaminhar_medico,
+                observacao_encaminhamento=observacao_encaminhamento,
             )
         except TypeError:
             # Compatibilidade com implementações antigas do backend de persistência.

@@ -148,6 +148,15 @@ def test_regra_disparada_diz_quais_exames_le():
     assert chaves == [["triglic"], ["ficha_pa_sistolica", "ficha_pa_diastolica"]]
 
 
+def test_regra_disparada_leva_as_orientacoes_para_a_observacao_do_medico():
+    partes = [{"regra_id": "empresa.ikm.332", "origem": "empresa", "exame": "HIPERTENSÃO ARTERIAL", "motivo": "m",
+               "acoes": ["encaminhar"], "campos": [], "orientacoes": ["Orientar ao cardiologista ou clínico."]},
+              {"regra_id": "protocolo_brmed.pa", "origem": "protocolo_brmed", "exame": "Pressão arterial",
+               "motivo": "m", "acoes": ["encaminhar"], "campos": []}]
+    orientacoes = [d["orientacoes"] for d in cs._regras_disparadas(partes, None)]
+    assert orientacoes == [["Orientar ao cardiologista ou clínico."], []]
+
+
 # --- 7. Vistoria de 09/12: fila do médico, legenda da audiometria e resultados anteriores -----------------------------
 
 from app.services.conduta import alteracao  # noqa: E402

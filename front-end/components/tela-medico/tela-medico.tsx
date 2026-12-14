@@ -1,7 +1,7 @@
 "use client"
 
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { foraDaFaixa, type NivelNormalidade } from "@/components/exames-comparativo-table"
 import { cn } from "@/lib/utils"
 import { CheckIcon, LinkIcon, Loader2 } from "lucide-react"
@@ -10,6 +10,7 @@ import { VisualizadorPdf, type ControleNavegacao, type Destaque } from "@/compon
 import type { ParametroLido } from "@/types/normalidade"
 import { rotuloTipoExame } from "./documento-medico"
 import { DetalhesModelo } from "./detalhes-modelo"
+import { observacaoSugerida } from "./observacao-sugerida"
 import type {
   AlteracaoLaudo,
   CampoFicha,
@@ -471,6 +472,17 @@ export function TelaMedico({
   const [correcoes, setCorrecoes] = useState<Record<string, string>>({})
   const [escolha, setEscolha] = useState<SituacaoAso | null>(null)
   const [obs, setObs] = useState("")
+  // Observação pré-preenchida (14/12/2026): segue a conduta escolhida até o médico mexer no campo; depois, é dele.
+  // Nunca preenche a Justificativa (conduta diferente da exigida pela regra): o texto pronto anularia a exigência.
+  const [obsEditada, setObsEditada] = useState(false)
+  const exigida = analise.acao_obrigatoria?.situacao_aso ?? null
+  const obsPronta = useMemo(
+    () => (escolha && (!exigida || escolha === exigida) ? observacaoSugerida(escolha, analise, nomeExame) : ""),
+    [escolha, exigida, analise],
+  )
+  useEffect(() => {
+    if (!obsEditada) setObs(obsPronta)
+  }, [obsPronta, obsEditada])
   const [registrado, setRegistrado] = useState<SituacaoAso | null>(decisaoRegistrada)
   // A decisão já gravada chega junto com a sugestão, depois de a tela abrir.
   useEffect(() => {
@@ -1040,6 +1052,12 @@ export function TelaMedico({
                     </Fragment>
                   ))}
               </div>
+              {/* Escrita pelo revisor ao aprovar na Checagem, no "Deseja encaminhar para análise médica?". */}
+              {analise.observacao_revisor && (
+                <p className="obs-revisor">
+                  <b>Observação do revisor:</b> {analise.observacao_revisor}
+                </p>
+              )}
             </div>
             <div className="tools">
               <button
@@ -1410,6 +1428,7 @@ export function TelaMedico({
                       value={obs}
                       onChange={(e) => {
                         setObs(e.target.value)
+                        setObsEditada(true)
                         setDecididoEm(agoraIso())
                       }}
                     />

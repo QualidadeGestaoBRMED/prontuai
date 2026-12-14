@@ -24,7 +24,7 @@ import {
 import { toast } from "sonner";
 
 import { AppSidebar } from "@/components/app-sidebar";
-import { pedir, json, dataHora } from "@/components/regras-conduta/api";
+import { pedir, json } from "@/components/regras-conduta/api";
 import { DadosEmpresa, EmpresaDialog, ObservacaoDialog } from "@/components/regras-conduta/dialogos-simples";
 import { FormularioRegra } from "@/components/regras-conduta/formulario-regra";
 import { HistoricoDialog } from "@/components/regras-conduta/historico-dialog";
@@ -96,10 +96,11 @@ function nomeExame(nome: string): string {
   return baixo.charAt(0).toUpperCase() + baixo.slice(1);
 }
 
-function dataCurta(iso: string | null | undefined): string | null {
-  if (!iso) return null;
+/** "09/12/2026": só o dia, sem hora nem autor (14/12/2026). */
+function dataDoDia(iso: string | null | undefined): string {
+  if (!iso) return "—";
   const data = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-  return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return data.toLocaleDateString("pt-BR");
 }
 
 type FiltroRapido = "todas" | "reter" | "manual" | "pendentes";
@@ -397,13 +398,7 @@ export default function RegrasCondutaPage() {
                         key={e.id}
                         ativo={e.id === empresaId}
                         nome={e.nome}
-                        detalhe={
-                          !e.ativo
-                            ? "Desativada"
-                            : dataCurta(e.atualizado_em)
-                              ? `Atualizada ${dataCurta(e.atualizado_em)}`
-                              : undefined
-                        }
+                        detalhe={!e.ativo ? "Desativada" : undefined}
                         qtd={e.regras_ativas}
                         apagado={!e.ativo}
                         onClick={() => setEmpresaId(e.id)}
@@ -427,8 +422,7 @@ export default function RegrasCondutaPage() {
                         <p className="mt-1 text-sm text-gray-600">
                           Termo para reter: <strong>{detalhe.termo_reter ?? "não informado"}</strong>
                           <span className="mx-2 text-gray-300">·</span>
-                          Atualizada em {dataHora(detalhe.atualizado_em)}
-                          {detalhe.atualizado_por_email ? ` por ${detalhe.atualizado_por_email}` : ""}
+                          Atualizada em {dataDoDia(detalhe.atualizado_em)}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -492,7 +486,7 @@ export default function RegrasCondutaPage() {
                       </div>
                       <div className="ml-auto flex items-center gap-3">
                         <Select value={tipo} onValueChange={setTipo}>
-                          <SelectTrigger className="w-[210px]">
+                          <SelectTrigger className="w-[240px]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>

@@ -125,6 +125,8 @@ export interface RegraDisparada {
   especialidades: string[]
   /** Exames que a regra lê (`triglic`, `ecg`, `ficha_pa_sistolica`): liga a regra à linha dos Pontos de atenção. */
   chaves?: string[]
+  /** Observação do cadastro da empresa ou providência do Protocolo BR MED: entram na Observação pré-preenchida. */
+  orientacoes?: string[]
 }
 
 /** Exame de laudo (sem valor de laboratório) com conclusão ou achado alterado, como a fila do médico o conta. */
@@ -204,6 +206,8 @@ export interface Analise {
    * ProntuAI: a tela avisa em vez de mostrar "Nenhum" (fora do doc).
    */
   contexto_disponivel?: boolean
+  /** Observação do revisor para o médico, escrita ao aprovar na Checagem; null = sem observação. */
+  observacao_revisor?: string | null
 }
 
 /** Uma regra da empresa que vale para o caso, com a referência dela, para mostrar ao lado da faixa do laudo. */
@@ -249,6 +253,8 @@ export interface DocumentoAprovado {
   extras: string[]
   /** A decisão do médico gravada no banco (de qualquer médico); null = aguardando. */
   decisao: SituacaoAso | null
+  /** Observação do revisor para o médico, escrita ao aprovar na Checagem; null = sem observação. */
+  observacao_revisor: string | null
 }
 
 /** Corpo do `POST /v1/analises/{analise_id}/decisao`. Não leva nome, CPF nem CRM. */

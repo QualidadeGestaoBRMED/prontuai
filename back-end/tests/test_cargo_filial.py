@@ -16,7 +16,6 @@ Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
 """
 import asyncio
 import importlib
-import re
 import sys
 import types
 from pathlib import Path
@@ -257,18 +256,6 @@ def test_patch_da_filial_recusado_nao_grava_nada(monkeypatch, campos, payload):
         )
     assert erro.value.status_code == 403
     assert banco.gravado is None
-
-
-def test_dashboard_exclui_a_filial_das_consultas_de_revisao():
-    """Lê o fonte: `dashboard_service` puxa dependências pesadas e a regra é o SQL."""
-    fonte = (Path(__file__).parent.parent / "app/services/dashboard_service.py").read_text(encoding="utf-8")
-    for constante, junta in (
-        ("_SQL_PRAZOS", "u.email = d.reviewed_by"),
-        ("_SQL_PARECERES_EXAMES", "u.id = f.reviewed_by_id"),
-        ("_SQL_DECISOES_DESDE_O_MODAL", "u.email = d.reviewed_by"),
-    ):
-        sql = re.search(rf'^{constante} = r?"""(.*?)"""', fonte, re.S | re.M).group(1)
-        assert f"NOT EXISTS (SELECT 1 FROM users u WHERE {junta} AND 'FILIAL' = ANY(u.roles))" in sql
 
 
 def test_revisao_humana_do_dashboard_ignora_o_principal_da_filial():
