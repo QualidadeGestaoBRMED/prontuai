@@ -1413,6 +1413,7 @@ class PostgresUserDatabase:
             reenvio_de=getattr(model, "reenvio_de", None),
             origem=getattr(model, "origem", None),
             encaminhar_medico=getattr(model, "encaminhar_medico", None),
+            observacao_encaminhamento=getattr(model, "observacao_encaminhamento", None),
             storage_filename=(getattr(model, "file_path", None) or "").rsplit("/", 1)[-1] or None,
             created_at=_as_utc(model.created_at),
             updated_at=_as_utc(model.updated_at)
@@ -2531,7 +2532,8 @@ class PostgresUserDatabase:
         uploaded_by_user_email: Optional[str] = None,
         review_timing: Optional[dict] = None,
         rejection_codes: Optional[List[dict]] = None,
-        encaminhar_medico: Optional[bool] = None
+        encaminhar_medico: Optional[bool] = None,
+        observacao_encaminhamento: Optional[str] = None
     ) -> Document:
         """Atualiza documento.
 
@@ -2594,6 +2596,9 @@ class PostgresUserDatabase:
                 doc_model.approval_reason = approval_reason
             if encaminhar_medico is not None:
                 doc_model.encaminhar_medico = encaminhar_medico
+            if observacao_encaminhamento is not None:
+                # "" apaga a observação anterior: a aprovação regrava o que o revisor deixou no campo.
+                doc_model.observacao_encaminhamento = observacao_encaminhamento or None
             if rejection_reason is not None:
                 doc_model.rejection_reason = rejection_reason
             if rejection_codes is not None:
