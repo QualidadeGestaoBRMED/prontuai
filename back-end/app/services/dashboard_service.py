@@ -129,37 +129,17 @@ _pedidos_mes: dict[tuple[int, int], dict[int, _Pedido]] = {}
 # permite levar o total de previstos para a tabela "Adoção por clínica".
 # `mode()` resolve o pedido que tem documento de mais de uma clínica (reenvio por
 # outra unidade): vence a que mais enviou.
-#
-# `revisado` responde "alguém do time abriu este pedido?". Mesma definição de
-# revisão do painel (`sql/dashboard_indicadores.sql`), para os dois não
-# divergirem: audit_log de update por ADMIN/CHECKER/MANAGER que terminou em
-# validated/rejected. É `bool_or` porque basta um documento do pedido ter sido
-# conferido — o pedido passou por olho humano.
 _SQL_DOCS_POR_PEDIDO = r"""
-WITH humano AS (
-    SELECT DISTINCT al.resource_id AS document_id
-    FROM audit_logs al
-    JOIN documents d ON d.id = al.resource_id
-    WHERE al.resource = 'documents'
-      AND (al.action = 'documents.update' OR al.action LIKE 'patch:/v1/documents/%')
-      AND al.user_role IN ('ADMIN', 'CHECKER', 'MANAGER')
-      AND al.status_code BETWEEN 200 AND 299
-      AND COALESCE(al.metadata_json::jsonb ->> 'after_status', d.validation_status)
-          IN ('validated', 'rejected')
-),
-d AS (
+WITH d AS (
     SELECT d.created_at, c.name AS clinica,
-           (h.document_id IS NOT NULL) AS revisado,
            CASE WHEN d.result_payload LIKE '{%' AND pg_input_is_valid(d.result_payload, 'jsonb')
                 THEN d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}' END AS pedido
     FROM documents d
     JOIN clinics c ON c.id = d.clinic_id
-    LEFT JOIN humano h ON h.document_id = d.id
     WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
 )
 SELECT pedido::bigint, count(*), min(created_at)::date,
-       mode() WITHIN GROUP (ORDER BY clinica) AS clinica,
-       bool_or(revisado) AS revisado
+       mode() WITHIN GROUP (ORDER BY clinica) AS clinica
 FROM d WHERE pedido ~ '^\d{1,18}$'
 GROUP BY pedido
 """
@@ -176,8 +156,7 @@ WHERE is_active AND name NOT IN ('teste', 'testando', 'Clinica Default')
 # (é como created_at/reviewed_at são gravados) para o fuso do painel antes de
 # virar dia: prontuário enviado às 22h do dia da previsão é "no dia", não
 # atrasado. `liberado_pelo_tecnico` só existe quando um revisor humano aprovou —
-# aprovação automática da IA não é trabalho do técnico e fica fora da conta, como
-# a aprovação da filial (cargo FILIAL), que aprova o próprio envio.
+# aprovação automática da IA não é trabalho do técnico e fica fora da conta.
 #
 # `prazo_brmed` é a `data_previsao_liberacao` que o patients_exams do BRNET
 # devolve no processamento. O BRNET mantém DUAS previsões para o mesmo pedido e
@@ -191,7 +170,6 @@ SELECT
     (d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}')::bigint AS pedido,
     (d.created_at AT TIME ZONE 'UTC' AT TIME ZONE :fuso)::date AS enviado,
     CASE WHEN d.validation_status = 'validated' AND d.reviewed_by IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM users u WHERE u.email = d.reviewed_by AND 'FILIAL' = ANY(u.roles))
          THEN (d.reviewed_at AT TIME ZONE 'UTC' AT TIME ZONE :fuso)::date END AS liberado_pelo_tecnico,
     CASE WHEN d.result_payload::jsonb #>> '{brmed_result,data_previsao_liberacao}' ~ '^\d{2}/\d{2}/\d{4}$'
          THEN to_date(d.result_payload::jsonb #>> '{brmed_result,data_previsao_liberacao}', 'DD/MM/YYYY')
@@ -202,16 +180,17 @@ WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
   AND d.result_payload LIKE '{%'
   AND pg_input_is_valid(d.result_payload, 'jsonb')
   AND d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}' ~ '^\d{1,18}$'
-  -- Reenvio de prontuário já liberado: o pedido já tem a linha do original.
+  -- Reenvio: o pedido já tem a linha do original. Desde 06/11/2026 só a coluna
+  -- `reenvio_de` marca o reenvio; o status 'reenvio' é dos gravados antes disso.
   AND d.validation_status IS DISTINCT FROM 'reenvio'
+  AND d.reenvio_de IS NULL
 """
 
 # Acurácia por exame, do parecer do revisor no modal de feedback (migration 008).
 # Um documento com parecer por linha. Os exames avaliados são os exigidos pelo
 # BRNET — a lista que o modal mostra ao revisor —, e `comparou` separa o
 # documento em que a IA chegou a julgar os exames da falha técnica, que fica
-# fora como em toda acurácia do painel. O parecer da filial é gravado, para medir
-# a concordância dela com a IA, mas não entra aqui até essa medição decidir.
+# fora como em toda acurácia do painel.
 _SQL_PARECERES_EXAMES = r"""
 SELECT
     d.created_at,
@@ -232,7 +211,6 @@ CROSS JOIN LATERAL (
                 THEN d.result_payload::jsonb END AS payload
 ) p
 WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
-  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = f.reviewed_by_id AND 'FILIAL' = ANY(u.roles))
 """
 
 # Denominador da adesão ao parecer: decisões humanas desde o primeiro parecer
@@ -251,7 +229,6 @@ WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
          AND d.reviewed_at >= (SELECT min(created_at) FROM document_feedbacks))
      OR EXISTS (SELECT 1 FROM document_feedbacks f WHERE f.document_id = d.id)
   )
-  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.email = d.reviewed_by AND 'FILIAL' = ANY(u.roles))
 """
 
 # Todo motivo que o revisor marca num exame conta como ERRO daquele exame — as
@@ -585,7 +562,6 @@ def _cruzar_expedicoes(
     hoje: date,
     clinica_por_pedido: Optional[dict[int, str]] = None,
     cadastros_ativos: Optional[dict[str, str]] = None,
-    pedidos_revisados: Optional[set[int]] = None,
 ) -> dict[str, Any]:
     """Liga pedidos do BRNET a documentos do ProntuAI pelo pedido_exame_id.
 
@@ -644,14 +620,12 @@ def _cruzar_expedicoes(
         return {
             "expedicoes_dia": {},
             "expedicoes_prontuai_dia": {},
-            "expedicoes_prontuai_revisadas_dia": {},
             "clinicas_sem_prontuai": None,
             "clinicas_com_prontuai": None,
         }
 
     clinica_por_pedido = clinica_por_pedido or {}
     cadastros_ativos = cadastros_ativos or {}
-    pedidos_revisados = pedidos_revisados or set()
 
     # ── documentos por credenciado, e o cadastro de cada um ───────────────────
     docs_por_credenciado: dict[str, int] = {}
@@ -743,11 +717,6 @@ def _cruzar_expedicoes(
     # cadastros com liberação, para o cadastro sem previsto não sumir da lista.
     atendidos: dict[str, int] = {}
     via_prontuai: dict[str, int] = {}
-    # Subconjunto de `via_prontuai`: os que uma pessoa conferiu. É o que liga o
-    # card de expedições ao de revisados — o revisado está DENTRO do expedido, e
-    # o resto saiu com a IA decidindo sozinha. Sem esta quebra os dois cards
-    # parecem brigar, e a divergência chega a trocar de sinal no meio da semana.
-    via_prontuai_revisado: dict[str, int] = {}
     realizados: set[str] = set()
     for pid, p in pedidos.items():
         # Realizado é pedido EXPEDIDO, datado pelo dia da liberação — é o que a
@@ -768,8 +737,6 @@ def _cruzar_expedicoes(
         atendidos[p.liberacao] = atendidos.get(p.liberacao, 0) + 1
         if processado_no_prontuai:
             via_prontuai[p.liberacao] = via_prontuai.get(p.liberacao, 0) + 1
-            if pid in pedidos_revisados:
-                via_prontuai_revisado[p.liberacao] = via_prontuai_revisado.get(p.liberacao, 0) + 1
         if usa_prontuai(p.credenciado):
             realizados.add(cadastro(p.credenciado))
 
@@ -910,7 +877,6 @@ def _cruzar_expedicoes(
     return {
         "expedicoes_dia": atendidos,
         "expedicoes_prontuai_dia": via_prontuai,
-        "expedicoes_prontuai_revisadas_dia": via_prontuai_revisado,
         # Credenciado sem cadastro e sem previsto não tem por que aparecer.
         "clinicas_sem_prontuai": finalizar(sem, datas_sem, True),
         "clinicas_com_prontuai": finalizar(com, datas_com, False),
@@ -975,14 +941,11 @@ def _consultar() -> dict[str, Any]:
             linha = conn.execute(text(_carregar_sql())).scalar()
             docs_por_pedido: dict[int, int] = {}
             clinica_por_pedido: dict[int, str] = {}
-            pedidos_revisados: set[int] = set()
             primeiro_doc_ligado: Optional[date] = None
-            for pedido, qtd, criado, clinica, revisado in conn.execute(text(_SQL_DOCS_POR_PEDIDO)):
+            for pedido, qtd, criado, clinica in conn.execute(text(_SQL_DOCS_POR_PEDIDO)):
                 docs_por_pedido[int(pedido)] = int(qtd)
                 if clinica:
                     clinica_por_pedido[int(pedido)] = clinica
-                if revisado:
-                    pedidos_revisados.add(int(pedido))
                 if primeiro_doc_ligado is None or criado < primeiro_doc_ligado:
                     primeiro_doc_ligado = criado
             cadastros_ativos = _indexar_cadastros(
@@ -1014,12 +977,7 @@ def _consultar() -> dict[str, Any]:
     pedidos = _carregar_pedidos((bruto.get("periodo") or {}).get("doc_mais_antigo"))
     dados.update(
         _cruzar_expedicoes(
-            pedidos,
-            docs_por_pedido,
-            momento.date(),
-            clinica_por_pedido,
-            cadastros_ativos,
-            pedidos_revisados,
+            pedidos, docs_por_pedido, momento.date(), clinica_por_pedido, cadastros_ativos
         )
     )
     dados.update(_cruzar_prazos(pedidos, documentos))

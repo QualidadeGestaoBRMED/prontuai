@@ -77,17 +77,22 @@ ia AS (
       AND metadata_json::jsonb ->> 'validation_status' IN ('validated', 'pending', 'rejected')
     ORDER BY resource_id, created_at DESC, id DESC
 ),
+-- Original cujo reenvio foi decidido por um revisor. Desde 06/11/2026 o reenvio
+-- vai para a Checagem com a decisao da IA (app/services/reenvio_service.py), e o
+-- revisor pode bater o martelo nele em vez de no original. Como o reenvio sai da
+-- base logo abaixo, a revisao dele conta para o original: o pedido e analisado
+-- uma vez, e o trabalho do revisor nao some do painel.
+reenvio_revisado AS (
+    SELECT DISTINCT r.reenvio_de AS document_id
+    FROM documents r
+    JOIN humano h ON h.document_id = r.id
+    WHERE r.reenvio_de IS NOT NULL
+),
 -- base de utilizacao
 doc AS (
     SELECT
         d.id, d.clinic_id, d.validation_status, d.created_at,
-        (h.document_id IS NOT NULL) AS revisado,
-        -- Pedido do BRNET, para a ponte arquivo -> pedido do card "Onde um
-        -- numero esta dentro do outro". NULL quando a consulta ao BRNET falhou:
-        -- o documento e revisado do mesmo jeito, mas nao tem como virar pedido.
-        CASE WHEN (p.payload #>> '{brmed_result,pedido_exame_id}') ~ '^\d{1,18}$'
-             THEN (p.payload #>> '{brmed_result,pedido_exame_id}')
-        END AS pedido,
+        (h.document_id IS NOT NULL OR rr.document_id IS NOT NULL) AS revisado,
         CASE WHEN (p.payload #>> '{brmed_result,data_previsao_liberacao}')
                   ~ '^\d{2}/\d{2}/\d{4}$'
              THEN to_date(p.payload #>> '{brmed_result,data_previsao_liberacao}',
@@ -96,12 +101,19 @@ doc AS (
         COALESCE(d.reviewed_at, d.updated_at)::date AS liberado_em
     FROM documents d
     LEFT JOIN humano h ON h.document_id = d.id
+    LEFT JOIN reenvio_revisado rr ON rr.document_id = d.id
     CROSS JOIN LATERAL (SELECT CASE WHEN d.result_payload LIKE '{%'
                               AND pg_input_is_valid(d.result_payload, 'jsonb')
                          THEN d.result_payload::jsonb END AS payload) p
-    -- Reenvio de prontuário já liberado (migration 015) não conta de novo: o
-    -- liberado original já está na base.
+    -- Reenvio (migration 015) nao conta de novo: o original ja esta na base.
+    -- Reenvio e o documento com `reenvio_de`, ligado a um anterior liberado ou
+    -- ainda em revisao. O status 'reenvio' so existe nos gravados antes de
+    -- 06/11/2026; desde entao o reenvio sai com a decisao da IA e so a coluna o
+    -- marca. O complemento devolvido pelo botao "E um complemento" perde o
+    -- `reenvio_de` e conta como envio proprio, como o documento corrigido
+    -- depois de uma rejeicao.
     WHERE d.validation_status IS DISTINCT FROM 'reenvio'
+      AND d.reenvio_de IS NULL
 ),
 agg AS (
     SELECT
@@ -113,22 +125,6 @@ agg AS (
                            AND (d.validation_status = 'pending'
                              OR d.validation_status IS NULL))              AS pendentes,
         count(*) FILTER (WHERE d.revisado)                                 AS revisados,
-        -- CASO: a unidade dos dois KPIs de cima. Um pedido do BRNET conta uma
-        -- vez por mais arquivos que receba — ASO e laudo do mesmo paciente são
-        -- um caso só. Documento sem pedido não tem chave para agrupar e conta
-        -- como caso próprio: é trabalho real e sumiria se fosse descartado.
-        -- `docs`/`revisados` seguem em ARQUIVO, para o gráfico de volume e o
-        -- ranking de clínicas, que medem carga de trabalho.
-        count(DISTINCT d.pedido) FILTER (WHERE d.pedido IS NOT NULL)
-            + count(*) FILTER (WHERE d.id IS NOT NULL AND d.pedido IS NULL)
-                                                                           AS casos,
-        count(DISTINCT d.pedido) FILTER (WHERE d.pedido IS NOT NULL AND d.revisado)
-            + count(*) FILTER (WHERE d.revisado AND d.pedido IS NULL)
-                                                                           AS casos_revisados,
-        -- Termos da ponte arquivo -> pedido, para o card de contenção.
-        count(*) FILTER (WHERE d.revisado AND d.pedido IS NULL)            AS revisados_sem_pedido,
-        count(*) FILTER (WHERE d.revisado AND d.pedido IS NOT NULL)
-            - count(DISTINCT d.pedido) FILTER (WHERE d.revisado)           AS revisados_extras,
         count(*) FILTER (WHERE d.validation_status = 'validated'
                            AND d.previsao IS NOT NULL
                            AND d.liberado_em < d.previsao)                 AS antecipada,
@@ -645,10 +641,6 @@ SELECT jsonb_pretty(jsonb_build_object(
                    'rejeitados', rejeitados,
                    'pendentes',  pendentes,
                    'revisados',  revisados,
-                   'casos',                casos,
-                   'casos_revisados',      casos_revisados,
-                   'revisados_sem_pedido', revisados_sem_pedido,
-                   'revisados_extras',     revisados_extras,
                    'antecipada', antecipada,
                    'em_dia',     em_dia,
                    'atrasada',   atrasada) ORDER BY p) AS pts
