@@ -916,7 +916,10 @@ def _regras_disparadas(particularidades: list[dict], features: Optional[dict]) -
                       # Exames que a regra lê (triglic, ecg, ficha_pa_sistolica): a tela liga a regra ao exame dos
                       # Pontos de atenção e mostra à parte a que não é de nenhum exame (PA, IMC, doença da ficha).
                       "chaves": list(dict.fromkeys(map(_prefixo_do_campo, p.get("campos") or []))),
-                      "especialidades": list(p.get("especialidades") or [])})
+                      "especialidades": list(p.get("especialidades") or []),
+                      # A observação do cadastro da empresa ou a providência do Protocolo BR MED: a tela monta com
+                      # elas o texto pré-preenchido da Observação do médico (14/12/2026).
+                      "orientacoes": list(p.get("orientacoes") or [])})
     return saida
 
 
