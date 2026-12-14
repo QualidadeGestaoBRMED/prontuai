@@ -1077,7 +1077,9 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
         <div className="grid gap-3 border-t px-6 pb-[18px] pt-3.5">
           {modoDecisao && !rejeitando && (
             <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-foreground/85">
+              {/* A borda padrão do Checkbox some no fundo cinza do rodapé. */}
               <Checkbox
+                className="size-[18px] border-muted-foreground/70 bg-background"
                 checked={encaminharMedico}
                 onCheckedChange={(marcado) => setEncaminharMedico(marcado === true)}
                 disabled={salvando}
