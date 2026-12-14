@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { API_ENDPOINTS } from "@/lib/config";
 import { authFetch } from "@/lib/auth-fetch";
 import { cn } from "@/lib/utils";
+import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 import {
   CATEGORIAS_DOCUMENTO,
   CATEGORIAS_EXAME,
@@ -704,7 +705,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
           const tecla = e.key.toLowerCase();
           if (tecla === "a") escolherVeredito("acertou");
           if (tecla === "e") escolherVeredito("errou");
-          if (modoDecisao && !rejeitando && !salvando) {
+          if (CONDUTA_MEDICA_VISIVEL && modoDecisao && !rejeitando && !salvando) {
             if (tecla === "s") setEncaminharMedico(true);
             if (tecla === "n") setEncaminharMedico(false);
           }
@@ -1082,7 +1083,8 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
         </div>
 
         <div className="grid gap-3 border-t px-6 pb-[18px] pt-3.5">
-          {modoDecisao && !rejeitando && (
+          {/* Conduta Médica oculta (`lib/conduta-medica.ts`): sem a pergunta, a aprovação grava "Não" e sem observação. */}
+          {CONDUTA_MEDICA_VISIVEL && modoDecisao && !rejeitando && (
             <section className="grid gap-2.5">
               <p className="text-[15px] font-semibold text-foreground">Deseja encaminhar para análise médica?</p>
               <div
