@@ -341,3 +341,31 @@ def test_folha_oit_achada_pelos_cabecalhos_e_nao_pela_pergunta():
         markdown, layout, "RADIOGRAFIA DE TORAX PADRAO OIT", exame="RADIOGRAFIA DE TÓRAX PADRÃO OIT"
     )
     assert _paginas(ocorrencias) == [2, 2, 1]
+
+
+# ── título principal antes das palavras de conteúdo (15/12/2026) ─────────────
+
+def test_folha_de_leitura_vem_antes_das_palavras_do_laudo():
+    from app.services import regras_identificacao as ri
+
+    aso = _resposta(("ATESTADO DE SAUDE OCUPACIONAL", 0.1, 0.05), ("RADIOGRAFIA DE TORAX - PADRAO OIT 10/12/2026", 0.1, 0.3),
+                    ("CLINICO OCUPACIONAL 10/12/2026", 0.1, 0.35), ("AUDIOMETRIA TONAL 10/12/2026", 0.1, 0.4))
+    oit = _resposta(("PEQUENAS OPACIDADES", 0.1, 0.05), ("PROFUSAO", 0.1, 0.10),
+                    ("FOLHA DE LEITURA RADIOLÓGICA - CLASSIFICAÇÃO INTERNACIONAL DE RADIOGRAFIAS DE PNEUMOCONIOSE", 0.1, 0.5))
+    markdown, layout = _documento(aso, oit)
+    linhas = layout_ocr.alinhar(markdown, layout)
+    normalizadas = layout_ocr.normalizar_linhas(linhas, _normalizar_busca)
+    exame = _normalizar_busca("RADIOGRAFIA DE TORAX - PADRAO OIT")
+    termos = {exame}
+    listas = layout_ocr.paginas_de_lista(linhas, normalizadas, [termos, {"CLINICO OCUPACIONAL"}, {"AUDIOMETRIA TONAL"}])
+    ri.fixar(ri.regras_com_cargas())
+    try:
+        ocorrencias = layout_ocr.localizar_termos(
+            linhas, normalizadas, termos, listas,
+            layout_ocr.titulos_do_exame(exame), layout_ocr.titulos_principais_do_exame(exame),
+        )
+    finally:
+        ri.fixar()
+    assert ocorrencias[0]["pagina"] == 2
+    assert ocorrencias[0]["caixas"][0]["y"] == 0.5
+    assert ocorrencias[-1]["pagina"] == 1

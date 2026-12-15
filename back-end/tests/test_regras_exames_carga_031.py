@@ -6,7 +6,7 @@ Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
 """
 import pytest
 
-from app.services import laudo_evidencia, regras_identificacao as ri
+from app.services import laudo_evidencia, layout_ocr, regras_identificacao as ri
 from app.services.workflow_service import _normalizar_busca
 
 
@@ -55,3 +55,21 @@ def test_psicossocial_com_a_anamnese_esta():
 def test_psicossocial_com_o_laudo_do_psicologo_esta():
     assert not _falta(ASO + "\nParecer: apto.\nPsicóloga responsável CRP 06/12345\n")
 
+
+@pytest.mark.parametrize("exame, linha", [
+    ("RADIOGRAFIA DE TORAX PADRAO OIT", "FOLHA DE LEITURA RADIOLOGICA CLASSIFICACAO INTERNACIONAL DE RADIOGRAFIAS DE PNEUMOCONIOSE OIT 2011"),
+    ("AVALIACAO PSICOLOGICA", "LAUDO PSICOLOGICO"),
+    ("ESPIROMETRIA", "ESPIROMETRIA"),
+])
+def test_titulo_principal(exame, linha):
+    assert any(p.search(f" {linha} ") for p in layout_ocr.titulos_principais_do_exame(f" {exame} "))
+
+
+@pytest.mark.parametrize("exame, linha", [
+    ("RADIOGRAFIA DE TORAX PADRAO OIT", "PEQUENAS OPACIDADES"),
+    ("AVALIACAO PSICOLOGICA", "CRP 19 1799"),
+    ("ESPIROMETRIA", "FVC"),
+])
+def test_palavra_de_conteudo_nao_e_titulo_principal(exame, linha):
+    assert not any(p.search(f" {linha} ") for p in layout_ocr.titulos_principais_do_exame(f" {exame} "))
+    assert any(p.search(f" {linha} ") for p in layout_ocr.titulos_do_exame(f" {exame} "))
