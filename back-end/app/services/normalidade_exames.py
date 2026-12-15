@@ -1406,6 +1406,44 @@ def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[st
     return faixa if faixa is not None and outra is not None else None
 
 
+# Colunas além das dos sexos no cabeçalho do eritrograma ("HOMENS MULHERES CRIANCAS ACIMA DE 70 ANOS", Sabin).
+_RX_COLUNA_EXTRA = re.compile(r"\b(?:CRIANCAS?|ACIMA DE \d+ ANOS|IDOSOS?|RECEM NASCIDOS?)\b")
+
+
+def _faixa_colunas_embaralhadas(p: Parametro, antes: str, depois: str, sexo: str) -> Optional[FaixaLaudo]:
+    """A linha da tabela embaralhada pelo OCR (Sabin, 15/12/2026): as outras colunas antes do rótulo e só a primeira
+    depois do valor, "HOMENS MULHERES CRIANCAS ACIMA DE 70 ANOS ... 12,0 A 15,8 10,5 A 14,0 11,5 A 15,1 HEMOGLOBINA
+    16,8 G/DL 13,0 A 16,5". O leitor dava a faixa de homens a qualquer um. Só quando o cabeçalho diz quantas colunas
+    são, uma faixa vem depois do valor e as que faltam estão logo antes do rótulo, todas cabendo no parâmetro, e a
+    faixa encostada antes delas (de outra linha) não cabe."""
+    cab = None
+    for cab in _RX_CABECALHO_SEXO.finditer(antes):
+        pass
+    if cab is None:
+        return None
+    colunas = 2 + len(_RX_COLUNA_EXTRA.findall(antes[cab.end():cab.end() + 60]))
+    par = rf"{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}"
+    un = rf"(?:(?:(?:{p.unidade_rx})(?:\s*/\s*(?:MM\s?3|MM|UL|L)\b)?|MM3?\b)\W*)"
+    depois_valor = re.match(rf"\W*{un}?{par}(?![\d.,])(?!\W*{un}?\d)", depois)
+    if not depois_valor:
+        return None
+    pares = list(re.finditer(rf"(?<![\d.,]){par}(?=\W*{un}?(?:{par}|\W*$))", antes[cab.end():]))
+    if len(pares) < colunas - 1 or not re.fullmatch(rf"\W*{un}?", antes[cab.end() + pares[-1].end():]):
+        return None
+    run = pares[-(colunas - 1):]
+    faixas = [_intervalo(p, _Grupos.de(depois_valor.group(1), depois_valor.group(2)))]
+    faixas += [_intervalo(p, _Grupos.de(f.group(1), f.group(2))) for f in run]
+    if any(f is None for f in faixas):
+        return None
+    if len(pares) >= colunas:
+        anterior = pares[-colunas]
+        if (_intervalo(p, _Grupos.de(anterior.group(1), anterior.group(2))) is not None
+                and re.fullmatch(rf"\W*{un}?", antes[cab.end() + anterior.end():cab.end() + run[0].start()])):
+            return None
+    homem, mulher = (faixas[0], faixas[1]) if cab.group("hm") else (faixas[1], faixas[0])
+    return homem if sexo == "M" else mulher
+
+
 _RX_ROTULO_REFERENCIA = re.compile(r"\bREFERENCI\w*\W{0,6}")
 
 
@@ -1888,6 +1926,9 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                 # A linha da tabela com o sexo e a idade do paciente vale mais que a faixa lida acima (que pega o
                 # primeiro "adulto" ou "maiores de 18"). "10 A 19 ANOS MASCULINO 15 A 43 / SUPERIOR A 19 ANOS 17 A 48"
                 # dava 15–43 a adulto (ureia, 01/12).
+                if faixa is not None and sexo in ("M", "F"):
+                    faixa = _faixa_colunas_embaralhadas(p, norm[max(0, m.start() - 800):m.start()],
+                                                        norm[fim_valor:seguinte], sexo) or faixa
                 pela_idade = _faixa_por_sexo_e_idade(p, trecho, sexo, idade_paciente)
                 if pela_idade is None:
                     pela_idade = _faixa_por_idade(p, trecho, sexo, idade_paciente)
