@@ -1159,3 +1159,25 @@ def test_colesterol_com_a_referencia_com_jejum_antes_do_resultado():
     leitura = ne.ler_valores(md)["colesterol"]
     assert (leitura.valor_texto, ne.texto_referencia(leitura, "colesterol"), ne.classificar(leitura)) == \
         ("207", "abaixo de 190 mg/dL", ne.ACIMA)
+
+
+def test_psa_com_a_referencia_entre_o_titulo_e_o_resultado():
+    md = ("## Antígeno Prostático Específico Total\nRESULTADO\nINTERVALO DE REFERÊNCIA\nInferior a 4,00 ng/mL\n"
+          "PSA Total\n1,34 ng/mL\n")
+    leitura = ne.ler_valores(md)["psa"]
+    assert (leitura.valor_texto, ne.texto_referencia(leitura, "psa"), ne.classificar(leitura)) == \
+        ("1,34", "abaixo de 4 ng/mL", ne.NORMAL)
+
+
+def test_psa_livre_nao_e_o_total():
+    assert "psa" not in ne.ler_valores("## PSA LIVRE\nRESULTADO: 0,30 ng/mL\nValor de referência: inferior a 1,0 ng/mL\n")
+    assert ne.parametros_do_exame("PSA LIVRE") == ()
+    assert ne.parametros_do_exame("PSA TOTAL") == ("psa",)
+
+
+@pytest.mark.parametrize("idade, referencia", [(42, "abaixo de 2,5 ng/mL"), (65, "abaixo de 4 ng/mL")])
+def test_psa_pela_idade_ate_60_anos(idade, referencia):
+    md = ("PSA TOTAL - ANTIGENO PROSTATICO ESPECIFICO\nVALORES DE REFERENCIA RESULTADO 0,86 NG/ML\n"
+          "HOMENS ATE 60 ANOS INFERIOR A 2,50 NG/ML ACIMA DE 60 ANOS INFERIOR A 4,00 NG/ML\n")
+    leitura = ne.ler_valores(md, sexo_paciente="M", idade_paciente=idade)["psa"]
+    assert ne.texto_referencia(leitura, "psa") == referencia
