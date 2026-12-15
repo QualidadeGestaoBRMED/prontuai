@@ -26,6 +26,9 @@ import { API_ENDPOINTS } from "@/lib/config"
 import { Loader2 } from "lucide-react"
 import { authFetch } from "@/lib/auth-fetch"
 
+// Contagem dos cards com separador de milhar (15/12/2026): 1000 → 1.000, 20000 → 20.000.
+const formatarContagem = (n: number | null | undefined) => (n ?? 0).toLocaleString("pt-BR")
+
 /**
  * Cards, lista, modal de detalhes e decisão da Checagem. Mora aqui, e não na
  * página, porque a tela da filial (`app/filial/page.tsx`) usa o mesmo fluxo: o
@@ -478,7 +481,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-medium text-yellow-700 uppercase tracking-wide">Pendentes</div>
-              <div className="text-3xl font-bold text-yellow-600 mt-1">{summaryCounts.pending_review}</div>
+              <div className="text-3xl font-bold text-yellow-600 mt-1">{formatarContagem(summaryCounts.pending_review)}</div>
             </div>
             <div className="size-12 rounded-full bg-yellow-200 flex items-center justify-center">
               <svg className="size-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -492,7 +495,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-medium text-green-700 uppercase tracking-wide">Aprovados</div>
-              <div className="text-3xl font-bold text-green-600 mt-1">{summaryCounts.approved}</div>
+              <div className="text-3xl font-bold text-green-600 mt-1">{formatarContagem(summaryCounts.approved)}</div>
             </div>
             <div className="size-12 rounded-full bg-green-200 flex items-center justify-center">
               <svg className="size-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -506,7 +509,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-medium text-red-700 uppercase tracking-wide">Rejeitados</div>
-              <div className="text-3xl font-bold text-red-600 mt-1">{summaryCounts.rejected}</div>
+              <div className="text-3xl font-bold text-red-600 mt-1">{formatarContagem(summaryCounts.rejected)}</div>
             </div>
             <div className="size-12 rounded-full bg-red-200 flex items-center justify-center">
               <svg className="size-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
