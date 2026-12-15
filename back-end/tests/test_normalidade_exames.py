@@ -492,6 +492,15 @@ def test_sexo_impresso_escolhe_a_coluna(sexo, faixa, situacao):
     assert ne.classificar(lida) == situacao
 
 
+@pytest.mark.parametrize("sexo", ["M", None])
+@pytest.mark.parametrize("idades", ["12 ANOS - 19 ANOS", "13 ANOS 19 ANOS"])
+def test_sexo_da_faixa_de_adolescente_nao_e_do_adulto(sexo, idades):
+    # A divisão por sexo é da faixa de 12 a 19 anos; com o sexo conhecido, o leitor dava 9–22 a adulto (15/12/2026).
+    md = (f"TGP ALT MATERIAL SORO RESULTADO 47 U/L VALOR DE REFERENCIA 0 1 ANO 6 A 30 U/L 1 ANO - 13 ANOS 9 A 23 U/L "
+          f"{idades} FEMININO 8 A 21 U/L MASCULINO 9 A 22 U/L")
+    assert ne.ler_valores(md, sexo_paciente=sexo)["tgp"].faixa is None
+
+
 # ---------------------------------------------------------------------------
 # Rotas
 # ---------------------------------------------------------------------------
