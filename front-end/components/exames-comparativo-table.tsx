@@ -575,7 +575,13 @@ export default function ExamesComparativoTable({
           <TableRow>
             <TableHead className={normalidade ? "w-[30%]" : "w-2/5"}>{rotuloColunaExame}</TableHead>
             <TableHead className={normalidade ? "w-[15%] text-center" : "w-1/5 text-center"}>Status</TableHead>
-            {normalidade && <TableHead className="w-[38%] text-left">Normalidade</TableHead>}
+            {normalidade && (
+              <TableHead className="w-[38%] text-left">
+                Normalidade
+                {/* Dica curta de que o valor leva ao PDF (15/12/2026); o `title` do valor sozinho passava despercebido. */}
+                {localizar?.onLocalizarValor && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">· clique no valor para vê-lo no PDF</span>}
+              </TableHead>
+            )}
             <TableHead className={normalidade ? "w-[17%] text-left" : "w-2/5 text-left"}>Justificativa</TableHead>
           </TableRow>
         </TableHeader>
