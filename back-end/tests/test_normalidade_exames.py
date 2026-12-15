@@ -561,6 +561,71 @@ def test_referencia_qualitativa_impressa_no_laudo():
     assert ne.texto_referencia(leitura("VDRL\nResultado:\nNão reagente", "vdrl"), "vdrl") == "Não reagente"
 
 
+_SABIN_LIPIDES = """## COLESTEROL TOTAL..:207 mg/dL
+## TRIGLICERIDEOS....:95 mg/dL
+## COLESTEROL HDL....:38 mg/dL
+## COLESTEROL LDL....:148 mg/dL
+{grafico}
+## COLESTEROL NÃO HDL: 166
+Valores referenciais ou alvos terapêuticos para adultos > 20 anos
+{tabela}
+Valores referenciais para crianças e adolescentes
+Parâmetro
+Em jejum
+Sem jejum
+Colesterol Total
+< 170 mg/dL
+< 170 mg/dL
+"""
+_TABELA_ROTULO_ANTES = """Parâmetro
+Em jejum (12 h)
+Sem jejum
+Categoria de risco
+Colesterol Total
+< 190 mg/dL
+< 190 mg/dL
+Triglicérides
+< 150 mg/dL
+< 175 mg/dL
+
+## HDL-c
+
+> 40 mg/dL
+> 40 mg/dL
+
+## LDL-c
+
+< 115 mg/dL
+Baixo"""
+# O OCR também põe o rótulo depois dos números: o colesterol pegava o 150 do triglicerídeo.
+_TABELA_ROTULO_DEPOIS = """Em jejum (12 h)
+Sem jejum
+Categoria de risco
+Parâmetro
+< 190 mg/dL
+< 190 mg/dL
+Colesterol Total
+< 150 mg/dL
+< 175 mg/dL
+Triglicérides
+## HDL-c
+> 40 mg/dL
+> 40 mg/dL
+< 115 mg/dL"""
+
+
+@pytest.mark.parametrize("tabela,hdl", [(_TABELA_ROTULO_ANTES, (40, None, False)), (_TABELA_ROTULO_DEPOIS, None)])
+def test_lipidograma_sabin_tabela_longe_do_valor(tabela, hdl):
+    # O gráfico do histórico entre os valores e a tabela: ela fica ~2.000 letras adiante.
+    md = _SABIN_LIPIDES.format(grafico="\n".join(f"{100 + i}\n24/09/21 07:00:40" for i in range(80)), tabela=tabela)
+    lidas = ne.ler_valores(md)
+    assert (lidas["colesterol"].faixa, ne.classificar(lidas["colesterol"])) == ((None, 190, True), ne.ACIMA)
+    assert (lidas["triglic"].faixa, ne.classificar(lidas["triglic"])) == ((None, 150, True), ne.NORMAL)
+    assert lidas["hdl"].faixa == hdl
+    # LDL: meta por risco cardiovascular, sem um normal.
+    assert lidas["ldl"].faixa is None
+
+
 # ---------------------------------------------------------------------------
 # Rotas
 # ---------------------------------------------------------------------------

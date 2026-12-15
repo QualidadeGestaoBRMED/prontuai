@@ -1685,6 +1685,52 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
     return corrigir(leituras, correcoes), norm, inicios
 
 
+# Tabela de referência do lipidograma longe dos valores (Sabin: na página do "Colesterol não HDL", ~2.000 letras depois
+# do colesterol total; 15/12/2026): "VALORES REFERENCIAIS OU ALVOS TERAPEUTICOS PARA ADULTOS > 20 ANOS PARAMETRO EM JEJUM
+# (12 H) SEM JEJUM ... COLESTEROL TOTAL < 190 MG/DL < 190 MG/DL TRIGLICERIDES < 150 MG/DL < 175 MG/DL HDL-C > 40 MG/DL".
+# LDL e não HDL ficam de fora: lá é meta por risco cardiovascular, não há um normal (ver `_teto_da_tabela`).
+_RX_TABELA_LIPIDES = re.compile(r"\bVALORES (?:DE )?REFERENCI\w*(?: OU ALVOS TERAPEUTICOS)? PARA ADULTOS\b")
+_RX_TABELA_LIPIDES_FIM = re.compile(r"\bCRIANCAS\b|\bADOLESCENTES\b")
+# Cada linha com as duas colunas (em jejum, sem jejum). O OCR põe o rótulo antes dos números ou depois deles ("< 190
+# MG/DL < 190 MG/DL COLESTEROL TOTAL < 150 MG/DL ..."); lido do jeito errado, o colesterol pegava o 150 do
+# triglicerídeo.
+_ROTULO_LIPIDES = {"colesterol": r"\bCOLESTEROL TOTAL\b", "triglic": r"\bTRIGLICERID\w*", "hdl": r"\bHDL(?:-?C)?\b"}
+_SINAL_LIPIDES = {"colesterol": "<", "triglic": "<", "hdl": ">"}
+_PAR_LIPIDES = r"{s}\s*{n}\s*MG\s?/\s?DL\s*{s}\s*{n}\s*MG\s?/\s?DL"
+_RX_LINHA_LIPIDES = {
+    k: (re.compile(rf"{rot}\W{{0,4}}" + _PAR_LIPIDES.format(s=_SINAL_LIPIDES[k], n=_NUM_REF)),
+        re.compile(_PAR_LIPIDES.format(s=_SINAL_LIPIDES[k], n=_NUM_REF) + rf"\W{{0,4}}{rot}"))
+    for k, rot in _ROTULO_LIPIDES.items()
+}
+_RX_ROTULO_LIPIDES = re.compile("|".join(_ROTULO_LIPIDES.values()))
+_RX_LIMITE_LIPIDES = re.compile(rf"[<>]\s*{_NUM_REF}\s*MG\s?/\s?DL")  # não o "> 20 ANOS" do cabeçalho
+_DISTANCIA_TABELA_LIPIDES = 4000
+
+
+def _faixa_tabela_lipides(p: Parametro, norm: str, depois_de: int) -> Optional[FaixaLaudo]:
+    """A faixa de adulto em jejum na tabela de referência do lipidograma que vem depois do valor, ou None."""
+    cab = _RX_TABELA_LIPIDES.search(norm, depois_de, depois_de + _DISTANCIA_TABELA_LIPIDES)
+    if not cab:
+        return None
+    fim = _RX_TABELA_LIPIDES_FIM.search(norm, cab.end(), cab.end() + 900)
+    tabela = norm[cab.end():fim.start() if fim else cab.end() + 900]
+    # A primeira coluna tem de ser a de jejum ("EM JEJUM (12 H) SEM JEJUM"), como é colhido o kit do ASO.
+    em, sem = re.search(r"(?<!SEM )\bEM JEJUM\b", tabela[:120]), re.search(r"\bSEM JEJUM\b", tabela[:120])
+    if sem and (not em or sem.start() < em.start()):
+        return None
+    rotulo, numero = _RX_ROTULO_LIPIDES.search(tabela), _RX_LIMITE_LIPIDES.search(tabela)
+    if not rotulo or not numero:
+        return None
+    rotulo_antes, rotulo_depois = _RX_LINHA_LIPIDES[p.chave]
+    m = (rotulo_antes if rotulo.start() < numero.start() else rotulo_depois).search(tabela)
+    if not m:
+        return None
+    limite = _numero(m.group(1))
+    if p.piso:
+        return FaixaLaudo(limite, None) if p.ref_min and p.ref_min[0] <= limite <= p.ref_min[1] else None
+    return FaixaLaudo(None, limite, True) if _no_lugar_certo(p, None, limite) else None
+
+
 def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Optional[float],
                linhas: Optional[list]) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
     norm, inicios = _texto_normalizado(markdown)
@@ -1861,6 +1907,12 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                     leituras[chave] = leitura
                 if faixa is not None:
                     break
+    for chave in _RX_LINHA_LIPIDES:
+        lida = leituras.get(chave)
+        if lida is not None and lida.valor is not None and lida.faixa is None:
+            faixa = _faixa_tabela_lipides(PARAMETROS[chave], norm, lida.valor_em[1])
+            if faixa is not None:
+                leituras[chave] = replace(lida, faixa=faixa)
     # O leucograma em tabela lido pela posição vale mais que o lido pelo texto (só quando a tabela fecha).
     for chave, pela_posicao in _diferencial_pelo_layout(linhas or [], norm, inicios).items():
         pelo_texto = leituras.get(chave)
