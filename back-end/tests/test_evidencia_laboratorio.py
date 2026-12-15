@@ -209,3 +209,34 @@ def test_workflow_grava_selo_sem_mudar_status(monkeypatch):
     assert resultado["status"] == "success"
     assert resultado["validation_result"]["exames_faltantes"] == []
     assert resultado["decisao_final"].startswith("Todos os exames")
+
+
+# ── extra com o mesmo resultado de um exame pedido (15/12/2026) ───────────────
+
+LAUDO_GLICOSE = SEPARACAO + """
+## GLICOSE
+Material: soro
+Valor de referência: Glicemia em jejum 70 a 99 mg/dL
+RESULTADO: 95 mg/dL
+"""
+
+
+def _item(exame, status, **extra):
+    return {"exame": exame, "status": status, **extra}
+
+
+def test_glicose_extra_com_o_resultado_da_glicemia_sai():
+    markdown = LISTA_ASO + LAUDO_GLICOSE
+    comparativo = [_item("GLICEMIA DE JEJUM", "encontrado"), _item("GLICOSE", "extra_no_ocr")]
+    ev.anotar_comparativo(comparativo, markdown, lambda _c: ("GLICOSE",))
+    descartados = ev.descartar_extras_do_mesmo_resultado(comparativo, markdown, lambda _c: ("GLICOSE",))
+    assert descartados == [{"exame": "GLICOSE", "mesmo_que": "GLICEMIA DE JEJUM"}]
+    assert [i["exame"] for i in comparativo] == ["GLICEMIA DE JEJUM"]
+
+
+def test_extra_com_resultado_proprio_fica():
+    markdown = LISTA_ASO + LAUDO_UREIA + LAUDO_GLICOSE
+    comparativo = [_item("UREIA", "encontrado"), _item("GLICOSE", "extra_no_ocr")]
+    ev.anotar_comparativo(comparativo, markdown)
+    assert ev.descartar_extras_do_mesmo_resultado(comparativo, markdown) == []
+    assert len(comparativo) == 2

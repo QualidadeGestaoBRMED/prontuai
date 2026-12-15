@@ -1474,6 +1474,13 @@ async def _processar_documento_completo_impl(
                 markdown_content or "",
                 exam_catalog_source.sinonimos_de,
             )
+            extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
+                resultado_validacao.get("exames_comparativo", []),
+                markdown_content or "",
+                exam_catalog_source.sinonimos_de,
+            )
+            if extras_repetidos:
+                _log_event("extras_mesmo_resultado", run_id=run_id, descartados=extras_repetidos)
         except Exception as e:
             # Selo é informativo: falha aqui não pode derrubar a validação.
             logger.warning(f"[WORKFLOW] Evidência de laboratório falhou: {type(e).__name__}: {e}")
