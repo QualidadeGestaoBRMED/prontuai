@@ -1181,3 +1181,12 @@ def test_psa_pela_idade_ate_60_anos(idade, referencia):
           "HOMENS ATE 60 ANOS INFERIOR A 2,50 NG/ML ACIMA DE 60 ANOS INFERIOR A 4,00 NG/ML\n")
     leitura = ne.ler_valores(md, sexo_paciente="M", idade_paciente=idade)["psa"]
     assert ne.texto_referencia(leitura, "psa") == referencia
+
+
+def test_ldl_com_a_meta_por_risco_mostra_a_tabela_sem_classificar():
+    md = ("## COLESTEROL LDL\nRESULTADO: 52,6 mg/dL\nCATEGORIA DE RISCO COM JEJUM SEM JEJUM\n"
+          "< 115 < 115 BAIXO\n< 100 < 100 INTERMEDIARIO\n< 70 < 70 ALTO\n< 50 < 50 MUITO ALTO\n< 40 < 40 EXTREMO\n")
+    leitura = ne.ler_valores(md)["ldl"]
+    assert ne.classificar(leitura) == ne.SEM_REFERENCIA
+    assert ne.texto_referencia(leitura, "ldl") == \
+        "meta por risco: baixo < 115; intermediário < 100; alto < 70; muito alto < 50; extremo < 40 mg/dL"
