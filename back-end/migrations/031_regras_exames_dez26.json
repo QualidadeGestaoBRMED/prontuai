@@ -1,0 +1,40 @@
+{
+ "versao": "031",
+ "descricao": "Ajustes das regras de exame de 15/12/2026 (STC-1308 e casos da Checagem).",
+ "regras": [
+  {
+   "chave": "marca_laudo.psicossocial",
+   "perfil": "psicologico",
+   "papel": "marca_laudo",
+   "ordem": 23,
+   "padrao_nome": "PSICOSSOCIAL",
+   "condicao": {
+    "regex": "\\bCRP\\b|PALOGRAF|BETA III|\\bBPA\\b|\\bTADIM\\b|INSTRUMENTOS UTILIZADOS|ATENCAO (?:CONCENTRADA|DIFUSA)|QUESTIONARIO|ANAMNESE PARA TRABALHO|HISTORICO PSICOSSOCIAL|\\b(?:AVALIACAO|PARECER|LAUDO|ATESTADO) (?:DE )?(?:AVALIACAO )?PSICOSSOCIAL\\b"
+   },
+   "parametros": {
+    "tipo": "PSICOSSOCIAL",
+    "estrategia": "nome_fora_das_listas"
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "AVALIACAO PSICOSSOCIAL",
+     "AV PSICOSSOCIAL PADRAO"
+    ],
+    "nome_nao": [
+     "AVALIACAO PSICOLOGICA"
+    ],
+    "texto_sim": [
+     " AVALIACAO PSICOSSOCIAL ANAMNESE PARA TRABALHO EM ALTURA ",
+     " PSICOLOGA CRP 06 12345 ",
+     " QUESTIONARIO "
+    ],
+    "texto_nao": [
+     " RISCOS PSICOSSOCIAIS ",
+     " ERGONOMICOS PSICOSSOCIAIS "
+    ]
+   },
+   "notas": "STC-1308 (15/12/2026): o psicossocial não tinha exigência de laudo e saía encontrado só por estar na lista do ASO (1.745 encontrados × 1 faltante desde out/26). Vale o questionário/anamnese (881 aprovados só com ele), o laudo do psicólogo (CRP, testes) e o título; 'riscos psicossociais' do ASO não. Medido na cópia de 14/12: barra 23 documentos."
+  }
+ ]
+}
