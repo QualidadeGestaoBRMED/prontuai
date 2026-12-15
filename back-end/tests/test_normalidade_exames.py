@@ -467,8 +467,6 @@ def test_faixa_impressa_no_laudo(markdown, chave, faixa, situacao):
     # Idade não é faixa.
     ("TRIGLICERIDEOS 80 mg/dL VALOR DE REFERENCIA CRIANCAS 0 A 9 ANOS < 75MG/DL", "triglic"),
     ("LEUCOCITOS 5.840 /MM3 4 A 120 ANOS 3.600 A 12.000 MM3", "leucocitos"),
-    # Homem e mulher sem saber o sexo do paciente.
-    ("TGO 18 U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo"),
     # Zero à esquerda não é milhar: "0 500" é a contagem do basófilo vizinho.
     ("LEUCOCITOS 6.900 /MM3 0 500 /MM3 BASTONETES", "leucocitos"),
     # Duas colunas sem rótulo.
@@ -492,6 +490,16 @@ def test_sexo_impresso_escolhe_a_coluna(sexo, faixa, situacao):
     assert ne.classificar(lida) == situacao
 
 
+@pytest.mark.parametrize("valor,situacao", [(18, ne.NORMAL), (33, ne.ACIMA)])
+def test_sem_sexo_no_documento_vale_a_faixa_mais_estreita(valor, situacao):
+    # O documento não diz o sexo: as duas faixas na tela, e normal só o que é normal para os dois (15/12/2026).
+    lida = leitura(f"TGO {valor} U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")
+    assert lida.faixa == (None, 31, True)
+    assert lida.faixas_por_sexo == ((None, 35, True), (None, 31, True))
+    assert ne.classificar(lida) == situacao
+    assert ne.texto_referencia(lida, "tgo") == "Homens: abaixo de 35 U/L · Mulheres: abaixo de 31 U/L"
+
+
 @pytest.mark.parametrize("sexo", ["M", None])
 @pytest.mark.parametrize("idades", ["12 ANOS - 19 ANOS", "13 ANOS 19 ANOS"])
 def test_sexo_da_faixa_de_adolescente_nao_e_do_adulto(sexo, idades):
@@ -499,6 +507,39 @@ def test_sexo_da_faixa_de_adolescente_nao_e_do_adulto(sexo, idades):
     md = (f"TGP ALT MATERIAL SORO RESULTADO 47 U/L VALOR DE REFERENCIA 0 1 ANO 6 A 30 U/L 1 ANO - 13 ANOS 9 A 23 U/L "
           f"{idades} FEMININO 8 A 21 U/L MASCULINO 9 A 22 U/L")
     assert ne.ler_valores(md, sexo_paciente=sexo)["tgp"].faixa is None
+
+
+# Como o Textract entrega o laudo do Sabin: o resultado numa linha e a referência por sexo nas de baixo.
+_SABIN_TGO = """## TRANSAMINASE OXALACÉTICA TGO (AST)
+
+Método Cinético UV-IFCC
+
+## Material: SANGUE
+
+
+## RESULTADO:
+
+{valor}
+
+## U/L
+
+Valor de referência:
+Mulheres: até 32 U/L
+Homens: até 40 U/L
+50
+40
+"""
+
+
+def test_sabin_faixa_por_sexo_abaixo_do_resultado():
+    lida = leitura(_SABIN_TGO.format(valor=17), "tgo")
+    assert lida.valor == 17
+    assert ne.texto_referencia(lida, "tgo") == "Homens: até 40 U/L · Mulheres: até 32 U/L"
+    assert ne.classificar(lida) == ne.NORMAL
+    # Com o sexo impresso no documento, só a dele.
+    lida = leitura("Sexo: Masculino\n" + _SABIN_TGO.format(valor=35), "tgo")
+    assert (lida.faixa, lida.faixas_por_sexo) == ((None, 40, False), None)
+    assert ne.classificar(lida) == ne.NORMAL
 
 
 @pytest.mark.parametrize("resultado,lido_esperado,situacao", [

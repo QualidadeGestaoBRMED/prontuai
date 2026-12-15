@@ -1437,6 +1437,9 @@ class Leitura:
     # Resultado em texto: a referência impressa no laudo ("Valor de referência: Negativa"). None = não impressa perto do
     # resultado; a tela mostra o `normal_texto` do parâmetro.
     referencia_texto: Optional[str] = None
+    # (homem, mulher): o laudo separa a faixa por sexo e o documento não diz o sexo. A `faixa` é a mais estreita das
+    # duas (`_faixa_dos_dois_sexos`); a tela mostra as duas.
+    faixas_por_sexo: Optional[tuple[FaixaLaudo, FaixaLaudo]] = None
 
 
 _SIGLA_PONTUADA = re.compile(r"(?<![A-Z0-9.])(?:[A-Z]\.){2,}[A-Z]?\.?(?![A-Z0-9])")
@@ -1637,6 +1640,20 @@ _RX_TRANSAMINASE_PARTIDA = re.compile(r"\bTRANSAMINASE (\d[^A-Z]{0,12}U\s?/\s?L\
 _RX_PLAQUETAS_PARTIDA = re.compile(r"\bCONTAGEM DE ((?:0 )?\d{1,3}(?:\.\d{3})+\s*/\s*[A-Z]{0,2}\b.{0,40}?) PLAQUETAS\b")
 
 
+def _faixa_dos_dois_sexos(homem: FaixaLaudo, mulher: FaixaLaudo) -> Optional[FaixaLaudo]:
+    """As duas faixas do laudo, para quando o documento não diz o sexo. Vale a mais estreita: normal só o que é normal
+    para os dois; o que está fora dela aparece alterado e o revisor, que sabe quem é o paciente, ajusta. Liberar errado
+    pesa mais que revisar (07/12)."""
+    minimos = [f.minimo for f in (homem, mulher) if f.minimo is not None]
+    maximos = [f for f in (homem, mulher) if f.maximo is not None]
+    minimo = max(minimos) if minimos else None
+    teto = min(maximos, key=lambda f: (f.maximo, not f.teto_exclusivo)) if maximos else None
+    maximo = teto.maximo if teto else None
+    if minimo is not None and maximo is not None and minimo >= maximo:
+        return None
+    return FaixaLaudo(minimo, maximo, bool(teto and teto.teto_exclusivo))
+
+
 def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
          data_documento: Optional[str] = None, linhas: Optional[list] = None,
          correcoes: Optional[dict[str, Any]] = None,
@@ -1645,6 +1662,31 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
     # documento: nascimento contra a data do documento (ou hoje), senão a idade impressa.
     if idade_paciente is None:
         idade_paciente = _paciente.idade(markdown or "", data_documento or date.today().isoformat())[0]
+    leituras, norm, inicios = _ler_texto(markdown, sexo_paciente, idade_paciente, linhas)
+    if sexo_paciente not in ("M", "F") and not _sexo_do_documento(norm):
+        # O documento não diz o sexo (ASO da BR MED, ficha e Sabin sem o campo, 15/12/2026) e o laudo separa a faixa
+        # por sexo ("Mulheres: até 32 U/L / Homens: até 40 U/L"): a faixa ficava "não identificada" em TGO, TGP, GGT,
+        # creatinina e no eritrograma. Lê de novo como homem e como mulher e fica com as duas.
+        como_homem = _ler_texto(markdown, "M", idade_paciente, linhas)[0]
+        como_mulher = _ler_texto(markdown, "F", idade_paciente, linhas)[0]
+        for chave, lida in leituras.items():
+            h, m = como_homem.get(chave), como_mulher.get(chave)
+            if (h is None or m is None or h.faixa is None or m.faixa is None
+                    or (h.valor_em, m.valor_em) != (lida.valor_em, lida.valor_em)):
+                continue
+            if h.faixa == m.faixa:
+                if lida.faixa is None:
+                    leituras[chave] = replace(lida, faixa=h.faixa)
+            elif lida.faixa is None or lida.faixa in (h.faixa, m.faixa):
+                # Também quando a leitura sem sexo pegou a faixa de um deles (a primeira coluna, por exemplo).
+                faixa = _faixa_dos_dois_sexos(h.faixa, m.faixa)
+                if faixa is not None:
+                    leituras[chave] = replace(lida, faixa=faixa, faixas_por_sexo=(h.faixa, m.faixa))
+    return corrigir(leituras, correcoes), norm, inicios
+
+
+def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Optional[float],
+               linhas: Optional[list]) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
     norm, inicios = _texto_normalizado(markdown)
     # v34: "4,50 A 5,5010 6/L" -> "4,50 A 5,50 106/L" (expoente grudado também na faixa), mesmo comprimento.
     norm = _RX_EXPOENTE_GRUDADO_ESPACO.sub(r"\1 10", norm)
@@ -1826,7 +1868,7 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
         if pela_posicao.faixa is None and pelo_texto is not None and pelo_texto.valor == pela_posicao.valor:
             continue
         leituras[chave] = pela_posicao
-    return corrigir(_diferencial_coerente(leituras), correcoes), norm, inicios
+    return _diferencial_coerente(leituras), norm, inicios
 
 
 def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
@@ -2202,7 +2244,11 @@ def _fmt(n: Optional[float]) -> str:
 
 
 def texto_referencia(leitura: Optional[Leitura], chave: str) -> str:
-    """A referência como a tela mostra: no resultado em texto, a impressa no laudo."""
+    """A referência como a tela mostra: a do laudo no resultado em texto, as duas faixas quando o laudo separa por
+    sexo e o documento não diz o sexo."""
+    if leitura is not None and leitura.faixas_por_sexo and leitura.faixa is not None:
+        homem, mulher = leitura.faixas_por_sexo
+        return f"Homens: {texto_faixa(chave, homem)} · Mulheres: {texto_faixa(chave, mulher)}"
     if leitura is not None and leitura.referencia_texto and PARAMETROS[chave].qualitativo:
         return leitura.referencia_texto
     return texto_faixa(chave, leitura.faixa if leitura else None)
