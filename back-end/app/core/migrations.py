@@ -336,6 +336,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 030 necessária: coluna observacao_encaminhamento de documents não existe")
             migrations_needed.append("030_add_documento_observacao_encaminhamento.sql")
 
+        # Verificar migration 031: cargas incrementais das regras de exame (15/12/2026).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='exam_report_rule_loads'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 031 necessária: tabela exam_report_rule_loads não existe")
+            migrations_needed.append("031_add_cargas_regras_exames.sql")
+
         cursor.close()
         conn.close()
 
@@ -484,7 +494,8 @@ def semear_regras_de_exame() -> bool:
     quando a tabela existe e está vazia. Roda em todo startup: é só um COUNT
     quando já há regras, e cobre a tabela criada por fora (create_all) sem a
     carga. Regra desativada no painel continua na tabela, então nada é
-    regravado por cima da curadoria.
+    regravado por cima da curadoria. Depois, as cargas incrementais (031) que
+    o banco ainda não recebeu, cada uma uma vez só.
     """
     import psycopg2
 
@@ -505,6 +516,15 @@ def semear_regras_de_exame() -> bool:
         from app.services import regras_identificacao
 
         gravadas = regras_identificacao.semear_se_vazio(conn)
+        # Cargas incrementais (031) por cima da carga inicial, uma vez por banco.
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_name='exam_report_rule_loads'"
+        )
+        tem_cargas = cursor.fetchone() is not None
+        cursor.close()
+        if tem_cargas:
+            gravadas += regras_identificacao.aplicar_cargas(conn)
         if gravadas:
             regras_identificacao.invalidar()
         return True
