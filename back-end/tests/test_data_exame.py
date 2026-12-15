@@ -235,3 +235,95 @@ def test_rejeicao_entra_na_mensagem_e_tira_a_liberacao():
     validacao = {"status_liberado": False, "mensagem": "Falta: AUDIOMETRIA."}
     ws._rejeitar_com_motivo(validacao, "Exame coletado 180 dias ou mais antes do ASO: CREATININA (343 dias).")
     assert validacao["mensagem"] == "Falta: AUDIOMETRIA. Exame coletado 180 dias ou mais antes do ASO: CREATININA (343 dias)."
+
+
+# ── data do laudo × data do exame na lista do ASO: só aviso (15/12/2026) ───────
+
+HOJE_LISTA = date(2026, 12, 15)
+
+ASO_LISTA = """<!-- pagina 1 -->
+# ATESTADO DE SAÚDE OCUPACIONAL
+Paciente: FULANO DE TAL FICTICIO
+Data de nascimento: 05/05/1980
+## Procedimentos realizados
+## CLÍNICO OCUPACIONAL 10/12/2026
+## AUDIOMETRIA TONAL 10/12/2026
+## GLICEMIA DE JEJUM 09/12/2026
+Rio de Janeiro, 10/12/2026
+"""
+
+
+def audiometria(pagina: int, data: str, calibracao: str = "01/03/2026") -> str:
+    return f"""<!-- pagina {pagina} -->
+## AUDIOMETRIA TONAL
+Data do exame: {data}
+Última calibração: {calibracao}
+Admissão: 02/02/2019
+Limiares auditivos dentro da normalidade.
+"""
+
+
+def glicemia(pagina: int, coleta: str) -> str:
+    return f"""<!-- pagina {pagina} -->
+Data da coleta: {coleta}
+GLICOSE 92 mg/dL
+Valores de referência: 70 a 99 mg/dL
+Resultados anteriores
+Data: 14/03/2025  95 mg/dL
+"""
+
+
+def divergentes(markdown: str, *exames: str) -> dict:
+    itens = [{"exame": e, "status": "encontrado"} for e in exames]
+    de.anotar_divergencia_da_lista(itens, markdown, hoje=HOJE_LISTA)
+    return {i["exame"]: i.get("data_divergente") for i in itens}
+
+
+def test_laudo_de_outro_atendimento_avisa_com_as_duas_datas():
+    aviso = divergentes(ASO_LISTA + audiometria(2, "26/10/2023"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"]
+    assert aviso == {"data_lista": "10/12/2026", "data_laudo": "26/10/2023", "dias": 1141, "pagina": 2}
+
+
+def test_mesmo_dia_ou_ate_sete_dias_nao_avisa():
+    assert divergentes(ASO_LISTA + audiometria(2, "10/12/2026"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
+    assert divergentes(ASO_LISTA + audiometria(2, "03/12/2026"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
+
+
+def test_calibracao_e_admissao_nao_sao_a_data_do_exame():
+    # Sem "Data do exame", sobram só datas de calibração e admissão: nada a comparar.
+    md = ASO_LISTA + audiometria(2, "10/12/2026").replace("Data do exame: 10/12/2026\n", "")
+    assert divergentes(md, "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
+
+
+def test_ano_trocado_pelo_ocr_e_dia_e_mes_invertidos_nao_avisam():
+    assert divergentes(ASO_LISTA + audiometria(2, "10/12/2020"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
+    md = ASO_LISTA.replace("AUDIOMETRIA TONAL 10/12/2026", "AUDIOMETRIA TONAL 12/10/2026")
+    assert divergentes(md + audiometria(2, "10/12/2026"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
+
+
+def test_laboratorio_usa_a_coleta_e_nao_os_resultados_anteriores():
+    assert divergentes(ASO_LISTA + glicemia(2, "09/12/2026"), "GLICEMIA DE JEJUM")["GLICEMIA DE JEJUM"] is None
+    aviso = divergentes(ASO_LISTA + glicemia(2, "20/08/2026"), "GLICEMIA DE JEJUM")["GLICEMIA DE JEJUM"]
+    assert aviso["data_laudo"] == "20/08/2026" and aviso["dias"] == 111
+
+
+def test_clinico_e_exame_faltante_ficam_de_fora():
+    itens = [{"exame": "CLÍNICO OCUPACIONAL", "status": "encontrado"}, {"exame": "AUDIOMETRIA TONAL", "status": "faltante"}]
+    assert de.anotar_divergencia_da_lista(itens, ASO_LISTA + audiometria(2, "26/10/2023"), hoje=HOJE_LISTA) == []
+
+
+def test_exame_com_data_antiga_nao_ganha_o_segundo_aviso():
+    itens = [{"exame": "GLICEMIA DE JEJUM", "status": "encontrado", "data_antiga": {"dias": 300}}]
+    assert de.anotar_divergencia_da_lista(itens, ASO_LISTA + glicemia(2, "20/08/2025"), hoje=HOJE_LISTA) == []
+
+
+def test_data_por_extenso_do_aso_bilingue():
+    md = ASO_LISTA.replace("AUDIOMETRIA TONAL 10/12/2026", "AUDIOMETRIA TONAL 10 DEZ. 2026")
+    aviso = divergentes(md + audiometria(2, "02/06/2026"), "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"]
+    assert aviso["data_lista"] == "10/12/2026" and aviso["dias"] == 191
+
+
+def test_data_certa_no_titulo_do_laudo_vence_outra_data_com_rotulo():
+    # A data com rótulo é de outra coisa: o título do laudo já traz a data da lista.
+    md = ASO_LISTA + "<!-- pagina 2 -->\n## AUDIOMETRIA TONAL 10/12/2026\nData do exame: 04/11/2026\nLimiares normais.\n"
+    assert divergentes(md, "AUDIOMETRIA TONAL")["AUDIOMETRIA TONAL"] is None
