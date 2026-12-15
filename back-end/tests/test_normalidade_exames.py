@@ -490,14 +490,33 @@ def test_sexo_impresso_escolhe_a_coluna(sexo, faixa, situacao):
     assert ne.classificar(lida) == situacao
 
 
-@pytest.mark.parametrize("valor,situacao", [(18, ne.NORMAL), (33, ne.ACIMA)])
-def test_sem_sexo_no_documento_vale_a_faixa_mais_estreita(valor, situacao):
-    # O documento não diz o sexo: as duas faixas na tela, e normal só o que é normal para os dois (15/12/2026).
+@pytest.mark.parametrize("valor,situacao", [(18, ne.NORMAL), (33, ne.DEPENDE_SEXO), (36, ne.ACIMA)])
+def test_sem_sexo_no_documento_mostra_as_duas_faixas(valor, situacao):
+    # O documento não diz o sexo: as duas faixas na tela. Normal para um sexo e fora da faixa do outro é "Confira o
+    # sexo", sem entrar como alterado; fora das duas é alterado (opção escolhida em 15/12/2026).
     lida = leitura(f"TGO {valor} U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")
-    assert lida.faixa == (None, 31, True)
     assert lida.faixas_por_sexo == ((None, 35, True), (None, 31, True))
     assert ne.classificar(lida) == situacao
     assert ne.texto_referencia(lida, "tgo") == "Homens: abaixo de 35 U/L · Mulheres: abaixo de 31 U/L"
+    # A conduta recebe a faixa que cobre as duas: o que depende do sexo não conta como alteração lá.
+    assert lida.faixa == (None, 35, True)
+
+
+def test_sem_sexo_faixa_com_minimo_e_maximo():
+    md = "HEMACIAS 6,02 MILHOES/MM3 HOMENS: 4,5 A 6,1 MULHERES: 4,0 A 5,4"
+    lida = leitura(md, "eritrocitos")
+    assert lida.faixa == (4.0, 6.1, False)
+    assert ne.classificar(lida) == ne.DEPENDE_SEXO
+    assert ne.classificar(leitura(md.replace("6,02", "3,9"), "eritrocitos")) == ne.ABAIXO
+    assert ne.classificar(leitura(md.replace("6,02", "4,2"), "eritrocitos")) == ne.DEPENDE_SEXO
+    assert ne.classificar(leitura(md.replace("6,02", "5,0"), "eritrocitos")) == ne.NORMAL
+
+
+def test_revisor_marca_como_normal_o_que_depende_do_sexo():
+    lida = ne.corrigir({"tgo": leitura("TGO 33 U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")},
+                       {"tgo": {"situacao": "normal"}})["tgo"]
+    assert ne.classificar(lida) == ne.NORMAL
+    assert lida.situacao_lida == ne.DEPENDE_SEXO
 
 
 @pytest.mark.parametrize("sexo", ["M", None])

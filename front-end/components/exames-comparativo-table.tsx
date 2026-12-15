@@ -79,10 +79,15 @@ const SITUACAO: Record<SituacaoParametro, { label: string; className: string }> 
   normal: { label: "Normal", className: "bg-emerald-100 text-emerald-700 border-emerald-300" },
   sem_resultado: { label: "Não lido", className: "bg-slate-100 text-slate-600 border-slate-300" },
   sem_referencia: { label: "Sem referência", className: "bg-slate-100 text-slate-600 border-slate-300" },
+  depende_sexo: { label: "Confira o sexo", className: "bg-violet-100 text-violet-700 border-violet-300" },
 };
 
 export const foraDaFaixa = (p: ParametroLido) =>
   p.situacao === "acima" || p.situacao === "abaixo" || p.situacao === "alterado";
+
+// O documento não diz o sexo e o valor só é normal pela faixa de um deles: não conta como alterado, mas vem junto
+// dos alterados e pode ser marcado como normal pelo revisor.
+const pedeConferencia = (p: ParametroLido) => foraDaFaixa(p) || p.situacao === "depende_sexo";
 
 // Quantos parâmetros a célula mostra de início e a cada "Mostrar mais". O
 // hemograma completo tem mais de 20 e o toxicológico uma linha por substância.
@@ -92,7 +97,7 @@ const PARAMETROS_PRINCIPAIS = new Set(["hemoglobina", "leucocitos", "plaquetas"]
 
 /** Fora da faixa primeiro, depois os principais; no resto, a ordem do laudo. */
 function priorizarParametros(parametros: ParametroLido[]): ParametroLido[] {
-  const peso = (p: ParametroLido) => (foraDaFaixa(p) ? 0 : PARAMETROS_PRINCIPAIS.has(p.chave) ? 1 : 2);
+  const peso = (p: ParametroLido) => (pedeConferencia(p) ? 0 : PARAMETROS_PRINCIPAIS.has(p.chave) ? 1 : 2);
   return [...parametros].sort((a, b) => peso(a) - peso(b));
 }
 
@@ -169,7 +174,7 @@ function CorrecaoDoValor({ parametro, onCorrigir }: {
               Desfazer ajuste
             </button>
           </span>
-        ) : foraDaFaixa(parametro) && (
+        ) : pedeConferencia(parametro) && (
           <span>
             <button type="button" className={link} disabled={gravando} onClick={() => void gravar({ situacao: "normal" })}>
               Marcar como normal
@@ -218,13 +223,15 @@ export type NivelNormalidade = "fechada" | "alterados" | "todos";
 
 /** O próximo nível com o clique no exame. */
 export function proximoNivel(nivel: NivelNormalidade, parametros?: ParametroLido[]): NivelNormalidade {
-  if (nivel === "fechada" && parametros?.some(foraDaFaixa)) return "alterados";
+  if (nivel === "fechada" && parametros?.some(pedeConferencia)) return "alterados";
   return "todos";
 }
 
-/** A etiqueta da célula fechada: Alterado com algum valor fora da faixa, Normal com algum normal e nenhum fora. */
+/** A etiqueta da célula fechada: Alterado com algum valor fora da faixa, Confira o sexo com algum que depende do sexo,
+ * Normal com algum normal e nenhum fora. */
 function etiquetaDoExame(parametros: ParametroLido[]) {
   if (parametros.some(foraDaFaixa)) return SITUACAO.alterado;
+  if (parametros.some((p) => p.situacao === "depende_sexo")) return SITUACAO.depende_sexo;
   if (parametros.some((p) => p.situacao === "normal")) return SITUACAO.normal;
   return SITUACAO[parametros[0].situacao];
 }
@@ -269,7 +276,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
       </button>
     );
   }
-  const alterados = ordenados.filter(foraDaFaixa);
+  const alterados = ordenados.filter(pedeConferencia);
   const soAlterados = nivel === "alterados" && onNivel && alterados.length > 0;
   const mostrados = soAlterados ? alterados : ordenados.slice(0, visiveis);
   return (
@@ -333,7 +340,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
-            {onCorrigir && (p.valor !== null || foraDaFaixa(p) || !!p.situacao_lida) && (
+            {onCorrigir && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
               <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />
             )}
           </div>
