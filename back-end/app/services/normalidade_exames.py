@@ -996,6 +996,23 @@ _RX_FAIXA_ETARIA_NO_SEXO = re.compile(r"\b\d{1,2} A \d{1,2} ANOS")
 _RX_ADULTO_NO_SEXO = re.compile(r"(?:>=?|ACIMA DE|SUPERIOR A|MAIOR(?:ES)? (?:DE|QUE)|A PARTIR DE) ?(?:1[89]|2[01]) ANOS|ADULTOS?")
 
 
+# "12 ANOS - 19 ANOS", "13 A 19 ANOS" e "13 ANOS 19 ANOS" (o OCR perdeu o traço).
+_RX_IDADE_JOVEM = re.compile(r"\b\d{1,2}\s*(?:ANOS?\W{0,4}(?:(?:-|A|ATE)\W{0,4})?|(?:-|A|ATE)\W{0,4})1?\d\s*ANOS?\b")
+# Encosta no rótulo de sexo; ou no do outro sexo, com a faixa dele no meio ("... FEMININO 8 A 21 U/L MASCULINO").
+# "5 A 10 ANOS 3 A 22 U/L MULHERES 7 A 50 U/L HOMENS 11 A 50 U/L": a idade tem a faixa dela, e o sexo é do adulto.
+_RX_SEXO_DE_FAIXA_JOVEM = re.compile(
+    _RX_IDADE_JOVEM.pattern + r"\W*(?:(?:HOMEM|HOMENS|MASCULINO|MULHER|MULHERES|FEMININO)\W*"
+    r"\d+(?:[.,]\d+)?\s*(?:A|ATE|-)\s*\d+(?:[.,]\d+)?[^\d]{0,12}?)?\W*$"
+)
+
+
+def _sexo_de_faixa_jovem(antes: str) -> bool:
+    """O rótulo de sexo é de uma faixa etária de criança ou adolescente: "12 ANOS - 19 ANOS FEMININO 12 A 24 U/L
+    MASCULINO 13 A 32 U/L 19 ANOS E ACIMA ..." (15/12/2026). A do adulto vem depois; com o sexo conhecido, o leitor dava
+    13–32 a adulto. `antes`: até 60 letras antes do rótulo."""
+    return bool(_RX_SEXO_DE_FAIXA_JOVEM.search(antes))
+
+
 def _faixa_recortada(p: Parametro, texto: str, sexo: Optional[str], adulto: bool) -> Optional[FaixaLaudo]:
     homem, mulher = _RX_HOMEM.search(texto), _RX_MULHER.search(texto)
     if homem or mulher:
@@ -1014,6 +1031,10 @@ def _faixa_recortada(p: Parametro, texto: str, sexo: Optional[str], adulto: bool
             antes = _faixa_recortada(p, pre, None, adulto)
             if antes is not None:
                 return antes
+        # Divisão por sexo de uma faixa etária de criança ou adolescente ("12 ANOS - 19 ANOS FEMININO 12 A 24 U/L
+        # MASCULINO 13 A 32 U/L 19 ANOS E ACIMA ..."): não é a do adulto, que vem depois (15/12/2026).
+        if _sexo_de_faixa_jovem(texto[max(0, rotulo - 60):rotulo]):
+            return None
         proprio, outro = (homem, mulher) if sexo == "M" else (mulher, homem) if sexo == "F" else (None, None)
         if not proprio:
             return None
@@ -1166,6 +1187,8 @@ def _faixa_rotulada(p: Parametro, norm: str, nome_fim: int, valor_ini: int, valo
         # O rótulo de sexo só vale com o sexo conhecido e quando é o do paciente.
         if _RX_HOMEM.fullmatch(rot) or _RX_MULHER.fullmatch(rot):
             if sexo is None or (sexo == "M") != bool(_RX_HOMEM.fullmatch(rot)):
+                continue
+            if _sexo_de_faixa_jovem(trecho[max(0, r.start() - 60):r.start()]):
                 continue
             sub = rot + " " + trecho[r.end():r.end() + 200]
         else:
