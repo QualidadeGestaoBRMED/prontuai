@@ -191,6 +191,11 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("TSH ULTRA SENSIVEL", "TSH ULTRASSENSIVEL", "HORMONIO TIREOESTIMULANTE", "HORMONIO TIREO ESTIMULANTE",
                "TIREOTROFINA", "TSH"),
               (0.1, 1.0), (2.5, 6.5), unidade_rx=r"[PMU]?\s?U\s?[IL1]\s?/\s?M?\s?[L1I]", plausivel=(0.005, 100)),
+    # PSA total (15/12/2026, Checagem): não era lido. "PSA LIVRE" e a relação livre/total são outro resultado.
+    Parametro("psa", "PSA total", "ng/mL",
+              ("ANTIGENO PROSTATICO ESPECIFICO TOTAL", "ANTIGENO PROSTATICO ESPECIFICO", "PSA TOTAL", "PSA"),
+              (0, 0.5), (2.0, 10.0), unidade_rx=r"N\s?G\s?/\s?M\s?[L1I]", plausivel=(0, 500),
+              exclui=("LIVRE", "RELACAO", "/")),
     # Bilirrubina total: "BILIRRUBINA TOTAL E FRACOES" é o título do bloco; o valor vem na linha "Bilirrubina total".
     Parametro("bilirrubina", "Bilirrubina total", "mg/dL",
               ("BILIRRUBINA TOTAL", "BILIRRUBINAS TOTAIS", "BILIRRUBINAS TOTAL"),
@@ -328,6 +333,7 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bGGT\b|\bGAMA\s?-?\s?GT\b|\bGAMA GLUTAMIL"), ("ggt",)),
     (re.compile(r"\bVDRL\b"), ("vdrl",)),
     (re.compile(r"\bTSH\b|TIREOESTIMULANTE"), ("tsh",)),
+    (re.compile(r"\bPSA\b(?!\s*LIVRE)|PROSTATICO ESPECIFICO(?!\s*LIVRE)"), ("psa",)),
     (re.compile(r"\bBILIRRUBINA"), ("bilirrubina",)),
     (re.compile(r"\bFOSFATASE ALCALINA\b"), ("fosfatase_alcalina",)),
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
@@ -667,8 +673,9 @@ _RX_INTERVALO = re.compile(rf"(?<![A-Z\d.,/]){_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE
 # Tabela em que o OCR comeu o conector: "60,0 99,0 MG/DL".
 _RX_PAR = re.compile(rf"(?<![A-Z\d.,/]){_NUM_REF}\s+{_NUM_REF}(?![\d.,/]){_SEM_IDADE}")
 _RX_TETO = re.compile(
-    rf"(INFERIOR OU IGUAL(?: A)?|MENOR OU IGUAL(?: A)?|<\s?=|ATE(?: A)?|ALE)\s*{_NUM_REF}{_SEM_IDADE}"  # "ALE" = ATE no OCR
-    rf"|(INFERIO[RT] A|MENOR QUE|MENOR DE|ABAIXO DE|<)\s*{_NUM_REF}{_SEM_IDADE}"
+    # (?![\d.,]\d): o número inteiro, senão "ATE 60 ANOS" virava teto 6 (PSA por idade, 15/12/2026).
+    rf"(INFERIOR OU IGUAL(?: A)?|MENOR OU IGUAL(?: A)?|<\s?=|ATE(?: A)?|ALE)\s*{_NUM_REF}(?![\d.,]?\d){_SEM_IDADE}"  # "ALE" = ATE no OCR
+    rf"|(INFERIO[RT] A|MENOR QUE|MENOR DE|ABAIXO DE|<)\s*{_NUM_REF}(?![\d.,]?\d){_SEM_IDADE}"
 )
 # Daqui em diante são as outras classes da tabela, não a de quem está normal.
 _RX_OUTRA_CLASSE = re.compile(
@@ -1238,6 +1245,8 @@ def _faixa_pela_unidade(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
 
 _RX_FAIXA_ETARIA = re.compile(
     r"(?:(?P<de>\d{1,3})\s*A\s*(?P<ate>\d{1,3})\s*ANOS|(?:SUPERIOR A|ACIMA DE|MAIOR(?:ES)? (?:DE|QUE)|>\s?=?)\s*(?P<acima>\d{1,3})\s*ANOS"
+    # "HOMENS ATE 60 ANOS INFERIOR A 2,50 NG/ML ACIMA DE 60 ANOS INFERIOR A 4,00" (PSA, 15/12/2026).
+    r"|(?:\bATE|\bABAIXO DE|\bMENOR(?:ES)? (?:DE|QUE)|<\s?=?)\s*(?P<teto_idade>\d{1,3})\s*ANOS"
     r"|(?P<desde>\d{1,3})\s*ANOS OU MAIS|(?P<adultos>\bADULTOS?\b))\s*[:\-]?\s*(?:(?:COM|EM) JEJUM\s*:?\s*)?"
 )
 
@@ -1268,6 +1277,8 @@ def _faixa_por_idade(p: Parametro, texto: str, sexo: Optional[str], idade: Optio
             dentro = True
         elif m.group("de"):
             dentro = int(m.group("de")) <= idade <= int(m.group("ate"))
+        elif m.group("teto_idade"):
+            dentro = idade <= int(m.group("teto_idade"))
         else:
             dentro = idade > int(m.group("acima")) if m.group("acima") else idade >= int(m.group("desde"))
         if not dentro:
@@ -1831,7 +1842,9 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     donos = {f: {k for k in PARAMETROS if _RX_NOME[k].match(norm, f)} for f in fronteiras}
     leituras: dict[str, Leitura] = {}
     for chave, p in PARAMETROS.items():
+        anterior_fim: Optional[int] = None
         for m in _nomes_no_texto(chave, norm):
+            fim_anterior, anterior_fim = anterior_fim, m.end()
             if p.exclui_antes and norm[max(0, m.start() - 20):m.start()].rstrip().endswith(p.exclui_antes):
                 continue
             if chave == "creatinina" and _RX_CONTEXTO_TOXICOLOGICO.search(norm, max(0, m.start() - 250), m.end() + 150):
@@ -1954,6 +1967,12 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                     faixa = _faixa_glicemia_antes(p, jan[:a])
                 if faixa is None:
                     faixa = _faixa_rotulada(p, norm, m.end(), ini + a, fim_valor, min(outro, fim_valor + 700), sexo)
+                if faixa is None and fim_anterior is not None and 0 <= m.start() - fim_anterior <= 250 \
+                        and not any(donos.get(f) and chave not in donos[f] for f in fronteiras
+                                    if fim_anterior <= f < m.start()):
+                    # O nome no cabeçalho, a referência e o nome de novo com o valor ("ANTIGENO PROSTATICO ESPECIFICO
+                    # TOTAL RESULTADO INTERVALO DE REFERENCIA INFERIOR A 4,00 NG/ML PSA TOTAL 1,34 NG/ML"; 15/12/2026).
+                    faixa = _faixa_rotulada(p, norm, fim_anterior, m.start(), m.start(), m.start(), sexo)
                 if faixa is None:
                     # No leucograma diferencial, só até o próximo parâmetro: todas as linhas têm /MM3 e %, e a faixa
                     # 400 letras adiante é a do monócito ou a dos segmentados (eosinófilo de 53 com a faixa do monócito,
