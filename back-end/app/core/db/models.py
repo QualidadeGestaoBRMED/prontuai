@@ -673,7 +673,10 @@ class CondutaRegraEmpresaModel(Base):
     atualizado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
     atualizado_por_email = Column(String, nullable=True)
     # Migration 023: a regra em condição sobre as features (condicao_regra.py); nula = não avaliada sozinha.
-    condicao = Column(JSONB, nullable=True)
+    # `none_as_null`: None grava NULL do SQL, não o `null` do JSON (15/12/2026). Em prod a tabela nasceu já com a
+    # coluna, a carga da 022 gravou `null` nas 370 regras e a carga da 023 (raízes de CNPJ e condições) se achou
+    # aplicada: nenhum documento era ligado à empresa, e tudo caía no Protocolo BR MED.
+    condicao = Column(JSONB(none_as_null=True), nullable=True)
     # Atividades críticas a que a regra se limita (nr_33, nr_35, ...); nula = qualquer.
     atividades = Column(ARRAY(String), nullable=True)
     # Migration 025: na regra manual, as features do achado que ela cobre (nula = pelo nome do exame, como antes;
