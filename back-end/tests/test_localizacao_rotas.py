@@ -284,3 +284,11 @@ def test_sem_pessoa_no_payload_nao_ha_alerta(monkeypatch):
     rota = carregar(monkeypatch, BancoFalso(documento, LAYOUT_OUTRO))
     campos = [c.campo for c in rota.localizacoes_do_documento("doc-1", current_user=usuario()).campos]
     assert not any(c.startswith("outra_pessoa") for c in campos)
+
+
+def test_exame_de_um_parametro_tambem_procura_os_nomes_do_resultado(monkeypatch):
+    # O laudo de TRIGLICERÍDEOS se chama "TRIGLICÉRIDES" e o clique caía só na lista do ASO (15/12/2026).
+    rota = carregar(monkeypatch, BancoFalso())
+    assert "TRIGLICERIDES" in rota._nomes_do_resultado("TRIGLICERÍDEOS")
+    assert rota._nomes_do_resultado("LIPIDOGRAMA") == set()  # mais de um parâmetro: o nome do exame basta
+    assert rota._nomes_do_resultado("AUDIOMETRIA TONAL") == set()
