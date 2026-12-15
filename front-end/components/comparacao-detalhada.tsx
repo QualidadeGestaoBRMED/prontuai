@@ -140,7 +140,6 @@ function ValoresLidosSemBrnet({
       <p className="mb-3 text-xs text-muted-foreground">
         Sem exames do BR NET para este atendimento (por exemplo, expedição já fechada). Os exames abaixo vêm do
         próprio PDF.
-        {localizar?.onLocalizarValor && comPosicao && " Clique no valor lido para vê-lo no documento."}
       </p>
       {estado.fase === "carregando" && <p className="text-xs text-muted-foreground">Lendo…</p>}
       {estado.fase === "indisponivel" && (
@@ -155,7 +154,12 @@ function ValoresLidosSemBrnet({
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[40%]">Exame no prontuário</TableHead>
-                <TableHead className="text-left">Normalidade</TableHead>
+                <TableHead className="text-left">
+                  Normalidade
+                  {localizar?.onLocalizarValor && comPosicao && (
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">· clique no valor para vê-lo no PDF</span>
+                  )}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
