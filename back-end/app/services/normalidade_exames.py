@@ -1999,6 +1999,11 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
             faixa = _faixa_tabela_lipides(PARAMETROS[chave], norm, lida.valor_em[1])
             if faixa is not None:
                 leituras[chave] = replace(lida, faixa=faixa)
+    lida = leituras.get("ldl")
+    if lida is not None and lida.faixa is None and lida.referencia_texto is None:
+        metas = _metas_ldl_por_risco(norm[lida.valor_em[1]:lida.valor_em[1] + 500])
+        if metas:
+            leituras["ldl"] = replace(lida, referencia_texto=metas)
     # O leucograma em tabela lido pela posição vale mais que o lido pelo texto (só quando a tabela fecha).
     for chave, pela_posicao in _diferencial_pelo_layout(linhas or [], norm, inicios).items():
         pelo_texto = leituras.get(chave)
@@ -2007,6 +2012,25 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
             continue
         leituras[chave] = pela_posicao
     return _diferencial_coerente(leituras), norm, inicios
+
+
+# Meta do LDL por categoria de risco ("< 115 < 115 BAIXO < 100 < 100 INTERMEDIARIO ... < 40 < 40 EXTREMO", com e sem
+# jejum). Não há faixa normal única: a meta depende do risco do paciente, então o LDL continua sem classificação e a
+# tela mostra a tabela (15/12/2026).
+_RX_META_LDL = re.compile(r"<\s*(\d+)\s*(?:<\s*\d+\s*)?(?:MG\s?/\s?DL\s*)?(MUITO ALTO|BAIXO|INTERMEDIARIO|ALTO|EXTREMO)\b")
+_NOME_RISCO = {"BAIXO": "baixo", "INTERMEDIARIO": "intermediário", "ALTO": "alto", "MUITO ALTO": "muito alto",
+               "EXTREMO": "extremo"}
+
+
+def _metas_ldl_por_risco(trecho: str) -> Optional[str]:
+    if not re.search(r"\bRISCO\b", trecho):
+        return None
+    metas: dict[str, str] = {}
+    for m in _RX_META_LDL.finditer(trecho):
+        metas.setdefault(m.group(2), m.group(1))
+    if len(metas) < 3:
+        return None
+    return "meta por risco: " + "; ".join(f"{_NOME_RISCO[k]} < {v}" for k, v in metas.items()) + " mg/dL"
 
 
 def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
@@ -2387,7 +2411,8 @@ def texto_referencia(leitura: Optional[Leitura], chave: str) -> str:
     if leitura is not None and leitura.faixas_por_sexo and leitura.faixa is not None:
         homem, mulher = leitura.faixas_por_sexo
         return f"Homens: {texto_faixa(chave, homem)} · Mulheres: {texto_faixa(chave, mulher)}"
-    if leitura is not None and leitura.referencia_texto and PARAMETROS[chave].qualitativo:
+    if leitura is not None and leitura.referencia_texto and (PARAMETROS[chave].qualitativo or leitura.faixa is None):
+        # Também o LDL com a meta por risco no lugar da faixa (`_metas_ldl_por_risco`).
         return leitura.referencia_texto
     return texto_faixa(chave, leitura.faixa if leitura else None)
 
