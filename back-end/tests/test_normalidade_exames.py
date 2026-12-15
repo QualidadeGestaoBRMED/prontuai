@@ -1077,3 +1077,37 @@ def test_numero_seguido_de_idade_nao_e_resultado():
     markdown = "## BILIRRUBINAS\nValores de Referência:\nBilirrubina Total: 1 dia: até 5,1 mg/dL\n"
 
     assert "bilirrubina" not in ne.ler_valores(markdown)
+
+
+# Hemograma do Sabin: colunas "Adultos | Crianças" e as plaquetas em "x 10³/mm³", com o rótulo às vezes depois do valor.
+_SABIN_PLAQUETAS_ROTULO_ANTES = (
+    "Série Plaquetária\nValores de Referência\nResultados\nAdultos\nCrianças\n\n## PLAQUETAS\n\n193\nx 10³/mm3\n130\na\n450"
+    "\n\n## X\n\n10³/mm3\n140 a 500 x 10³/mm3\n\n## VMP\n\n10,2 fl\n6,8 a 12,6\n"
+)
+_SABIN_PLAQUETAS_ROTULO_DEPOIS = (
+    "Série Plaquetária\nResultados\nAdultos\nCrianças\n263\nX 10³/mm3\n130 a 450 X 10³/mm3\n140 a 500\nX 10³/mm3"
+    "\n\n## PLAQUETAS\n\n\n## VMP\n\n10,4 fl\n6,8 a 12,6\n"
+)
+
+
+@pytest.mark.parametrize("markdown, valor", [(_SABIN_PLAQUETAS_ROTULO_ANTES, 193000), (_SABIN_PLAQUETAS_ROTULO_DEPOIS, 263000)])
+def test_plaquetas_sabin_coluna_do_adulto(markdown, valor):
+    lida = ne.ler_valores(markdown)["plaquetas"]
+
+    assert lida.valor == valor
+    assert lida.faixa == (130000, 450000, False)
+
+
+def test_leucocitos_sabin_coluna_do_adulto_depois_do_percentual():
+    markdown = ("LEUCOGRAMA VALORES DE REFERENCIA RESULTADO ADULTOS CRIANCAS MENORES DE 8 ANOS % /MM3 % /MM3 % /MM3\n"
+                "LEUCOCITOS 6.230 100 3.600 A 11.000 100 4.000 A 14.000\nBASTONETES 0 0 0-5 0 A 550 0-6 0 A 450\n")
+
+    assert ne.ler_valores(markdown)["leucocitos"].faixa == (3600, 11000, False)
+
+
+def test_colunas_crianca_antes_do_adulto_nao_escolhe():
+    # Só o cabeçalho com o adulto primeiro diz qual intervalo é o do adulto.
+    markdown = "RESULTADOS CRIANCAS ADULTOS\nPLAQUETAS 193 X 103/MM3 140 A 500 X 103/MM3 130 A 450 X 103/MM3\nVMP 10,2 FL\n"
+
+    assert ne.ler_valores(markdown)["plaquetas"].faixa is None
+

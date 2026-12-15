@@ -1336,6 +1336,25 @@ def _faixa_do_laudo(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[
     return faixa
 
 
+# Cabeçalho de colunas "Adultos | Crianças" do hemograma (Sabin, 15/12/2026): "ADULTOS CRIANCAS PLAQUETAS 193 X 103/MM3
+# 130 A 450 X 103/MM3 140 A 500 X 103/MM3" e "ADULTOS CRIANCAS MENORES DE 8 ANOS ... LEUCOCITOS 6.230 100 3.600 A 11.000
+# 100 4.000 A 14.000". Dois intervalos sem rótulo, e a leitura de sempre desiste. O último cabeçalho antes do nome tem de
+# pôr o adulto primeiro, e os dois intervalos têm de caber neste parâmetro: aí o primeiro é o do adulto.
+_RX_COLUNAS_ADULTO_CRIANCA = re.compile(r"\bADULTOS?\W+CRIANCAS?\b")
+_RX_COLUNA_NAO_ADULTO = re.compile(r"\b(?:CRIANCAS?|RECEM|NEONAT|LACTENTES?)\b")
+_RX_INTERVALO_COLUNA = re.compile(rf"{_NUM_REF}\s*(?:A|ATE)\s*{_NUM_REF}(?![\d.,])")
+
+
+def _faixa_coluna_adulto(p: Parametro, antes: str, depois: str) -> Optional[FaixaLaudo]:
+    cabecalho = list(_RX_COLUNAS_ADULTO_CRIANCA.finditer(antes))
+    if not cabecalho or _RX_COLUNA_NAO_ADULTO.search(antes, cabecalho[-1].end()):
+        return None
+    faixas = [_intervalo(p, _Grupos.de(i.group(1), i.group(2))) for i in _RX_INTERVALO_COLUNA.finditer(depois[:120])]
+    if len(faixas) < 2 or faixas[0] is None or faixas[1] is None:
+        return None
+    return faixas[0]
+
+
 def _valor_unidade_antes(p: Parametro, jan: str) -> Optional[tuple[float, str, int, int]]:
     if p.milhar:
         return None
@@ -1505,10 +1524,13 @@ def _texto_normalizado(markdown: str) -> tuple[str, list[tuple[int, int]]]:
 _ROTULO_HEMOGRAMA = {
     "HEMACIAS": r"MILH|/MM3|X ?10", "ERITROCITOS": r"MILH|/MM3|X ?10", "HEMOGLOBINA": r"G ?/ ?DL",
     "HEMATOCRITO": r"%", "VCM": r"\bFL\b", "HCM": r"\bPG\b", "LEUCOCITOS": r"/ ?MM3",
+    # "245" / "X 103/MM3" / "130 A 450 X 103/MM3" / "140 A 500" / "X 103/MM3" / "PLAQUETAS" (Sabin, 15/12/2026).
+    # Só com a notação "x 10³/mm³": com "/mm3" solto o rótulo puxava o teto da faixa de outros laboratórios.
+    "PLAQUETAS": r"X ?10\S*/ ?MM3",
 }
 _PLAUSIVEL_ROTULO = {"HEMOGLOBINA": (3, 25), "HEMATOCRITO": (10, 75), "VCM": (50, 150), "HCM": (10, 50),
-                     "LEUCOCITOS": (500, 200000)}
-_LINHA_NUMERICA = re.compile(r"^[<>]?\s*\d|^(?:G ?/ ?DL|%|FL|PG|MILHOES ?/ ?MM3|/ ?MM3)$")
+                     "LEUCOCITOS": (500, 200000), "PLAQUETAS": (5, 2000000)}
+_LINHA_NUMERICA = re.compile(r"^[<>]?\s*\d|^(?:G ?/ ?DL|%|FL|PG|MILHOES ?/ ?MM3|/ ?MM3|X ?10\S*/ ?MM3)$")
 _FAIXA_NA_LINHA = re.compile(r"\d\s*(?:A|ATE|-)\s*\d")
 _DECIMAL_PARTIDO = re.compile(r"^(\d{1,2}), (\d{1,2})(?=\s*(?:G\b|G ?/|/|MILH|%|FL|PG|$))")
 
@@ -1525,7 +1547,8 @@ def _valor_com_unidade(linhas: list[tuple[str, int]], j: int, rotulo: str) -> bo
     faixa = _PLAUSIVEL_ROTULO.get(rotulo)
     if faixa:
         numero = re.match(r"[<>]?\s*(\d[\d.,]*)", texto).group(1)
-        valor = float(re.sub(r"[.,]", "", numero)) if rotulo == "LEUCOCITOS" else float(numero.replace(",", "."))
+        valor = (float(re.sub(r"[.,]", "", numero)) if rotulo in ("LEUCOCITOS", "PLAQUETAS")
+                 else float(numero.replace(",", ".")))
         if not faixa[0] <= valor <= faixa[1]:
             return False
     return True
@@ -1881,6 +1904,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                                       norm[max(0, m.start() - 60):m.start()])
                     if antes:
                         faixa = _intervalo(p, _Grupos.de(antes.group(1), antes.group(2)))
+                if faixa is None and p.milhar:
+                    faixa = _faixa_coluna_adulto(p, norm[max(0, m.start() - 160):m.start()], norm[fim_valor:outro])
                 if faixa is None and chave == "glicemia":
                     faixa = _faixa_glicemia(p, trecho)
                 if faixa is None and chave == "glicemia" and a > 0:
