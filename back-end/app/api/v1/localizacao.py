@@ -28,7 +28,7 @@ from app.core.auth import require_roles
 from app.core.database import user_db
 from app.models.localizacao import DivergenciasDocumento, LocalizacoesDocumento, TextoDocumento
 from app.models.user import User, UserRole
-from app.services import divergencia_pagina, identidade_laudo, layout_ocr, workflow_service
+from app.services import divergencia_pagina, identidade_laudo, layout_ocr, normalidade_exames, workflow_service
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,15 @@ def _localizar_campos(
     return campos
 
 
+def _nomes_do_resultado(exame: str) -> set[str]:
+    """Os nomes com que o laudo imprime o resultado do exame de um parâmetro só, como a leitura de valores os procura:
+    o laudo de TRIGLICERÍDEOS se chama "TRIGLICÉRIDES", e o clique caía só na lista do ASO (15/12/2026)."""
+    chaves = normalidade_exames.parametros_do_exame(exame)
+    if len(chaves) != 1:
+        return set()
+    return {workflow_service._normalizar_busca(nome) for nome in normalidade_exames.PARAMETROS[chaves[0]].nomes}
+
+
 def _localizar_exames(
     linhas: list[layout_ocr.LinhaPosicionada],
     payload: dict,
@@ -110,7 +119,7 @@ def _localizar_exames(
     for item in payload.get("tabela_comparacao") or []:
         exame = item.get("exame") if isinstance(item, dict) else None
         if exame and exame not in termos:
-            termos[exame] = workflow_service.termos_do_exame(exame, lido_no_ocr.get(exame))
+            termos[exame] = workflow_service.termos_do_exame(exame, lido_no_ocr.get(exame)) | _nomes_do_resultado(exame)
     paginas_lista = layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values())
     exames = []
     for exame, termos_do_exame in termos.items():
