@@ -71,6 +71,10 @@ _RE_UNIDADE_LABORATORIO = re.compile(
 # Título é linha curta (texto normalizado) e não é pergunta de questionário
 # ("Você já fez audiometria?", na anamnese psicossocial).
 MAX_TITULO = 70
+# O título principal (`titulos_principais_do_exame`) vale numa linha mais longa:
+# "FOLHA DE LEITURA RADIOLOGICA CLASSIFICACAO INTERNACIONAL DE RADIOGRAFIAS DE
+# PNEUMOCONIOSE OIT 2000" é uma linha só em alguns laudos (15/12/2026).
+MAX_TITULO_PRINCIPAL = 160
 
 # Quantas ocorrências de um exame a tela recebe. O revisor alterna entre elas
 # clicando de novo; mais que isso é o nome repetido em cabeçalho de página.
@@ -227,6 +231,18 @@ def titulos_do_exame(exame_normalizado: str) -> list[re.Pattern]:
     ]
 
 
+def titulos_principais_do_exame(exame_normalizado: str) -> list[re.Pattern]:
+    """O título do laudo propriamente dito (`parametros.principal` da regra
+    `titulo_laudo`), quando a regra também tem palavras de conteúdo do laudo: a
+    "Folha de leitura radiológica" vale mais que "Pequenas opacidades", e o
+    "Laudo Psicológico" mais que a linha do CRP (15/12/2026)."""
+    return [
+        re.compile(regra.parametros["principal"])
+        for regra in regras_identificacao.do_nome(regras_identificacao.TITULO_LAUDO, exame_normalizado)
+        if regra.parametros.get("principal")
+    ]
+
+
 def paginas_de_lista(
     linhas: list[LinhaPosicionada],
     normalizadas: list[str],
@@ -262,6 +278,7 @@ def localizar_termos(
     termos: Iterable[str],
     paginas_lista: set[int],
     titulos: Iterable[re.Pattern] = (),
+    principais: Iterable[re.Pattern] = (),
 ) -> list[dict[str, Any]]:
     """
     Linhas onde algum dos termos aparece como palavra inteira, ou que são um
@@ -273,10 +290,17 @@ def localizar_termos(
     de laudo: fora das páginas de lista (`paginas_de_lista`), depois a linha de
     título, depois a ordem do documento. A linha destacada é a linha inteira: o
     nome do exame costuma ser ela toda, e o objetivo é levar até o laudo.
+
+    Fora das listas, a linha com o nome do exame ou com o título principal
+    (`titulos_principais_do_exame`) vem antes da que só casa uma palavra de
+    conteúdo do título: o OCR marca "Pequenas opacidades" e "Profusão" como
+    cabeçalho, e elas passavam na frente da "Folha de leitura radiológica"
+    (15/12/2026).
     """
     # Termo de 1 ou 2 letras ("RX") casaria com qualquer abreviação solta.
     alvos = [f" {t} " for t in {t for t in termos if t and len(t) >= 3}]
     titulos = list(titulos)
+    principais = list(principais)
     if not alvos and not titulos:
         return []
     achados = []
@@ -287,9 +311,17 @@ def localizar_termos(
             and not linha.texto.rstrip().endswith("?")
             and any(t.search(texto) for t in titulos)
         )
-        if e_titulo or any(alvo in texto for alvo in alvos):
-            achados.append((linha.pagina in paginas_lista, not linha.cabecalho, ordem, linha))
-    achados.sort(key=lambda a: a[:3])
+        e_principal = (
+            bool(principais)
+            and len(texto) <= MAX_TITULO_PRINCIPAL
+            and not linha.texto.rstrip().endswith("?")
+            and any(t.search(texto) for t in principais)
+        )
+        e_nome = any(alvo in texto for alvo in alvos)
+        if e_titulo or e_principal or e_nome:
+            forte = e_nome or e_principal
+            achados.append((linha.pagina in paginas_lista, not forte, not linha.cabecalho, ordem, linha))
+    achados.sort(key=lambda a: a[:4])
     return [
         {"pagina": linha.pagina, "caixas": [caixa_json(linha.caixa)]}
         for *_, linha in achados[:MAX_OCORRENCIAS]

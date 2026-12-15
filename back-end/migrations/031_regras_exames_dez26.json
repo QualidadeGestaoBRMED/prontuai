@@ -35,6 +35,103 @@
     ]
    },
    "notas": "STC-1308 (15/12/2026): o psicossocial não tinha exigência de laudo e saía encontrado só por estar na lista do ASO (1.745 encontrados × 1 faltante desde out/26). Vale o questionário/anamnese (881 aprovados só com ele), o laudo do psicólogo (CRP, testes) e o título; 'riscos psicossociais' do ASO não. Medido na cópia de 14/12: barra 23 documentos."
+  },
+  {
+   "chave": "titulo_laudo.espirometria",
+   "perfil": "espirometria",
+   "papel": "titulo_laudo",
+   "ordem": 40,
+   "padrao_nome": "\\bESPIROMETRIA\\b",
+   "condicao": {
+    "regex": "\\bESPIROMETRI|\\bFUNCAO PULMONAR\\b|^ (?:FVC|CVF) $|^ (?:FEV|VEF) ?1 $"
+   },
+   "parametros": {
+    "principal": "\\bESPIROMETRI|\\bFUNCAO PULMONAR\\b"
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ESPIROMETRIA"
+    ],
+    "texto_sim": [
+     " PROVA DE FUNCAO PULMONAR ",
+     " LAUDO DE ESPIROMETRIA ",
+     " FVC ",
+     " FEV1 "
+    ],
+    "texto_nao": [
+     " FUNCAO RENAL "
+    ]
+   },
+   "notas": " | 15/12/2026: espirometria impressa só com a tabela (FVC/FEV1) e a conclusão, sem a palavra (761bd95e): o clique caía no ASO."
+  },
+  {
+   "chave": "titulo_laudo.rx_torax",
+   "perfil": "rx_torax",
+   "papel": "titulo_laudo",
+   "ordem": 50,
+   "padrao_nome": "\\bTORAX\\b",
+   "condicao": {
+    "regex": "\\bLEITURA RADIOLOGICA\\b|\\bPNEUMOCONIOSE\\b|\\b(RADIOGRAFIA|RX|RAIOS? X) (D[EO] )?TORAX\\b|^ TORAX (PA|AP)\\b|\\bPEQUENAS OPACIDADES\\b|\\bGRANDES OPACIDADES\\b|\\bPROFUSAO\\b|\\bESPESSAMENTO PLEURAL\\b"
+   },
+   "parametros": {
+    "principal": "\\bLEITURA RADIOLOGICA\\b|\\b(?:RADIOGRAFIA|RX|RAIOS? X) (?:D[EO] )?TORAX\\b|^ TORAX (?:PA|AP)\\b"
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "RAIO X DE TORAX PA",
+     "RADIOGRAFIA DE TORAX PA OIT"
+    ],
+    "nome_nao": [
+     "RADIOGRAFIA DE COLUNA LOMBAR"
+    ],
+    "texto_sim": [
+     " LAUDO DE RAIO X TORAX PA ",
+     " TORAX PA ",
+     " FOLHA DE LEITURA RADIOLOGICA ",
+     " RX TORAX "
+    ],
+    "texto_nao": [
+     " EXAME DO TORAX SEM ALTERACOES ",
+     " CONSISTENTE COM TORAX "
+    ]
+   },
+   "notas": "O título vem sem o 'de' ('Laudo de Raio-X - Tórax (PA)', 'Tórax PA' sozinho), e a folha OIT só traz o nome em pergunta: valem os cabeçalhos dela. 726 documentos com layout (30/10): 94 → 140 dos 152 cliques em RX de tórax vão ao laudo, nenhum piora. | 15/12/2026: 'principal' leva o clique à 'Folha de leitura radiológica' antes de 'Pequenas opacidades'/'Profusão', que o OCR marca como cabeçalho (87b2ec05, 9a8467f5)."
+  },
+  {
+   "chave": "titulo_laudo.psicologico",
+   "perfil": "psicologico",
+   "papel": "titulo_laudo",
+   "ordem": 80,
+   "padrao_nome": "\\bPSICOLOGIC|\\bPSICOSSOCIAL\\b",
+   "condicao": {
+    "regex": "\\b(AVALIACAO|LAUDO|PARECER) PSICO(LOGIC|SSOCIAL)|\\bPALOGRAFIC|\\bASPECTOS DA PERSONALIDADE\\b|^ PSICOLOG[AO]S? $|\\bCRP (?:[A-Z]{2} )?\\d{1,2} \\d{3,}"
+   },
+   "parametros": {
+    "principal": "\\b(?:AVALIACAO|LAUDO|PARECER) PSICO(?:LOGIC|SSOCIAL)|^ PSICOLOG[AO]S? $"
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "AVALIACAO PSICOLOGICA",
+     "AVALIACAO PSICOSSOCIAL"
+    ],
+    "nome_nao": [
+     "PSIQUIATRIA"
+    ],
+    "texto_sim": [
+     " TESTE PALOGRAFICO ",
+     " PSICOLOGA ",
+     " CRP 06 123456 ",
+     " PARECER PSICOLOGICO "
+    ],
+    "texto_nao": [
+     " PSICOLOGA RESPONSAVEL PELA CLINICA ",
+     " CRM 123456 "
+    ]
+   },
+   "notas": "Laudo psicológico muitas vezes não traz o nome do exame: é a folha dos testes (Palográfico) e a assinatura com o CRP. 22 dos 33 cliques que caíam na lista do ASO vão ao laudo (30/10). | 15/12/2026: 'principal' leva o clique ao 'Laudo Psicológico' antes da linha do CRP (87b2ec05)."
   }
  ]
 }

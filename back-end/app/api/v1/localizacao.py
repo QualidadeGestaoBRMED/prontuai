@@ -121,6 +121,7 @@ def _localizar_exames(
             termos_do_exame,
             paginas_lista,
             layout_ocr.titulos_do_exame(workflow_service._normalizar_busca(exame)),
+            layout_ocr.titulos_principais_do_exame(workflow_service._normalizar_busca(exame)),
         )
         if ocorrencias:
             exames.append({"exame": exame, "ocorrencias": ocorrencias})
