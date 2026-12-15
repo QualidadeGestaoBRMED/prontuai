@@ -295,22 +295,30 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-muted-foreground">{p.nome}</span>
               {p.valor_texto && (p.localizacao && onLocalizar ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // O valor tem destaque próprio; não deixa a linha tratar o clique.
-                    e.stopPropagation()
-                    onLocalizar(p)
-                  }}
-                  title="Ver o valor no documento"
-                  className={cn(
-                    "rounded-sm px-0.5 font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
-                    // Mesmo marca-texto do trecho no PDF.
-                    ativo === p.chave ? "bg-yellow-300/80 text-foreground" : "text-foreground hover:text-primary",
-                  )}
-                >
-                  {p.valor_texto}{p.unidade ? ` ${p.unidade}` : ""}
-                </button>
+                // O tooltip avisa que o valor leva ao PDF; o `title` nativo demorava e ninguém via (15/12/2026).
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        // O valor tem destaque próprio; não deixa a linha tratar o clique.
+                        e.stopPropagation()
+                        onLocalizar(p)
+                      }}
+                      aria-label={`${p.valor_texto}${p.unidade ? ` ${p.unidade}` : ""}: ver este valor no PDF`}
+                      className={cn(
+                        "rounded-sm px-0.5 font-semibold underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                        // Mesmo marca-texto do trecho no PDF.
+                        ativo === p.chave ? "bg-yellow-300/80 text-foreground" : "text-foreground hover:text-primary",
+                      )}
+                    >
+                      {p.valor_texto}{p.unidade ? ` ${p.unidade}` : ""}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="text-xs">
+                    {ativo === p.chave ? "Marcado em amarelo no PDF" : "Clique para ir a este valor no PDF"}
+                  </TooltipContent>
+                </Tooltip>
               ) : (
                 <span className="font-semibold text-foreground">
                   {p.valor_texto}{p.unidade ? ` ${p.unidade}` : ""}
