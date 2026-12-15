@@ -65,8 +65,8 @@ class Settings:
     TEXTRACT_RETRY_MAX = int(os.getenv("TEXTRACT_RETRY_MAX", 1))
     TEXTRACT_SYNC_PAGE_RETRY_MAX = int(os.getenv("TEXTRACT_SYNC_PAGE_RETRY_MAX", 2))
     TEXTRACT_SYNC_PAGE_DELAY_SECONDS = float(os.getenv("TEXTRACT_SYNC_PAGE_DELAY_SECONDS", 0.35))
-    # Páginas de um documento mandadas ao Textract síncrono ao mesmo tempo.
-    # 1 = em série, como era até dez/26.
+    # Chamadas ao Textract síncrono ao mesmo tempo, somando todos os documentos do
+    # processo. 1 = em série, como era até dez/26. Ver `_TEXTRACT_EM_VOO`.
     TEXTRACT_SYNC_PAGE_CONCURRENCY = int(os.getenv("TEXTRACT_SYNC_PAGE_CONCURRENCY", 3))
     TEXTRACT_SYNC_RETRY_BASE_DELAY_SECONDS = float(os.getenv("TEXTRACT_SYNC_RETRY_BASE_DELAY_SECONDS", 0.8))
     TEXTRACT_SHADOW_JOB_ENABLED = os.getenv("TEXTRACT_SHADOW_JOB_ENABLED", "true").lower() == "true"

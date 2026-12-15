@@ -767,6 +767,14 @@ def _is_retryable_textract_error(error: Exception) -> bool:
     return False
 
 
+# Teto de chamadas síncronas ao Textract em voo no processo inteiro, somando
+# todos os documentos (WORKERS=1, então um processo só). Não temos acesso à
+# cota da conta na AWS: o teto foi escolhido pelo que a produção já sustentou
+# sem nenhum erro de limite — 2 chamadas/s por 10 s, 4 num mesmo segundo
+# (Loki, 17/11 a 15/12/2026). Com ~1,5 s por página, 3 em voo dão ~2/s.
+_TEXTRACT_EM_VOO = threading.BoundedSemaphore(max(1, settings.TEXTRACT_SYNC_PAGE_CONCURRENCY))
+
+
 def _detect_document_text_with_retry(document_bytes: bytes, context: str) -> dict:
     if textract_client is None:
         raise RuntimeError("Cliente Textract não foi inicializado")
@@ -780,9 +788,10 @@ def _detect_document_text_with_retry(document_bytes: bytes, context: str) -> dic
         try:
             if attempt > 1:
                 logger.info("[OCR] Retry Textract síncrono %s/%s (%s)", attempt, attempts, context)
-            return textract_client.detect_document_text(
-                Document={"Bytes": document_bytes}
-            )
+            with _TEXTRACT_EM_VOO:
+                return textract_client.detect_document_text(
+                    Document={"Bytes": document_bytes}
+                )
         except ClientError as error:
             last_error = error
             error_info = error.response.get("Error", {})
@@ -917,8 +926,9 @@ def _detectar_paginas_em_paralelo(
 
     O tempo do OCR é quase todo espera de rede (~1,5 s por página): em série,
     um PDF de 25 páginas levava ~50 s. `TEXTRACT_SYNC_PAGE_CONCURRENCY` limita
-    as páginas simultâneas do documento e `TEXTRACT_SYNC_PAGE_DELAY_SECONDS` vira
-    o intervalo mínimo entre dois envios do documento. Erro de limite continua no retry de
+    as páginas simultâneas do documento e, por `_TEXTRACT_EM_VOO`, também as do
+    processo inteiro; `TEXTRACT_SYNC_PAGE_DELAY_SECONDS` vira o intervalo mínimo
+    entre dois envios do documento. Erro de limite continua no retry de
     `_detect_document_text_with_retry`; qualquer página que falhe de vez
     derruba o documento, como antes.
     """
