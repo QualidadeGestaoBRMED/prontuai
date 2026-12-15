@@ -15,7 +15,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { DataAntiga, PessoaNoLaudo, TabelaComparacaoItem } from "@/types/process"
+import { DataAntiga, DataDivergente, PessoaNoLaudo, TabelaComparacaoItem } from "@/types/process"
 import { ParametroLido, SituacaoParametro } from "@/types/normalidade"
 import { cn } from "@/lib/utils"
 import { centralizarDepoisDoPdf } from "@/lib/rolagem"
@@ -452,6 +452,20 @@ const DATA_ANTIGA = {
   color: "text-yellow-500",
 };
 
+// Laudo com data longe da data do exame na lista do ASO (15/12/2026): só aviso.
+const DATA_DIVERGENTE = {
+  label: "Data diferente do ASO",
+  icon: <AlertTriangleIcon className="inline-flex stroke-yellow-500" size={16} />,
+  color: "text-yellow-500",
+};
+
+export function motivoDataDivergente(data: DataDivergente): string {
+  const dias = Math.abs(data.dias);
+  const quando = data.dias > 0 ? `${dias} dias antes` : `${dias} dias depois`;
+  const pagina = data.pagina ? ` (página ${data.pagina})` : "";
+  return `O laudo${pagina} é de ${data.data_laudo}, ${quando} da data do exame no ASO (${data.data_lista}). Confira se o laudo é deste atendimento.`;
+}
+
 // De onde vem o aviso, com as duas datas.
 export function motivoDataAntiga(data: DataAntiga): string {
   const referencia = data.referencia === "aso" ? `do ASO (${data.data_referencia})` : "da análise do documento";
@@ -509,7 +523,8 @@ export function ordenarComparativo(
   // Normalidade primeiro (11/12/2026): os exames com valor alterado, depois os com valores lidos, depois o resto.
   const pesoNormalidade = (item: TabelaComparacaoItem) =>
     temAlterado(item) ? 0 : item.status !== "faltante" && normalidade?.[item.exame]?.length ? 1 : 2;
-  const ehDataAntiga = (item: TabelaComparacaoItem) => mostrarEvidencia && Boolean(item.data_antiga);
+  const ehDataAntiga = (item: TabelaComparacaoItem) =>
+    mostrarEvidencia && Boolean(item.data_antiga || item.data_divergente);
   // Nome e CPF de outra pessoa primeiro, depois só o nome.
   const pesoOutraPessoa = (item: TabelaComparacaoItem) =>
     !mostrarEvidencia || !item.outra_pessoa?.length ? 0 : item.outra_pessoa.some(temCpf) ? 2 : 1;
@@ -604,6 +619,7 @@ export default function ExamesComparativoTable({
           {sortedExames.map((item, index) => {
             const outrasPessoas = mostrarEvidencia ? item.outra_pessoa ?? [] : [];
             const dataAntiga = mostrarEvidencia ? item.data_antiga : undefined;
+            const dataDivergente = mostrarEvidencia ? item.data_divergente : undefined;
             const conf = outrasPessoas.length
               ? outrasPessoas.some(temCpf)
                 ? OUTRA_PESSOA
@@ -612,7 +628,9 @@ export default function ExamesComparativoTable({
                 ? SO_NA_LISTA
                 : dataAntiga
                   ? DATA_ANTIGA
-                  : getConformidade(item.status, rotuloExtra);
+                  : dataDivergente
+                    ? DATA_DIVERGENTE
+                    : getConformidade(item.status, rotuloExtra);
             const localizavel = Boolean(localizar?.porExame[item.exame]);
             const selecionado = localizar?.ativo?.exame === item.exame;
             const comValores = Boolean(normalidade?.porExame[item.exame]?.length) && item.status !== "faltante";
@@ -685,6 +703,7 @@ export default function ExamesComparativoTable({
                     <TooltipContent className="max-w-md space-y-2">
                       {outrasPessoas.length > 0 && <p>{motivoOutraPessoa(outrasPessoas)}</p>}
                       {dataAntiga && <p>{motivoDataAntiga(dataAntiga)}</p>}
+                      {dataDivergente && <p>{motivoDataDivergente(dataDivergente)}</p>}
                       <p>{item.justificativa}</p>
                     </TooltipContent>
                   </Tooltip>
