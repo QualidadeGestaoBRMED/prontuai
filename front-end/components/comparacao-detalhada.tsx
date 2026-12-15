@@ -97,9 +97,13 @@ export function ComparacaoDetalhada({
   corrigir?: ExamesComparativoTableProps["corrigir"]
 }) {
   // Sem exames do BR NET (expedição já fechada, pedido não encontrado, consulta
-  // fora do ar) não há o que comparar, mas o laudo está no PDF: os valores lidos
-  // aparecem numa lista à parte, pelos exames que o próprio documento traz.
-  if (tabela.length === 0) return <ValoresLidosSemBrnet estado={estado} localizar={localizar} corrigir={corrigir} />
+  // fora do ar) não há o que comparar. Só o envio do médico lê o laudo pelos
+  // exames do próprio PDF (a rota responde `origem: "documento"`); o envio de
+  // clínica fica só com o aviso de expedição, como sempre (15/12/2026).
+  if (tabela.length === 0) {
+    if (estado.fase !== "pronta" || estado.origem !== "documento") return null
+    return <ValoresLidosSemBrnet estado={estado} localizar={localizar} corrigir={corrigir} />
+  }
   return <ComparacaoComBrnet tabela={tabela} estado={estado} localizar={localizar} corrigir={corrigir} />
 }
 
