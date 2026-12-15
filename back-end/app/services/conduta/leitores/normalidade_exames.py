@@ -1151,6 +1151,8 @@ _RX_ZERO_LIDO_COMO_O = re.compile(r"(?<![A-Z0-9.,/])O(?=\s+(?:A|ATE)\s+\d)")
 # faixa impressa que a leitura junto do valor não pegava (tabela longe do valor, faixa antes do resultado).
 _RX_ROTULO_NORMAL = re.compile(
     r"\b(?:NORMAL|NAO DIABETICOS?|DESEJAVEL|OTIMO|RECOMENDADO|IDEAL|VALOR(?:ES)? (?:DE )?REFERENCIA(?:L|IS)?|INTERVALO DE REFERENCIA|"
+    # "Com Jejum: < 190,0 mg/dL / Sem Jejum: < 190,0 mg/dL" entre o nome e o "RESULTADO" (lipídios; 15/12/2026).
+    r"COM JEJUM|"
     r"VALOR(?:ES)? NORMA(?:L|IS)|V\.?R\.?|HOMENS?|MULHER(?:ES)?|MASCULINO|FEMININO)\b"
 )
 # Tabela com as classes no cabeçalho e os números na linha de baixo:

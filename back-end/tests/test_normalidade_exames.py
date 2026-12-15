@@ -1148,3 +1148,14 @@ def test_colunas_embaralhadas_sem_sexo():
     lida = ne.ler_valores(_ERITROGRAMA_EMBARALHADO.format(valor="16,0"))["hemoglobina"]
     assert ne.texto_referencia(lida, "hemoglobina") == "Homens: 13 a 16,5 g/dL · Mulheres: 12 a 15,8 g/dL"
     assert ne.classificar(lida) == ne.DEPENDE_SEXO
+
+
+# ── casos da Checagem de 15/12/2026 ───────────────────────────────────────────
+
+def test_colesterol_com_a_referencia_com_jejum_antes_do_resultado():
+    md = ("Valor (es) de Referência:\n\n## COLESTEROL TOTAL\n\nCom Jejum: < 190,0 mg/dL.\nSem Jejum: < 190,0 mg/dL.\n"
+          "Material: Soro\nMétodo: Automatizado\nResultados Anteriores\n"
+          "Resultado: 200 mg/dL Data: 06/02/2026 Hora: 08:15:15\n\n## RESULTADO:\n\n207 mg/dL\n")
+    leitura = ne.ler_valores(md)["colesterol"]
+    assert (leitura.valor_texto, ne.texto_referencia(leitura, "colesterol"), ne.classificar(leitura)) == \
+        ("207", "abaixo de 190 mg/dL", ne.ACIMA)
