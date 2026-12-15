@@ -62,6 +62,13 @@ def test_sem_expedicao_em_aberto_le_o_laboratorio_pelos_exames_do_pdf():
     assert "HEMOGRAMA: Hemoglobina abaixo da faixa" in lista
 
 
+def test_envio_de_clinica_sem_expedicao_nao_le_o_laboratorio_pelo_pdf():
+    # Só o envio do médico lê pelos exames do PDF quando falta o BRNET (15/12/2026).
+    from tests.test_normalidade_exames import LAUDO
+    lista = alt.alteracoes(LAUDO, [], ["GLICEMIA DE JEJUM", "HEMOGRAMA"], pelo_pdf=False)
+    assert not any(a.startswith(("GLICEMIA", "HEMOGRAMA")) for a in lista)
+
+
 def test_com_brnet_so_le_os_exames_da_comparacao():
     from tests.test_normalidade_exames import LAUDO
     tabela = [{"exame": "HEMOGRAMA", "status": "encontrado"}]

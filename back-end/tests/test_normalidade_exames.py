@@ -722,19 +722,35 @@ def test_normalidade_do_documento(monkeypatch):
     assert resposta.itens[1].parametros[0].situacao == "abaixo"
 
 
-def test_normalidade_do_documento_sem_expedicao_em_aberto(monkeypatch):
-    # Rejeitado por "Expedição em aberto não encontrada": tabela vazia no payload.
+def test_normalidade_do_documento_do_medico_sem_expedicao_em_aberto(monkeypatch):
+    # Enviado pelo médico na Conduta Médica, sem expedição em aberto: tabela vazia, lê pelos exames do PDF.
     banco = BancoFalso()
     banco.documento = types.SimpleNamespace(
         ocr_markdown=LAUDO,
         exams_ocr=["GLICEMIA DE JEJUM", "HEMOGRAMA"],
+        origem="medico",
+        result_payload={"error_code": "NO_OPEN_EXAM_ORDER", "tabela_comparacao": []},
+    )
+    rota = carregar(monkeypatch, banco)
+    resposta = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.MEDICO))
+    assert resposta.origem == "documento"
+    assert [i.exame for i in resposta.itens] == ["GLICEMIA DE JEJUM", "HEMOGRAMA"]
+    assert resposta.itens[0].parametros[0].situacao == "acima"
+
+
+def test_normalidade_do_envio_de_clinica_sem_expedicao_nao_le_o_pdf(monkeypatch):
+    # Envio de clínica rejeitado por "Expedição em aberto não encontrada": na Checagem fica só o aviso (15/12/2026).
+    banco = BancoFalso()
+    banco.documento = types.SimpleNamespace(
+        ocr_markdown=LAUDO,
+        exams_ocr=["GLICEMIA DE JEJUM", "HEMOGRAMA"],
+        origem=None,
         result_payload={"error_code": "NO_OPEN_EXAM_ORDER", "tabela_comparacao": []},
     )
     rota = carregar(monkeypatch, banco)
     resposta = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER))
-    assert resposta.origem == "documento"
-    assert [i.exame for i in resposta.itens] == ["GLICEMIA DE JEJUM", "HEMOGRAMA"]
-    assert resposta.itens[0].parametros[0].situacao == "acima"
+    assert resposta.origem == "brnet"
+    assert resposta.itens == []
 
 
 def test_normalidade_do_documento_com_brnet_diz_a_origem(monkeypatch):
