@@ -21,7 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
 import type { DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
-import { motivoDataAntiga, ordenarComparativo } from "@/components/exames-comparativo-table"
+import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
@@ -1031,6 +1031,12 @@ function EvidenciasExames({ tabela }: { tabela?: TabelaComparacaoItem[] }) {
               {item.exame} · Linha de origem:{" "}
               <span className="font-mono break-words">{item.linha_origem?.trim()}</span>.{" "}
               {motivoDataAntiga(item.data_antiga)}
+            </li>
+          ) : item.data_divergente ? (
+            <li key={`exame-${idx}`} className="text-yellow-500">
+              {item.exame} · Linha de origem:{" "}
+              <span className="font-mono break-words">{item.linha_origem?.trim()}</span>.{" "}
+              {motivoDataDivergente(item.data_divergente)}
             </li>
           ) : (
             <li key={`exame-${idx}`} className="text-muted-foreground">
