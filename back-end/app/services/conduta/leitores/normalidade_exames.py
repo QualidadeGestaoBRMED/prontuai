@@ -70,6 +70,9 @@ ALTERADO = "alterado"
 SEM_RESULTADO = "sem_resultado"
 # Valor lido, mas sem faixa do laboratório em que se possa confiar.
 SEM_REFERENCIA = "sem_referencia"
+# O documento não diz o sexo e o valor é normal pela faixa de um sexo e fora da do outro ("Confira o sexo"): não
+# entra como alterado; o revisor, que sabe quem é o paciente, decide (opção escolhida em 15/12/2026).
+DEPENDE_SEXO = "depende_sexo"
 
 JANELA = 160
 
@@ -1456,8 +1459,8 @@ class Leitura:
     # Resultado em texto: a referência impressa no laudo ("Valor de referência: Negativa"). None = não impressa perto do
     # resultado; a tela mostra o `normal_texto` do parâmetro.
     referencia_texto: Optional[str] = None
-    # (homem, mulher): o laudo separa a faixa por sexo e o documento não diz o sexo. A `faixa` é a mais estreita das
-    # duas (`_faixa_dos_dois_sexos`); a tela mostra as duas.
+    # (homem, mulher): o laudo separa a faixa por sexo e o documento não diz o sexo. A `faixa` cobre as duas
+    # (`_faixa_dos_dois_sexos`); a tela mostra as duas e `classificar` dá DEPENDE_SEXO no meio.
     faixas_por_sexo: Optional[tuple[FaixaLaudo, FaixaLaudo]] = None
 
 
@@ -1663,18 +1666,15 @@ _RX_TRANSAMINASE_PARTIDA = re.compile(r"\bTRANSAMINASE (\d[^A-Z]{0,12}U\s?/\s?L\
 _RX_PLAQUETAS_PARTIDA = re.compile(r"\bCONTAGEM DE ((?:0 )?\d{1,3}(?:\.\d{3})+\s*/\s*[A-Z]{0,2}\b.{0,40}?) PLAQUETAS\b")
 
 
-def _faixa_dos_dois_sexos(homem: FaixaLaudo, mulher: FaixaLaudo) -> Optional[FaixaLaudo]:
-    """As duas faixas do laudo, para quando o documento não diz o sexo. Vale a mais estreita: normal só o que é normal
-    para os dois; o que está fora dela aparece alterado e o revisor, que sabe quem é o paciente, ajusta. Liberar errado
-    pesa mais que revisar (07/12)."""
-    minimos = [f.minimo for f in (homem, mulher) if f.minimo is not None]
-    maximos = [f for f in (homem, mulher) if f.maximo is not None]
-    minimo = max(minimos) if minimos else None
-    teto = min(maximos, key=lambda f: (f.maximo, not f.teto_exclusivo)) if maximos else None
-    maximo = teto.maximo if teto else None
-    if minimo is not None and maximo is not None and minimo >= maximo:
-        return None
-    return FaixaLaudo(minimo, maximo, bool(teto and teto.teto_exclusivo))
+def _faixa_dos_dois_sexos(homem: FaixaLaudo, mulher: FaixaLaudo) -> FaixaLaudo:
+    """A faixa que cobre as duas do laudo, para quando o documento não diz o sexo: fora dela o valor é alterado para
+    qualquer sexo. Dentro dela e fora da faixa de um dos sexos, `classificar` dá DEPENDE_SEXO. É a faixa que a conduta
+    recebe (`ref_min`/`ref_max`): o que depende do sexo não entra como alteração (15/12/2026)."""
+    minimo = None if homem.minimo is None or mulher.minimo is None else min(homem.minimo, mulher.minimo)
+    if homem.maximo is None or mulher.maximo is None:
+        return FaixaLaudo(minimo, None, False)
+    teto = max((homem, mulher), key=lambda f: (f.maximo, not f.teto_exclusivo))
+    return FaixaLaudo(minimo, teto.maximo, teto.teto_exclusivo)
 
 
 def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Optional[float] = None,
@@ -1702,9 +1702,8 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
                     leituras[chave] = replace(lida, faixa=h.faixa)
             elif lida.faixa is None or lida.faixa in (h.faixa, m.faixa):
                 # Também quando a leitura sem sexo pegou a faixa de um deles (a primeira coluna, por exemplo).
-                faixa = _faixa_dos_dois_sexos(h.faixa, m.faixa)
-                if faixa is not None:
-                    leituras[chave] = replace(lida, faixa=faixa, faixas_por_sexo=(h.faixa, m.faixa))
+                leituras[chave] = replace(lida, faixa=_faixa_dos_dois_sexos(h.faixa, m.faixa),
+                                          faixas_por_sexo=(h.faixa, m.faixa))
     return corrigir(leituras, correcoes), norm, inicios
 
 
@@ -2351,6 +2350,9 @@ def classificar(leitura: Leitura) -> str:
     p = PARAMETROS[leitura.chave]
     if p.qualitativo:
         return NORMAL if leitura.valor_texto.startswith(_QUALITATIVO_NORMAL) else ALTERADO
+    if leitura.faixas_por_sexo:
+        homem, mulher = (classificar(replace(leitura, faixa=f, faixas_por_sexo=None)) for f in leitura.faixas_por_sexo)
+        return homem if homem == mulher else DEPENDE_SEXO
     faixa = leitura.faixa
     if faixa is None:
         return SEM_REFERENCIA
