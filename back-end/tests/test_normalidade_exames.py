@@ -467,8 +467,6 @@ def test_faixa_impressa_no_laudo(markdown, chave, faixa, situacao):
     # Idade não é faixa.
     ("TRIGLICERIDEOS 80 mg/dL VALOR DE REFERENCIA CRIANCAS 0 A 9 ANOS < 75MG/DL", "triglic"),
     ("LEUCOCITOS 5.840 /MM3 4 A 120 ANOS 3.600 A 12.000 MM3", "leucocitos"),
-    # Homem e mulher sem saber o sexo do paciente.
-    ("TGO 18 U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo"),
     # Zero à esquerda não é milhar: "0 500" é a contagem do basófilo vizinho.
     ("LEUCOCITOS 6.900 /MM3 0 500 /MM3 BASTONETES", "leucocitos"),
     # Duas colunas sem rótulo.
@@ -490,6 +488,161 @@ def test_sexo_impresso_escolhe_a_coluna(sexo, faixa, situacao):
     lida = leitura(f"Sexo: {sexo}\nTGO 32 U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")
     assert lida.faixa == faixa
     assert ne.classificar(lida) == situacao
+
+
+@pytest.mark.parametrize("valor,situacao", [(18, ne.NORMAL), (33, ne.DEPENDE_SEXO), (36, ne.ACIMA)])
+def test_sem_sexo_no_documento_mostra_as_duas_faixas(valor, situacao):
+    # O documento não diz o sexo: as duas faixas na tela. Normal para um sexo e fora da faixa do outro é "Confira o
+    # sexo", sem entrar como alterado; fora das duas é alterado (opção escolhida em 15/12/2026).
+    lida = leitura(f"TGO {valor} U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")
+    assert lida.faixas_por_sexo == ((None, 35, True), (None, 31, True))
+    assert ne.classificar(lida) == situacao
+    assert ne.texto_referencia(lida, "tgo") == "Homens: abaixo de 35 U/L · Mulheres: abaixo de 31 U/L"
+    # A conduta recebe a faixa que cobre as duas: o que depende do sexo não conta como alteração lá.
+    assert lida.faixa == (None, 35, True)
+
+
+def test_sem_sexo_faixa_com_minimo_e_maximo():
+    md = "HEMACIAS 6,02 MILHOES/MM3 HOMENS: 4,5 A 6,1 MULHERES: 4,0 A 5,4"
+    lida = leitura(md, "eritrocitos")
+    assert lida.faixa == (4.0, 6.1, False)
+    assert ne.classificar(lida) == ne.DEPENDE_SEXO
+    assert ne.classificar(leitura(md.replace("6,02", "3,9"), "eritrocitos")) == ne.ABAIXO
+    assert ne.classificar(leitura(md.replace("6,02", "4,2"), "eritrocitos")) == ne.DEPENDE_SEXO
+    assert ne.classificar(leitura(md.replace("6,02", "5,0"), "eritrocitos")) == ne.NORMAL
+
+
+def test_revisor_marca_como_normal_o_que_depende_do_sexo():
+    lida = ne.corrigir({"tgo": leitura("TGO 33 U/L HOMEM INFERIOR A 35 U/L MULHER INFERIOR A 31 U/L", "tgo")},
+                       {"tgo": {"situacao": "normal"}})["tgo"]
+    assert ne.classificar(lida) == ne.NORMAL
+    assert lida.situacao_lida == ne.DEPENDE_SEXO
+
+
+@pytest.mark.parametrize("sexo", ["M", None])
+@pytest.mark.parametrize("idades", ["12 ANOS - 19 ANOS", "13 ANOS 19 ANOS"])
+def test_sexo_da_faixa_de_adolescente_nao_e_do_adulto(sexo, idades):
+    # A divisão por sexo é da faixa de 12 a 19 anos; com o sexo conhecido, o leitor dava 9–22 a adulto (15/12/2026).
+    md = (f"TGP ALT MATERIAL SORO RESULTADO 47 U/L VALOR DE REFERENCIA 0 1 ANO 6 A 30 U/L 1 ANO - 13 ANOS 9 A 23 U/L "
+          f"{idades} FEMININO 8 A 21 U/L MASCULINO 9 A 22 U/L")
+    assert ne.ler_valores(md, sexo_paciente=sexo)["tgp"].faixa is None
+
+
+# Como o Textract entrega o laudo do Sabin: o resultado numa linha e a referência por sexo nas de baixo.
+_SABIN_TGO = """## TRANSAMINASE OXALACÉTICA TGO (AST)
+
+Método Cinético UV-IFCC
+
+## Material: SANGUE
+
+
+## RESULTADO:
+
+{valor}
+
+## U/L
+
+Valor de referência:
+Mulheres: até 32 U/L
+Homens: até 40 U/L
+50
+40
+"""
+
+
+def test_sabin_faixa_por_sexo_abaixo_do_resultado():
+    lida = leitura(_SABIN_TGO.format(valor=17), "tgo")
+    assert lida.valor == 17
+    assert ne.texto_referencia(lida, "tgo") == "Homens: até 40 U/L · Mulheres: até 32 U/L"
+    assert ne.classificar(lida) == ne.NORMAL
+    # Com o sexo impresso no documento, só a dele.
+    lida = leitura("Sexo: Masculino\n" + _SABIN_TGO.format(valor=35), "tgo")
+    assert (lida.faixa, lida.faixas_por_sexo) == ((None, 40, False), None)
+    assert ne.classificar(lida) == ne.NORMAL
+
+
+@pytest.mark.parametrize("resultado,lido_esperado,situacao", [
+    ("Negativa", "Negativo", ne.NORMAL), ("Positiva", "Positivo", ne.ALTERADO)])
+def test_sangue_oculto_sabin(resultado, lido_esperado, situacao):
+    md = ("## SANGUE OCULTO - PESQUISA\n\nMétodo Anticorpo Monoclonal Anti-Hemoglobina Humana Imunocromatográfico\n"
+          f"Material: FEZES\n\n## RESULTADO:\n\n{resultado}\nValor de referência:\nNegativa\n"
+          "Coleta de amostra biológica não realizada pela equipe técnica do Laboratório.")
+    lida = leitura(md, "sangue_oculto")
+    assert lida.valor_texto == lido_esperado
+    assert lida.referencia_texto == "Negativo"
+    assert ne.classificar(lida) == situacao
+
+
+def test_referencia_qualitativa_impressa_no_laudo():
+    lida = leitura("METADONA :\nNão reagente\nValor de Referência:\n\n## NÃO REAGENTE\n", "tox_metadona")
+    assert ne.texto_referencia(lida, "tox_metadona") == "Não reagente"
+    # Sem referência impressa, a do parâmetro.
+    assert ne.texto_referencia(leitura("VDRL\nResultado:\nNão reagente", "vdrl"), "vdrl") == "Não reagente"
+
+
+_SABIN_LIPIDES = """## COLESTEROL TOTAL..:207 mg/dL
+## TRIGLICERIDEOS....:95 mg/dL
+## COLESTEROL HDL....:38 mg/dL
+## COLESTEROL LDL....:148 mg/dL
+{grafico}
+## COLESTEROL NÃO HDL: 166
+Valores referenciais ou alvos terapêuticos para adultos > 20 anos
+{tabela}
+Valores referenciais para crianças e adolescentes
+Parâmetro
+Em jejum
+Sem jejum
+Colesterol Total
+< 170 mg/dL
+< 170 mg/dL
+"""
+_TABELA_ROTULO_ANTES = """Parâmetro
+Em jejum (12 h)
+Sem jejum
+Categoria de risco
+Colesterol Total
+< 190 mg/dL
+< 190 mg/dL
+Triglicérides
+< 150 mg/dL
+< 175 mg/dL
+
+## HDL-c
+
+> 40 mg/dL
+> 40 mg/dL
+
+## LDL-c
+
+< 115 mg/dL
+Baixo"""
+# O OCR também põe o rótulo depois dos números: o colesterol pegava o 150 do triglicerídeo.
+_TABELA_ROTULO_DEPOIS = """Em jejum (12 h)
+Sem jejum
+Categoria de risco
+Parâmetro
+< 190 mg/dL
+< 190 mg/dL
+Colesterol Total
+< 150 mg/dL
+< 175 mg/dL
+Triglicérides
+## HDL-c
+> 40 mg/dL
+> 40 mg/dL
+< 115 mg/dL"""
+
+
+@pytest.mark.parametrize("tabela,hdl", [(_TABELA_ROTULO_ANTES, (40, None, False)), (_TABELA_ROTULO_DEPOIS, None)])
+def test_lipidograma_sabin_tabela_longe_do_valor(tabela, hdl):
+    # O gráfico do histórico entre os valores e a tabela: ela fica ~2.000 letras adiante.
+    md = _SABIN_LIPIDES.format(grafico="\n".join(f"{100 + i}\n24/09/21 07:00:40" for i in range(80)), tabela=tabela)
+    lidas = ne.ler_valores(md)
+    assert (lidas["colesterol"].faixa, ne.classificar(lidas["colesterol"])) == ((None, 190, True), ne.ACIMA)
+    assert (lidas["triglic"].faixa, ne.classificar(lidas["triglic"])) == ((None, 150, True), ne.NORMAL)
+    assert lidas["hdl"].faixa == hdl
+    # LDL: meta por risco cardiovascular, sem um normal.
+    assert lidas["ldl"].faixa is None
 
 
 # ---------------------------------------------------------------------------
@@ -943,3 +1096,121 @@ def test_numero_seguido_de_idade_nao_e_resultado():
     markdown = "## BILIRRUBINAS\nValores de Referência:\nBilirrubina Total: 1 dia: até 5,1 mg/dL\n"
 
     assert "bilirrubina" not in ne.ler_valores(markdown)
+
+
+# Hemograma do Sabin: colunas "Adultos | Crianças" e as plaquetas em "x 10³/mm³", com o rótulo às vezes depois do valor.
+_SABIN_PLAQUETAS_ROTULO_ANTES = (
+    "Série Plaquetária\nValores de Referência\nResultados\nAdultos\nCrianças\n\n## PLAQUETAS\n\n193\nx 10³/mm3\n130\na\n450"
+    "\n\n## X\n\n10³/mm3\n140 a 500 x 10³/mm3\n\n## VMP\n\n10,2 fl\n6,8 a 12,6\n"
+)
+_SABIN_PLAQUETAS_ROTULO_DEPOIS = (
+    "Série Plaquetária\nResultados\nAdultos\nCrianças\n263\nX 10³/mm3\n130 a 450 X 10³/mm3\n140 a 500\nX 10³/mm3"
+    "\n\n## PLAQUETAS\n\n\n## VMP\n\n10,4 fl\n6,8 a 12,6\n"
+)
+
+
+@pytest.mark.parametrize("markdown, valor", [(_SABIN_PLAQUETAS_ROTULO_ANTES, 193000), (_SABIN_PLAQUETAS_ROTULO_DEPOIS, 263000)])
+def test_plaquetas_sabin_coluna_do_adulto(markdown, valor):
+    lida = ne.ler_valores(markdown)["plaquetas"]
+
+    assert lida.valor == valor
+    assert lida.faixa == (130000, 450000, False)
+
+
+def test_leucocitos_sabin_coluna_do_adulto_depois_do_percentual():
+    markdown = ("LEUCOGRAMA VALORES DE REFERENCIA RESULTADO ADULTOS CRIANCAS MENORES DE 8 ANOS % /MM3 % /MM3 % /MM3\n"
+                "LEUCOCITOS 6.230 100 3.600 A 11.000 100 4.000 A 14.000\nBASTONETES 0 0 0-5 0 A 550 0-6 0 A 450\n")
+
+    assert ne.ler_valores(markdown)["leucocitos"].faixa == (3600, 11000, False)
+
+
+def test_colunas_crianca_antes_do_adulto_nao_escolhe():
+    # Só o cabeçalho com o adulto primeiro diz qual intervalo é o do adulto.
+    markdown = "RESULTADOS CRIANCAS ADULTOS\nPLAQUETAS 193 X 103/MM3 140 A 500 X 103/MM3 130 A 450 X 103/MM3\nVMP 10,2 FL\n"
+
+    assert ne.ler_valores(markdown)["plaquetas"].faixa is None
+
+
+# Eritrograma do Sabin com a linha embaralhada pelo OCR: as colunas de mulheres, crianças e acima de 70 anos antes do
+# rótulo, só a de homens depois do valor. A de homens valia para qualquer um (15/12/2026).
+_ERITROGRAMA_EMBARALHADO = (
+    "ERITROGRAMA RESULTADOS HOMENS MULHERES CRIANCAS ACIMA DE 70 ANOS HEMACIAS 6,02 MILHOES/MM3 4,50 A 6,10 4,00 A 5,40 "
+    "4,07 A 5,37 3,90 A 5,36 12,0 A 15,8 10,5 A 14,0 11,5 A 15,1 HEMOGLOBINA {valor} G/DL 13,0 A 16,5 HEMATOCRITO 49,7 %"
+)
+
+
+@pytest.mark.parametrize("sexo,faixa", [("M", (13.0, 16.5, False)), ("F", (12.0, 15.8, False))])
+def test_colunas_embaralhadas_pelo_ocr(sexo, faixa):
+    assert ne.ler_valores(_ERITROGRAMA_EMBARALHADO.format(valor="16,8"), sexo_paciente=sexo)["hemoglobina"].faixa == faixa
+
+
+def test_colunas_embaralhadas_sem_sexo():
+    lida = ne.ler_valores(_ERITROGRAMA_EMBARALHADO.format(valor="16,0"))["hemoglobina"]
+    assert ne.texto_referencia(lida, "hemoglobina") == "Homens: 13 a 16,5 g/dL · Mulheres: 12 a 15,8 g/dL"
+    assert ne.classificar(lida) == ne.DEPENDE_SEXO
+
+
+# ── casos da Checagem de 15/12/2026 ───────────────────────────────────────────
+
+def test_colesterol_com_a_referencia_com_jejum_antes_do_resultado():
+    md = ("Valor (es) de Referência:\n\n## COLESTEROL TOTAL\n\nCom Jejum: < 190,0 mg/dL.\nSem Jejum: < 190,0 mg/dL.\n"
+          "Material: Soro\nMétodo: Automatizado\nResultados Anteriores\n"
+          "Resultado: 200 mg/dL Data: 06/02/2026 Hora: 08:15:15\n\n## RESULTADO:\n\n207 mg/dL\n")
+    leitura = ne.ler_valores(md)["colesterol"]
+    assert (leitura.valor_texto, ne.texto_referencia(leitura, "colesterol"), ne.classificar(leitura)) == \
+        ("207", "abaixo de 190 mg/dL", ne.ACIMA)
+
+
+def test_psa_com_a_referencia_entre_o_titulo_e_o_resultado():
+    md = ("## Antígeno Prostático Específico Total\nRESULTADO\nINTERVALO DE REFERÊNCIA\nInferior a 4,00 ng/mL\n"
+          "PSA Total\n1,34 ng/mL\n")
+    leitura = ne.ler_valores(md)["psa"]
+    assert (leitura.valor_texto, ne.texto_referencia(leitura, "psa"), ne.classificar(leitura)) == \
+        ("1,34", "abaixo de 4 ng/mL", ne.NORMAL)
+
+
+def test_psa_livre_nao_e_o_total():
+    assert "psa" not in ne.ler_valores("## PSA LIVRE\nRESULTADO: 0,30 ng/mL\nValor de referência: inferior a 1,0 ng/mL\n")
+    assert ne.parametros_do_exame("PSA LIVRE") == ()
+    assert ne.parametros_do_exame("PSA TOTAL") == ("psa",)
+
+
+@pytest.mark.parametrize("idade, referencia", [(42, "abaixo de 2,5 ng/mL"), (65, "abaixo de 4 ng/mL")])
+def test_psa_pela_idade_ate_60_anos(idade, referencia):
+    md = ("PSA TOTAL - ANTIGENO PROSTATICO ESPECIFICO\nVALORES DE REFERENCIA RESULTADO 0,86 NG/ML\n"
+          "HOMENS ATE 60 ANOS INFERIOR A 2,50 NG/ML ACIMA DE 60 ANOS INFERIOR A 4,00 NG/ML\n")
+    leitura = ne.ler_valores(md, sexo_paciente="M", idade_paciente=idade)["psa"]
+    assert ne.texto_referencia(leitura, "psa") == referencia
+
+
+def test_ldl_com_a_meta_por_risco_mostra_a_tabela_sem_classificar():
+    md = ("## COLESTEROL LDL\nRESULTADO: 52,6 mg/dL\nCATEGORIA DE RISCO COM JEJUM SEM JEJUM\n"
+          "< 115 < 115 BAIXO\n< 100 < 100 INTERMEDIARIO\n< 70 < 70 ALTO\n< 50 < 50 MUITO ALTO\n< 40 < 40 EXTREMO\n")
+    leitura = ne.ler_valores(md)["ldl"]
+    assert ne.classificar(leitura) == ne.SEM_REFERENCIA
+    assert ne.texto_referencia(leitura, "ldl") == \
+        "meta por risco: baixo < 115; intermediário < 100; alto < 70; muito alto < 50; extremo < 40 mg/dL"
+
+
+@pytest.mark.parametrize("linha, valor, situacao", [
+    ("Teste de Romberg negativo.", "Negativo", ne.NORMAL),
+    ("Observações da Ficha Médica: ROMBERG- NEGATIVO", "NEGATIVO", ne.NORMAL),
+    ("Observações da Ficha Médica: Romberg negativo Em acompanhamento externo para HAS",
+     "Negativo Em acompanhamento externo para HAS", ne.NORMAL),
+    ("Romberg: positivo à direita", "Positivo à direita", ne.ALTERADO),
+])
+def test_romberg_traz_o_que_esta_na_linha(linha, valor, situacao):
+    leitura = ne.ler_valores(f"## Exame físico\n{linha}\n")["romberg"]
+    assert (leitura.valor_texto, ne.classificar(leitura)) == (valor, situacao)
+
+
+def test_romberg_na_linha_seguinte_ao_rotulo():
+    leitura = ne.ler_valores("Prova de Romberg Simples:\nNegativo\n")["romberg"]
+    assert leitura.valor_texto == "Negativo"
+
+
+def test_romberg_so_na_lista_ou_opcao_vazia_nao_tem_valor():
+    md = ("## ROMBERG 10/12/2026\n() Romberg Positivo\n() Romberg Negativo\n"
+          "Realizar Normal O teste de Romberg. Alterado — Observações:\n")
+    assert "romberg" not in ne.ler_valores(md)
+    assert ne.parametros_do_exame("ROMBERG") == ("romberg",)

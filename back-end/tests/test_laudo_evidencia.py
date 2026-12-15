@@ -240,10 +240,14 @@ def test_psicologica_odontologica_e_eeg_com_laudo_continuam(exame, laudo):
     assert status[exame] == "encontrado" and not mud
 
 
-def test_psicossocial_nao_e_exigido_como_psicologica():
-    # A anamnese psicossocial de altura não tem marca estável: fica sem exigência.
-    assert le.tipo_do_exame(norm("PSICOSSOCIAL")) is None
-    status, mud = ajusta([("PSICOSSOCIAL", "encontrado")], "Procedimentos realizados PSICOSSOCIAL 26/10/2026")
+def test_psicossocial_exige_o_laudo_desde_a_carga_031():
+    # Até 15/12/2026 o psicossocial ficava sem exigência e saía encontrado só pela lista do ASO. A carga 031 aceita a
+    # anamnese/questionário, o laudo do psicólogo (CRP, testes) e o título.
+    assert le.tipo_do_exame(norm("PSICOSSOCIAL")) == "PSICOSSOCIAL"
+    status, mud = ajusta([("PSICOSSOCIAL", "encontrado")], f"{LISTA_ASO} PSICOSSOCIAL 26/10/2026")
+    assert status["PSICOSSOCIAL"] == "faltante" and mud
+    laudo = "AVALIACAO PSICOSSOCIAL Anamnese para Trabalho em Altura e Espaco Confinado"
+    status, mud = ajusta([("PSICOSSOCIAL", "encontrado")], f"{LISTA_ASO} {laudo}")
     assert status["PSICOSSOCIAL"] == "encontrado" and not mud
 
 

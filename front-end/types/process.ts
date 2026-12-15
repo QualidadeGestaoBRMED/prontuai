@@ -64,6 +64,22 @@ export type TabelaComparacaoItem = {
    * ASO. Só aviso: não muda status. Documento antigo não traz o campo.
    */
   data_antiga?: DataAntiga
+  /**
+   * A data do laudo está a mais de 7 dias da data do exame na lista do ASO: o laudo pode ser de outro atendimento.
+   * Só aviso: não muda status. Documento antigo não traz o campo.
+   */
+  data_divergente?: DataDivergente
+}
+
+export interface DataDivergente {
+  /** dd/mm/aaaa: a data ao lado do exame na lista do ASO. */
+  data_lista: string
+  /** dd/mm/aaaa: a data do laudo do exame. */
+  data_laudo: string
+  /** Positivo: o laudo é de antes da data da lista. */
+  dias: number
+  /** Página do PDF onde está a data do laudo. */
+  pagina?: number
 }
 
 export interface DataAntiga {

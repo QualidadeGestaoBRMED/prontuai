@@ -88,7 +88,8 @@ def medir_clique(
         grupo = regua.parametros["grupo"]
         certas = {p for p, texto in texto_da_pagina.items() if regua.vale(texto)}
         ocorrencias = layout_ocr.localizar_termos(
-            linhas, normalizadas, termos[exame], listas, layout_ocr.titulos_do_exame(normalizado)
+            linhas, normalizadas, termos[exame], listas, layout_ocr.titulos_do_exame(normalizado),
+            layout_ocr.titulos_principais_do_exame(normalizado),
         )
         if not certas:
             resultado = "sem_laudo"

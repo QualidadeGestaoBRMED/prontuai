@@ -8,6 +8,8 @@ Roda isolado: `PYTHONPATH=back-end pytest back-end/tests/test_ocr_marcador_pagin
 import io
 import json
 import re
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -182,17 +184,15 @@ def test_sincrono_por_pagina_grava_marcadores_na_ordem(tmp_path, monkeypatch):
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(_pdf_em_branco(2))
 
-    respostas = iter(
-        [
-            {"Blocks": [_pagina(), _linha("ASO", 99.0), _palavra("ASO", 99.0)]},
-            {"Blocks": [_pagina(), _linha("ESPIROMETRIA", 70.0), _palavra("ESPIROMETRIA", 70.0)]},
-        ]
-    )
+    respostas = {
+        1: {"Blocks": [_pagina(), _linha("ASO", 99.0), _palavra("ASO", 99.0)]},
+        2: {"Blocks": [_pagina(), _linha("ESPIROMETRIA", 70.0), _palavra("ESPIROMETRIA", 70.0)]},
+    }
     contextos = []
 
     def _detect_falso(document_bytes, context):
         contextos.append(context)
-        return next(respostas)
+        return respostas[_pagina_do_contexto(context)]
 
     monkeypatch.setattr(ocr_service, "_detect_document_text_with_retry", _detect_falso)
     monkeypatch.setattr(ocr_service, "reparar_pdf_para_textract", lambda caminho: caminho)
@@ -210,6 +210,134 @@ def test_sincrono_por_pagina_grava_marcadores_na_ordem(tmp_path, monkeypatch):
         {"pagina": 1, "confianca": 99.0, "palavras": 1, "baixa": 0.0},
         {"pagina": 2, "confianca": 70.0, "palavras": 1, "baixa": 1.0},
     ]
+
+
+def _pagina_do_contexto(context):
+    return int(re.search(r"pagina=(\d+)/", context).group(1))
+
+
+def _preparar_paralelo(monkeypatch, detect, concorrencia=4):
+    monkeypatch.setattr(ocr_service, "_detect_document_text_with_retry", detect)
+    monkeypatch.setattr(ocr_service, "reparar_pdf_para_textract", lambda caminho: caminho)
+    monkeypatch.setattr(ocr_service, "otimizar_pdf_para_textract", lambda caminho: caminho)
+    monkeypatch.setattr(ocr_service.settings, "TEXTRACT_SYNC_PAGE_DELAY_SECONDS", 0)
+    monkeypatch.setattr(ocr_service.settings, "TEXTRACT_SYNC_PAGE_CONCURRENCY", concorrencia)
+
+
+def _resposta_da_pagina(n):
+    texto = f"TEXTO DA PAGINA {n}"
+    return {"Blocks": [_pagina(), _linha(texto, 95.0), _palavra(texto, 95.0)]}
+
+
+def test_paginas_em_paralelo_saem_na_ordem_do_pdf(tmp_path, monkeypatch):
+    """A página 1 é a última a responder; markdown e layout seguem a ordem do PDF."""
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(_pdf_em_branco(6))
+
+    def _detect_falso(document_bytes, context):
+        n = _pagina_do_contexto(context)
+        time.sleep(0.05 * (7 - n))
+        return _resposta_da_pagina(n)
+
+    _preparar_paralelo(monkeypatch, _detect_falso)
+    layout = []
+    progresso = []
+    markdown = ocr_service.processar_pdf_textract_sincrono_por_pagina(
+        str(pdf), progress_hook=progresso.append, layout=layout
+    )
+
+    assert [int(n) for n in RE_PAGINA_WORKFLOW.findall(markdown)] == [1, 2, 3, 4, 5, 6]
+    posicoes = [markdown.index(f"TEXTO DA PAGINA {n}") for n in range(1, 7)]
+    assert posicoes == sorted(posicoes)
+    assert [linha[0] for linha in layout] == [1, 2, 3, 4, 5, 6]
+    assert progresso[-1].endswith("Página 6/6")
+
+
+def test_paginas_em_paralelo_respeitam_o_limite(tmp_path, monkeypatch):
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(_pdf_em_branco(9))
+    trava = threading.Lock()
+    ativas = [0]
+    pico = [0]
+
+    def _detect_falso(document_bytes, context):
+        with trava:
+            ativas[0] += 1
+            pico[0] = max(pico[0], ativas[0])
+        time.sleep(0.05)
+        with trava:
+            ativas[0] -= 1
+        return _resposta_da_pagina(_pagina_do_contexto(context))
+
+    _preparar_paralelo(monkeypatch, _detect_falso, concorrencia=3)
+    ocr_service.processar_pdf_textract_sincrono_por_pagina(str(pdf))
+
+    assert pico[0] == 3
+
+
+def test_concorrencia_um_processa_em_serie(tmp_path, monkeypatch):
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(_pdf_em_branco(4))
+    ordem = []
+
+    def _detect_falso(document_bytes, context):
+        ordem.append(_pagina_do_contexto(context))
+        return _resposta_da_pagina(ordem[-1])
+
+    _preparar_paralelo(monkeypatch, _detect_falso, concorrencia=1)
+    ocr_service.processar_pdf_textract_sincrono_por_pagina(str(pdf))
+
+    assert ordem == [1, 2, 3, 4]
+
+
+def test_teto_de_chamadas_vale_para_todos_os_documentos(tmp_path, monkeypatch):
+    """Dois documentos ao mesmo tempo dividem o mesmo teto de chamadas ao Textract."""
+    trava = threading.Lock()
+    ativas = [0]
+    pico = [0]
+
+    def _detect_document_text(Document):
+        with trava:
+            ativas[0] += 1
+            pico[0] = max(pico[0], ativas[0])
+        time.sleep(0.05)
+        with trava:
+            ativas[0] -= 1
+        return _resposta_da_pagina(1)
+
+    monkeypatch.setattr(ocr_service, "textract_client", SimpleNamespace(detect_document_text=_detect_document_text))
+    monkeypatch.setattr(ocr_service, "_TEXTRACT_EM_VOO", threading.BoundedSemaphore(3))
+    monkeypatch.setattr(ocr_service, "reparar_pdf_para_textract", lambda caminho: caminho)
+    monkeypatch.setattr(ocr_service, "otimizar_pdf_para_textract", lambda caminho: caminho)
+    monkeypatch.setattr(ocr_service.settings, "TEXTRACT_SYNC_PAGE_DELAY_SECONDS", 0)
+    monkeypatch.setattr(ocr_service.settings, "TEXTRACT_SYNC_PAGE_CONCURRENCY", 3)
+
+    pdfs = []
+    for nome in ("a.pdf", "b.pdf"):
+        pdf = tmp_path / nome
+        pdf.write_bytes(_pdf_em_branco(6))
+        pdfs.append(str(pdf))
+    threads = [threading.Thread(target=ocr_service.processar_pdf_textract_sincrono_por_pagina, args=(pdf,)) for pdf in pdfs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert pico[0] == 3
+
+
+def test_pagina_que_falha_derruba_o_documento(tmp_path, monkeypatch):
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(_pdf_em_branco(5))
+
+    def _detect_falso(document_bytes, context):
+        if _pagina_do_contexto(context) == 3:
+            raise RuntimeError("Textract fora")
+        return _resposta_da_pagina(_pagina_do_contexto(context))
+
+    _preparar_paralelo(monkeypatch, _detect_falso)
+    with pytest.raises(RuntimeError, match="Textract fora"):
+        ocr_service.processar_pdf_textract_sincrono_por_pagina(str(pdf))
 
 
 # --- saída para a OpenAI ------------------------------------------------------

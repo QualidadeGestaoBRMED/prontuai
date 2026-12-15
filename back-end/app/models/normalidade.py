@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from app.models.localizacao import Localizacao
 
-SituacaoParametro = Literal["normal", "acima", "abaixo", "alterado", "sem_resultado", "sem_referencia"]
+SituacaoParametro = Literal["normal", "acima", "abaixo", "alterado", "sem_resultado", "sem_referencia", "depende_sexo"]
 
 
 class AjusteFaixa(BaseModel):

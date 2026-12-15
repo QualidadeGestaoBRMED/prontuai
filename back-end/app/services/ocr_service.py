@@ -16,6 +16,8 @@ from datetime import datetime
 import time
 import math
 import threading
+import contextvars
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from weakref import WeakKeyDictionary
 
 # Importações do AWS Textract (para migração do OCR)
@@ -765,6 +767,14 @@ def _is_retryable_textract_error(error: Exception) -> bool:
     return False
 
 
+# Teto de chamadas síncronas ao Textract em voo no processo inteiro, somando
+# todos os documentos (WORKERS=1, então um processo só). Não temos acesso à
+# cota da conta na AWS: o teto foi escolhido pelo que a produção já sustentou
+# sem nenhum erro de limite — 2 chamadas/s por 10 s, 4 num mesmo segundo
+# (Loki, 17/11 a 15/12/2026). Com ~1,5 s por página, 3 em voo dão ~2/s.
+_TEXTRACT_EM_VOO = threading.BoundedSemaphore(max(1, settings.TEXTRACT_SYNC_PAGE_CONCURRENCY))
+
+
 def _detect_document_text_with_retry(document_bytes: bytes, context: str) -> dict:
     if textract_client is None:
         raise RuntimeError("Cliente Textract não foi inicializado")
@@ -778,9 +788,10 @@ def _detect_document_text_with_retry(document_bytes: bytes, context: str) -> dic
         try:
             if attempt > 1:
                 logger.info("[OCR] Retry Textract síncrono %s/%s (%s)", attempt, attempts, context)
-            return textract_client.detect_document_text(
-                Document={"Bytes": document_bytes}
-            )
+            with _TEXTRACT_EM_VOO:
+                return textract_client.detect_document_text(
+                    Document={"Bytes": document_bytes}
+                )
         except ClientError as error:
             last_error = error
             error_info = error.response.get("Error", {})
@@ -905,6 +916,58 @@ def processar_arquivo_textract_sincrono(file_path: str, layout: Optional[list] =
                     logger.warning(f"[OCR] Nao foi possivel remover arquivo temporario: {e}")
 
 
+def _detectar_paginas_em_paralelo(
+    paginas: list[bytes],
+    progress_hook: Optional[Callable[[str], None]] = None,
+) -> list[dict]:
+    """
+    Manda as páginas ao Textract síncrono em paralelo e devolve as respostas
+    na ordem das páginas.
+
+    O tempo do OCR é quase todo espera de rede (~1,5 s por página): em série,
+    um PDF de 25 páginas levava ~50 s. `TEXTRACT_SYNC_PAGE_CONCURRENCY` limita
+    as páginas simultâneas do documento e, por `_TEXTRACT_EM_VOO`, também as do
+    processo inteiro; `TEXTRACT_SYNC_PAGE_DELAY_SECONDS` vira o intervalo mínimo
+    entre dois envios do documento. Erro de limite continua no retry de
+    `_detect_document_text_with_retry`; qualquer página que falhe de vez
+    derruba o documento, como antes.
+    """
+    total = len(paginas)
+    paralelo = max(1, min(settings.TEXTRACT_SYNC_PAGE_CONCURRENCY, total))
+    intervalo = max(0.0, settings.TEXTRACT_SYNC_PAGE_DELAY_SECONDS)
+    respostas: list[Optional[dict]] = [None] * total
+
+    def _detectar(idx: int, page_bytes: bytes) -> dict:
+        tamanho_mb = len(page_bytes) / (1024 * 1024)
+        logger.info(f"[OCR] Textract síncrono página {idx}/{total} ({tamanho_mb:.2f} MB)")
+        return _detect_document_text_with_retry(
+            page_bytes,
+            context=f"pagina={idx}/{total} size={tamanho_mb:.2f}MB",
+        )
+
+    executor = ThreadPoolExecutor(max_workers=paralelo, thread_name_prefix="textract-pagina")
+    try:
+        futuros = {}
+        for idx, page_bytes in enumerate(paginas, start=1):
+            if idx > 1 and intervalo > 0:
+                time.sleep(intervalo)
+            # copy_context leva request_id/user_email e o trace para os logs
+            # da thread do pool.
+            futuro = executor.submit(contextvars.copy_context().run, _detectar, idx, page_bytes)
+            futuros[futuro] = idx
+
+        prontas = 0
+        for futuro in as_completed(futuros):
+            respostas[futuros[futuro] - 1] = futuro.result()
+            prontas += 1
+            if progress_hook:
+                progress_hook(f"Processando documento com OCR... Página {prontas}/{total}")
+    finally:
+        executor.shutdown(wait=True, cancel_futures=True)
+
+    return respostas  # type: ignore[return-value]
+
+
 def processar_pdf_textract_sincrono_por_pagina(
     file_path: str,
     progress_hook: Optional[Callable[[str], None]] = None,
@@ -936,9 +999,11 @@ def processar_pdf_textract_sincrono_por_pagina(
 
         logger.info(f"[OCR] PDF possui {total_pages} pagina(s)")
 
+        # Uma página por chamada: a API síncrona só aceita PDF de uma página.
+        # O recorte fica nesta thread (o PdfReader não é thread-safe); só a
+        # espera pelo Textract vai para o pool.
+        paginas: list[bytes] = []
         for idx, page in enumerate(reader.pages, start=1):
-            if progress_hook:
-                progress_hook(f"Processando documento com OCR... Página {idx}/{total_pages}")
             writer = PdfWriter()
             writer.add_page(page)
             buffer = io.BytesIO()
@@ -947,22 +1012,20 @@ def processar_pdf_textract_sincrono_por_pagina(
             buffer.close()
 
             file_size = len(page_bytes)
-            tamanho_mb = file_size / (1024 * 1024)
             if file_size > 5 * 1024 * 1024:
                 raise ValueError(
-                    f"Pagina {idx} muito grande para Textract síncrono ({tamanho_mb:.2f} MB)."
+                    f"Pagina {idx} muito grande para Textract síncrono ({file_size / (1024 * 1024):.2f} MB)."
                 )
+            paginas.append(page_bytes)
 
-            logger.info(f"[OCR] Textract síncrono página {idx}/{total_pages} ({tamanho_mb:.2f} MB)")
-            response = _detect_document_text_with_retry(
-                page_bytes,
-                context=f"pagina={idx}/{total_pages} size={tamanho_mb:.2f}MB",
-            )
+        respostas = _detectar_paginas_em_paralelo(paginas, progress_hook)
+
+        # Markdown e layout montados na ordem das páginas, qualquer que tenha
+        # sido a ordem de chegada das respostas.
+        for idx, response in enumerate(respostas, start=1):
             markdown_parts.append(textract_to_markdown(response, pagina=idx))
             if layout is not None:
                 layout.extend(layout_ocr.linhas_textract(response, pagina=idx))
-            if settings.TEXTRACT_SYNC_PAGE_DELAY_SECONDS > 0 and idx < total_pages:
-                time.sleep(settings.TEXTRACT_SYNC_PAGE_DELAY_SECONDS)
 
         markdown = "\n\n".join(markdown_parts)
         logger.info(f"[OCR] PDF por página concluído. Markdown: {len(markdown)} caracteres")

@@ -3,7 +3,7 @@ import type { DocumentApi } from "@/types/document"
 import type { Localizacao } from "@/types/localizacao"
 import type { FaltanteEncontrado, ParametroLido } from "@/types/normalidade"
 import type { TabelaComparacaoItem } from "@/types/process"
-import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame, SituacaoAso } from "./tipos"
+import type { Analise, DocumentoAprovado, ExamePrevisto, NormalidadeExame, RegraDisparada, SituacaoAso } from "./tipos"
 
 /**
  * Ponte entre o que já existe (documento aprovado na Checagem + leitura de
@@ -173,15 +173,31 @@ export function montarAnalise(
 /** Documento sem Comparação Detalhada: a consulta ao BR NET não trouxe exames. */
 const semBrnet = (doc: DocumentoAprovado) => doc.exames.length === 0 && doc.extras.length === 0
 
+/** O mínimo de uma regra disparada para a lista contá-la (rota `conduta-sugerida/regras`, STC-1260). */
+export type RegraNoPedido = Pick<RegraDisparada, "regra_id" | "origem" | "exame" | "chaves">
+
 /**
- * A mesma conta do "Pontos de atenção" do modal: exame com valor fora da faixa.
- * Faltante não conta desde 09/12/2026: na tela ele fica na seção recolhida
- * "não encontrados", fora dos pontos de atenção.
+ * A mesma conta do "Pontos de atenção" do modal: exame com valor fora da faixa ou
+ * com regra disparada sobre um valor dele (pelas `chaves`, como o modal), mais as
+ * regras que não leem nenhum valor mostrado (PA, IMC, peso, ficha, laudo), uma
+ * por exame da regra. Faltante não conta desde 09/12/2026: na tela ele fica na
+ * seção recolhida "não encontrados", fora dos pontos de atenção.
  */
-export function contarPontos(doc: DocumentoAprovado, normalidade: NormalidadePorExame | null): number {
-  if (!normalidade) return 0
+export function contarPontos(
+  doc: DocumentoAprovado,
+  normalidade: NormalidadePorExame | null,
+  regras: RegraNoPedido[] | null = null,
+): number {
   const lidos = semBrnet(doc)
-    ? Object.keys(normalidade)
+    ? Object.keys(normalidade ?? {})
     : [...doc.exames.filter((e) => e.encontrado).map((e) => e.exame), ...doc.extras]
-  return lidos.filter((e) => normalidade[e]?.some(foraDaFaixa)).length
+  const chavesDaRegra = new Set((regras ?? []).flatMap((r) => r.chaves ?? []))
+  const comPonto = lidos.filter((e) =>
+    (normalidade?.[e] ?? []).some((par) => foraDaFaixa(par) || chavesDaRegra.has(par.chave)),
+  )
+  const chavesMostradas = new Set(lidos.flatMap((e) => (normalidade?.[e] ?? []).map((par) => par.chave)))
+  const soltas = new Set(
+    (regras ?? []).filter((r) => !(r.chaves ?? []).some((c) => chavesMostradas.has(c))).map((r) => r.exame),
+  )
+  return new Set(comPonto).size + soltas.size
 }

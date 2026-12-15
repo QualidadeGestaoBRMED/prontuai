@@ -15,7 +15,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { DataAntiga, PessoaNoLaudo, TabelaComparacaoItem } from "@/types/process"
+import { DataAntiga, DataDivergente, PessoaNoLaudo, TabelaComparacaoItem } from "@/types/process"
 import { ParametroLido, SituacaoParametro } from "@/types/normalidade"
 import { cn } from "@/lib/utils"
 import { centralizarDepoisDoPdf } from "@/lib/rolagem"
@@ -79,10 +79,15 @@ const SITUACAO: Record<SituacaoParametro, { label: string; className: string }> 
   normal: { label: "Normal", className: "bg-emerald-100 text-emerald-700 border-emerald-300" },
   sem_resultado: { label: "Não lido", className: "bg-slate-100 text-slate-600 border-slate-300" },
   sem_referencia: { label: "Sem referência", className: "bg-slate-100 text-slate-600 border-slate-300" },
+  depende_sexo: { label: "Confira o sexo", className: "bg-violet-100 text-violet-700 border-violet-300" },
 };
 
 export const foraDaFaixa = (p: ParametroLido) =>
   p.situacao === "acima" || p.situacao === "abaixo" || p.situacao === "alterado";
+
+// O documento não diz o sexo e o valor só é normal pela faixa de um deles: não conta como alterado, mas vem junto
+// dos alterados e pode ser marcado como normal pelo revisor.
+const pedeConferencia = (p: ParametroLido) => foraDaFaixa(p) || p.situacao === "depende_sexo";
 
 // Quantos parâmetros a célula mostra de início e a cada "Mostrar mais". O
 // hemograma completo tem mais de 20 e o toxicológico uma linha por substância.
@@ -92,7 +97,7 @@ const PARAMETROS_PRINCIPAIS = new Set(["hemoglobina", "leucocitos", "plaquetas"]
 
 /** Fora da faixa primeiro, depois os principais; no resto, a ordem do laudo. */
 function priorizarParametros(parametros: ParametroLido[]): ParametroLido[] {
-  const peso = (p: ParametroLido) => (foraDaFaixa(p) ? 0 : PARAMETROS_PRINCIPAIS.has(p.chave) ? 1 : 2);
+  const peso = (p: ParametroLido) => (pedeConferencia(p) ? 0 : PARAMETROS_PRINCIPAIS.has(p.chave) ? 1 : 2);
   return [...parametros].sort((a, b) => peso(a) - peso(b));
 }
 
@@ -169,7 +174,7 @@ function CorrecaoDoValor({ parametro, onCorrigir }: {
               Desfazer ajuste
             </button>
           </span>
-        ) : foraDaFaixa(parametro) && (
+        ) : pedeConferencia(parametro) && (
           <span>
             <button type="button" className={link} disabled={gravando} onClick={() => void gravar({ situacao: "normal" })}>
               Marcar como normal
@@ -218,13 +223,15 @@ export type NivelNormalidade = "fechada" | "alterados" | "todos";
 
 /** O próximo nível com o clique no exame. */
 export function proximoNivel(nivel: NivelNormalidade, parametros?: ParametroLido[]): NivelNormalidade {
-  if (nivel === "fechada" && parametros?.some(foraDaFaixa)) return "alterados";
+  if (nivel === "fechada" && parametros?.some(pedeConferencia)) return "alterados";
   return "todos";
 }
 
-/** A etiqueta da célula fechada: Alterado com algum valor fora da faixa, Normal com algum normal e nenhum fora. */
+/** A etiqueta da célula fechada: Alterado com algum valor fora da faixa, Confira o sexo com algum que depende do sexo,
+ * Normal com algum normal e nenhum fora. */
 function etiquetaDoExame(parametros: ParametroLido[]) {
   if (parametros.some(foraDaFaixa)) return SITUACAO.alterado;
+  if (parametros.some((p) => p.situacao === "depende_sexo")) return SITUACAO.depende_sexo;
   if (parametros.some((p) => p.situacao === "normal")) return SITUACAO.normal;
   return SITUACAO[parametros[0].situacao];
 }
@@ -269,7 +276,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
       </button>
     );
   }
-  const alterados = ordenados.filter(foraDaFaixa);
+  const alterados = ordenados.filter(pedeConferencia);
   const soAlterados = nivel === "alterados" && onNivel && alterados.length > 0;
   const mostrados = soAlterados ? alterados : ordenados.slice(0, visiveis);
   return (
@@ -333,7 +340,7 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
-            {onCorrigir && (p.valor !== null || foraDaFaixa(p) || !!p.situacao_lida) && (
+            {onCorrigir && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
               <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />
             )}
           </div>
@@ -445,6 +452,20 @@ const DATA_ANTIGA = {
   color: "text-yellow-500",
 };
 
+// Laudo com data longe da data do exame na lista do ASO (15/12/2026): só aviso.
+const DATA_DIVERGENTE = {
+  label: "Data diferente do ASO",
+  icon: <AlertTriangleIcon className="inline-flex stroke-yellow-500" size={16} />,
+  color: "text-yellow-500",
+};
+
+export function motivoDataDivergente(data: DataDivergente): string {
+  const dias = Math.abs(data.dias);
+  const quando = data.dias > 0 ? `${dias} dias antes` : `${dias} dias depois`;
+  const pagina = data.pagina ? ` (página ${data.pagina})` : "";
+  return `O laudo${pagina} é de ${data.data_laudo}, ${quando} da data do exame no ASO (${data.data_lista}). Confira se o laudo é deste atendimento.`;
+}
+
 // De onde vem o aviso, com as duas datas.
 export function motivoDataAntiga(data: DataAntiga): string {
   const referencia = data.referencia === "aso" ? `do ASO (${data.data_referencia})` : "da análise do documento";
@@ -502,7 +523,8 @@ export function ordenarComparativo(
   // Normalidade primeiro (11/12/2026): os exames com valor alterado, depois os com valores lidos, depois o resto.
   const pesoNormalidade = (item: TabelaComparacaoItem) =>
     temAlterado(item) ? 0 : item.status !== "faltante" && normalidade?.[item.exame]?.length ? 1 : 2;
-  const ehDataAntiga = (item: TabelaComparacaoItem) => mostrarEvidencia && Boolean(item.data_antiga);
+  const ehDataAntiga = (item: TabelaComparacaoItem) =>
+    mostrarEvidencia && Boolean(item.data_antiga || item.data_divergente);
   // Nome e CPF de outra pessoa primeiro, depois só o nome.
   const pesoOutraPessoa = (item: TabelaComparacaoItem) =>
     !mostrarEvidencia || !item.outra_pessoa?.length ? 0 : item.outra_pessoa.some(temCpf) ? 2 : 1;
@@ -597,6 +619,7 @@ export default function ExamesComparativoTable({
           {sortedExames.map((item, index) => {
             const outrasPessoas = mostrarEvidencia ? item.outra_pessoa ?? [] : [];
             const dataAntiga = mostrarEvidencia ? item.data_antiga : undefined;
+            const dataDivergente = mostrarEvidencia ? item.data_divergente : undefined;
             const conf = outrasPessoas.length
               ? outrasPessoas.some(temCpf)
                 ? OUTRA_PESSOA
@@ -605,7 +628,9 @@ export default function ExamesComparativoTable({
                 ? SO_NA_LISTA
                 : dataAntiga
                   ? DATA_ANTIGA
-                  : getConformidade(item.status, rotuloExtra);
+                  : dataDivergente
+                    ? DATA_DIVERGENTE
+                    : getConformidade(item.status, rotuloExtra);
             const localizavel = Boolean(localizar?.porExame[item.exame]);
             const selecionado = localizar?.ativo?.exame === item.exame;
             const comValores = Boolean(normalidade?.porExame[item.exame]?.length) && item.status !== "faltante";
@@ -678,6 +703,7 @@ export default function ExamesComparativoTable({
                     <TooltipContent className="max-w-md space-y-2">
                       {outrasPessoas.length > 0 && <p>{motivoOutraPessoa(outrasPessoas)}</p>}
                       {dataAntiga && <p>{motivoDataAntiga(dataAntiga)}</p>}
+                      {dataDivergente && <p>{motivoDataDivergente(dataDivergente)}</p>}
                       <p>{item.justificativa}</p>
                     </TooltipContent>
                   </Tooltip>
