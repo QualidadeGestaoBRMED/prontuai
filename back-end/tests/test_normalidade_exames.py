@@ -1130,3 +1130,21 @@ def test_colunas_crianca_antes_do_adulto_nao_escolhe():
 
     assert ne.ler_valores(markdown)["plaquetas"].faixa is None
 
+
+# Eritrograma do Sabin com a linha embaralhada pelo OCR: as colunas de mulheres, crianças e acima de 70 anos antes do
+# rótulo, só a de homens depois do valor. A de homens valia para qualquer um (15/12/2026).
+_ERITROGRAMA_EMBARALHADO = (
+    "ERITROGRAMA RESULTADOS HOMENS MULHERES CRIANCAS ACIMA DE 70 ANOS HEMACIAS 6,02 MILHOES/MM3 4,50 A 6,10 4,00 A 5,40 "
+    "4,07 A 5,37 3,90 A 5,36 12,0 A 15,8 10,5 A 14,0 11,5 A 15,1 HEMOGLOBINA {valor} G/DL 13,0 A 16,5 HEMATOCRITO 49,7 %"
+)
+
+
+@pytest.mark.parametrize("sexo,faixa", [("M", (13.0, 16.5, False)), ("F", (12.0, 15.8, False))])
+def test_colunas_embaralhadas_pelo_ocr(sexo, faixa):
+    assert ne.ler_valores(_ERITROGRAMA_EMBARALHADO.format(valor="16,8"), sexo_paciente=sexo)["hemoglobina"].faixa == faixa
+
+
+def test_colunas_embaralhadas_sem_sexo():
+    lida = ne.ler_valores(_ERITROGRAMA_EMBARALHADO.format(valor="16,0"))["hemoglobina"]
+    assert ne.texto_referencia(lida, "hemoglobina") == "Homens: 13 a 16,5 g/dL · Mulheres: 12 a 15,8 g/dL"
+    assert ne.classificar(lida) == ne.DEPENDE_SEXO
