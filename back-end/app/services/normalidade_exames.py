@@ -358,10 +358,13 @@ _ANTES_REFERENCIA = {
 # do laboratório, com o OCR embaralhando a ordem das palavras.
 _COMPARACAO_PERTO = {"ACIMA", "ABAIXO", "MAIOR", "MENOR", "SUPERIOR", "INFERIOR", "IGUAL", "ATE", "ENTRE", "QUANDO"}
 # "DETECTADO" sozinho fica de fora: "NAO FOI DETECTADO O USO" virava positivo.
-_QUALITATIVO = re.compile(r"\b(NAO REAGENTE|NAO-REAGENTE|NEGATIVO|REAGENTE|POSITIVO|NAO DETECTADO)\b(\s+\d+/\d+)?")
+# "Negativa"/"Positiva" (a pesquisa): sangue oculto do Sabin, que não era lido (15/12/2026). Sai como "Negativo"/"Positivo",
+# o texto que a tela e o montar_features já conhecem.
+_QUALITATIVO = re.compile(r"\b(NAO REAGENTE|NAO-REAGENTE|NEGATIVO|NEGATIVA|REAGENTE|POSITIVO|POSITIVA|NAO DETECTADO)\b"
+                          r"(\s+\d+/\d+)?")
 _TEXTO_QUALITATIVO = {
-    "NAO REAGENTE": "Não reagente", "NEGATIVO": "Negativo", "REAGENTE": "Reagente", "POSITIVO": "Positivo",
-    "NAO DETECTADO": "Não detectado",
+    "NAO REAGENTE": "Não reagente", "NEGATIVO": "Negativo", "NEGATIVA": "Negativo", "REAGENTE": "Reagente",
+    "POSITIVO": "Positivo", "POSITIVA": "Positivo", "NAO DETECTADO": "Não detectado",
 }
 _QUALITATIVO_NORMAL = ("Não reagente", "Negativo", "Não detectado")
 
@@ -1381,6 +1384,18 @@ def _faixa_colunas_sexo(p: Parametro, antes: str, depois: str, sexo: Optional[st
     return faixa if faixa is not None and outra is not None else None
 
 
+_RX_ROTULO_REFERENCIA = re.compile(r"\bREFERENCI\w*\W{0,6}")
+
+
+def _referencia_qualitativa(trecho: str) -> Optional[str]:
+    """A resposta logo depois do rótulo de referência ("VALOR DE REFERENCIA: NEGATIVA"), ou None."""
+    for r in _RX_ROTULO_REFERENCIA.finditer(trecho):
+        m = _QUALITATIVO.match(trecho, r.end())
+        if m:
+            return _TEXTO_QUALITATIVO[m.group(1).replace("-", " ")]
+    return None
+
+
 def _valor_qualitativo(jan: str, alcance: Optional[int] = None) -> Optional[tuple[str, int, int]]:
     """(como exibir, início e fim do resultado na janela)."""
     # Quando a janela tem "RESULTADO", a resposta vem depois dele; antes pode
@@ -1419,6 +1434,9 @@ class Leitura:
     # antes do ajuste ("acima"). None = situação pela faixa do laudo.
     situacao_corrigida: Optional[str] = None
     situacao_lida: Optional[str] = None
+    # Resultado em texto: a referência impressa no laudo ("Valor de referência: Negativa"). None = não impressa perto do
+    # resultado; a tela mostra o `normal_texto` do parâmetro.
+    referencia_texto: Optional[str] = None
 
 
 _SIGLA_PONTUADA = re.compile(r"(?<![A-Z0-9.])(?:[A-Z]\.){2,}[A-Z]?\.?(?![A-Z0-9])")
@@ -1694,7 +1712,13 @@ def _ler(markdown: str, sexo_paciente: Optional[str] = None, idade_paciente: Opt
                             break
                 if achado:
                     texto, a, b = achado
-                    leituras[chave] = Leitura(chave, p.nome, p.unidade, None, texto, m.span(), (ini + a, ini + b))
+                    # A referência vem depois do resultado (Sabin: "RESULTADO: NEGATIVA VALOR DE REFERENCIA: NEGATIVA")
+                    # ou antes dele ("Valor de referência: Não reagente ... Resultado: Não reagente"); 15/12/2026.
+                    limite = next((f for f in fronteiras if f >= ini + b), len(norm))
+                    referencia = (_referencia_qualitativa(norm[ini + b:min(limite, ini + b + 120)])
+                                  or _referencia_qualitativa(norm[ini:ini + a]))
+                    leituras[chave] = Leitura(chave, p.nome, p.unidade, None, texto, m.span(), (ini + a, ini + b),
+                                              referencia_texto=referencia)
                     break
                 continue
             achado = _valor_numerico(p, jan)
@@ -2177,6 +2201,13 @@ def _fmt(n: Optional[float]) -> str:
     return (f"{n:.2f}".rstrip("0").rstrip(".")).replace(".", ",")
 
 
+def texto_referencia(leitura: Optional[Leitura], chave: str) -> str:
+    """A referência como a tela mostra: no resultado em texto, a impressa no laudo."""
+    if leitura is not None and leitura.referencia_texto and PARAMETROS[chave].qualitativo:
+        return leitura.referencia_texto
+    return texto_faixa(chave, leitura.faixa if leitura else None)
+
+
 def texto_faixa(chave: str, faixa: Optional[FaixaLaudo]) -> str:
     p = PARAMETROS[chave]
     if p.qualitativo:
@@ -2239,7 +2270,7 @@ def _parametros_lidos(
             "valor_texto": lida.valor_texto if lida else None,
             "valor_lido": lida.valor_lido if lida else None,
             "situacao_lida": lida.situacao_lida if lida else None,
-            "referencia": texto_faixa(k, lida.faixa if lida else None),
+            "referencia": texto_referencia(lida, k),
             "situacao": classificar(lida) if lida else SEM_RESULTADO,
             "localizacao": localizar_leitura(lida, norm, inicios, por_indice) if lida and por_indice else None,
         })

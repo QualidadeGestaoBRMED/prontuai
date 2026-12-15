@@ -501,6 +501,25 @@ def test_sexo_da_faixa_de_adolescente_nao_e_do_adulto(sexo, idades):
     assert ne.ler_valores(md, sexo_paciente=sexo)["tgp"].faixa is None
 
 
+@pytest.mark.parametrize("resultado,lido_esperado,situacao", [
+    ("Negativa", "Negativo", ne.NORMAL), ("Positiva", "Positivo", ne.ALTERADO)])
+def test_sangue_oculto_sabin(resultado, lido_esperado, situacao):
+    md = ("## SANGUE OCULTO - PESQUISA\n\nMétodo Anticorpo Monoclonal Anti-Hemoglobina Humana Imunocromatográfico\n"
+          f"Material: FEZES\n\n## RESULTADO:\n\n{resultado}\nValor de referência:\nNegativa\n"
+          "Coleta de amostra biológica não realizada pela equipe técnica do Laboratório.")
+    lida = leitura(md, "sangue_oculto")
+    assert lida.valor_texto == lido_esperado
+    assert lida.referencia_texto == "Negativo"
+    assert ne.classificar(lida) == situacao
+
+
+def test_referencia_qualitativa_impressa_no_laudo():
+    lida = leitura("METADONA :\nNão reagente\nValor de Referência:\n\n## NÃO REAGENTE\n", "tox_metadona")
+    assert ne.texto_referencia(lida, "tox_metadona") == "Não reagente"
+    # Sem referência impressa, a do parâmetro.
+    assert ne.texto_referencia(leitura("VDRL\nResultado:\nNão reagente", "vdrl"), "vdrl") == "Não reagente"
+
+
 # ---------------------------------------------------------------------------
 # Rotas
 # ---------------------------------------------------------------------------
