@@ -1190,3 +1190,27 @@ def test_ldl_com_a_meta_por_risco_mostra_a_tabela_sem_classificar():
     assert ne.classificar(leitura) == ne.SEM_REFERENCIA
     assert ne.texto_referencia(leitura, "ldl") == \
         "meta por risco: baixo < 115; intermediário < 100; alto < 70; muito alto < 50; extremo < 40 mg/dL"
+
+
+@pytest.mark.parametrize("linha, valor, situacao", [
+    ("Teste de Romberg negativo.", "Negativo", ne.NORMAL),
+    ("Observações da Ficha Médica: ROMBERG- NEGATIVO", "NEGATIVO", ne.NORMAL),
+    ("Observações da Ficha Médica: Romberg negativo Em acompanhamento externo para HAS",
+     "Negativo Em acompanhamento externo para HAS", ne.NORMAL),
+    ("Romberg: positivo à direita", "Positivo à direita", ne.ALTERADO),
+])
+def test_romberg_traz_o_que_esta_na_linha(linha, valor, situacao):
+    leitura = ne.ler_valores(f"## Exame físico\n{linha}\n")["romberg"]
+    assert (leitura.valor_texto, ne.classificar(leitura)) == (valor, situacao)
+
+
+def test_romberg_na_linha_seguinte_ao_rotulo():
+    leitura = ne.ler_valores("Prova de Romberg Simples:\nNegativo\n")["romberg"]
+    assert leitura.valor_texto == "Negativo"
+
+
+def test_romberg_so_na_lista_ou_opcao_vazia_nao_tem_valor():
+    md = ("## ROMBERG 10/12/2026\n() Romberg Positivo\n() Romberg Negativo\n"
+          "Realizar Normal O teste de Romberg. Alterado — Observações:\n")
+    assert "romberg" not in ne.ler_valores(md)
+    assert ne.parametros_do_exame("ROMBERG") == ("romberg",)

@@ -119,6 +119,9 @@ class Parametro:
     # A referência é a tabela por classe, e o normal vai até o fim da última classe
     # antes do limítrofe (LDL: ótimo + desejável).
     teto_da_tabela: bool = False
+    # Resultado descrito na linha do laudo, mostrado como está escrito (Romberg: "Negativo", "Negativo em
+    # acompanhamento externo para HAS"; 15/12/2026). Lido por `_ler_linha`, não pela janela depois do nome.
+    linha: bool = False
 
 
 # v35: unidade deformada pelo OCR ao lado do valor (auditoria de 02/12, ~430 valores não lidos): "MGID.", "MGIDL",
@@ -196,6 +199,8 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("ANTIGENO PROSTATICO ESPECIFICO TOTAL", "ANTIGENO PROSTATICO ESPECIFICO", "PSA TOTAL", "PSA"),
               (0, 0.5), (2.0, 10.0), unidade_rx=r"N\s?G\s?/\s?M\s?[L1I]", plausivel=(0, 500),
               exclui=("LIVRE", "RELACAO", "/")),
+    # Romberg (15/12/2026): o resultado como o laudo escreve, da linha do teste.
+    Parametro("romberg", "Romberg", "", ("ROMBERG",), qualitativo=True, normal_texto="Negativo", linha=True),
     # Bilirrubina total: "BILIRRUBINA TOTAL E FRACOES" é o título do bloco; o valor vem na linha "Bilirrubina total".
     Parametro("bilirrubina", "Bilirrubina total", "mg/dL",
               ("BILIRRUBINA TOTAL", "BILIRRUBINAS TOTAIS", "BILIRRUBINAS TOTAL"),
@@ -334,6 +339,7 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bVDRL\b"), ("vdrl",)),
     (re.compile(r"\bTSH\b|TIREOESTIMULANTE"), ("tsh",)),
     (re.compile(r"\bPSA\b(?!\s*LIVRE)|PROSTATICO ESPECIFICO(?!\s*LIVRE)"), ("psa",)),
+    (re.compile(r"\bROMBERG\b"), ("romberg",)),
     (re.compile(r"\bBILIRRUBINA"), ("bilirrubina",)),
     (re.compile(r"\bFOSFATASE ALCALINA\b"), ("fosfatase_alcalina",)),
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
@@ -1842,6 +1848,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     donos = {f: {k for k in PARAMETROS if _RX_NOME[k].match(norm, f)} for f in fronteiras}
     leituras: dict[str, Leitura] = {}
     for chave, p in PARAMETROS.items():
+        if p.linha:
+            continue
         anterior_fim: Optional[int] = None
         for m in _nomes_no_texto(chave, norm):
             fim_anterior, anterior_fim = anterior_fim, m.end()
@@ -2004,6 +2012,9 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
         metas = _metas_ldl_por_risco(norm[lida.valor_em[1]:lida.valor_em[1] + 500])
         if metas:
             leituras["ldl"] = replace(lida, referencia_texto=metas)
+    for chave, p in PARAMETROS.items():
+        if p.linha and (lida := _ler_linha(p, markdown, inicios)) is not None:
+            leituras[chave] = lida
     # O leucograma em tabela lido pela posição vale mais que o lido pelo texto (só quando a tabela fecha).
     for chave, pela_posicao in _diferencial_pelo_layout(linhas or [], norm, inicios).items():
         pelo_texto = leituras.get(chave)
@@ -2031,6 +2042,56 @@ def _metas_ldl_por_risco(trecho: str) -> Optional[str]:
     if len(metas) < 3:
         return None
     return "meta por risco: " + "; ".join(f"{_NOME_RISCO[k]} < {v}" for k, v in metas.items()) + " mg/dL"
+
+
+# Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
+# Romberg negativo Em acompanhamento externo para HAS". O que vem depois da palavra do resultado fica, como está escrito.
+_RX_RESULTADO_LINHA = re.compile(r"(?i)\b(negativ[oa]|positiv[oa]|normal|alterad[oa]|sem altera[cç](?:[aã]o|[oõ]es))\b")
+_RX_OPCAO_VAZIA = re.compile(r"^\W*(?:\(\s*\)|\[\s*\])")
+
+
+def _ler_linha(p: Parametro, markdown: str, inicios: list[tuple[int, int]]) -> Optional[Leitura]:
+    """O primeiro resultado escrito na mesma linha do nome do parâmetro (ou na linha seguinte, quando a do nome
+    termina em dois-pontos). Opção de formulário não marcada ("() Romberg Positivo") não é resultado."""
+    nome = re.compile(r"(?i)\b" + r"\b|\b".join(re.escape(n) for n in p.nomes) + r"\b")
+    brutas = (markdown or "").split("\n")
+    posicao = {indice: inicio for inicio, indice in inicios}
+    for indice, linha in enumerate(brutas):
+        m = nome.search(linha)
+        if not m or _RX_OPCAO_VAZIA.match(linha) or _opcoes_do_formulario(linha):
+            continue
+        resto, alvo = linha[m.end():], indice
+        r = _RX_RESULTADO_LINHA.search(resto)
+        if r and r.start() > 25:
+            r = None
+        if r is None and resto.strip().endswith(":"):
+            seguinte = next((i for i in range(indice + 1, min(indice + 3, len(brutas))) if brutas[i].strip()), None)
+            if seguinte is not None:
+                r = _RX_RESULTADO_LINHA.match(brutas[seguinte].strip(" #*-:"))
+                resto, alvo = brutas[seguinte].strip(" #*-:"), seguinte
+        if r is None:
+            continue
+        texto = re.sub(r"\s+", " ", resto[r.start():]).strip(" .;,")[:120]
+        texto = texto[:1].upper() + texto[1:]
+        inicio = posicao.get(alvo, 0)
+        return Leitura(p.chave, p.nome, p.unidade, None, texto, (inicio, inicio + 1), (inicio, inicio + 1))
+    return None
+
+
+def _opcoes_do_formulario(linha: str) -> bool:
+    """As duas opções impressas na linha ("Realizar Normal O teste de Romberg. Alterado — Observações"): a marcada
+    não sobrevive ao OCR, então a linha não diz o resultado."""
+    situacoes = {_situacao_da_linha(r.group(1)) for r in _RX_RESULTADO_LINHA.finditer(linha)}
+    return {NORMAL, ALTERADO} <= situacoes
+
+
+def _situacao_da_linha(texto: str) -> str:
+    t = normalizar(texto)
+    if re.match(r"(NEGATIV|NORMAL|SEM ALTERAC)", t):
+        return NORMAL
+    if re.match(r"(POSITIV|ALTERAD)", t):
+        return ALTERADO
+    return SEM_REFERENCIA
 
 
 def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
@@ -2435,6 +2496,8 @@ def classificar(leitura: Leitura) -> str:
     if leitura.situacao_corrigida:
         return leitura.situacao_corrigida
     p = PARAMETROS[leitura.chave]
+    if p.linha:
+        return _situacao_da_linha(leitura.valor_texto)
     if p.qualitativo:
         return NORMAL if leitura.valor_texto.startswith(_QUALITATIVO_NORMAL) else ALTERADO
     if leitura.faixas_por_sexo:
