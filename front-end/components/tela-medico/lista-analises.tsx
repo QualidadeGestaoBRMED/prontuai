@@ -17,6 +17,7 @@ import { CONDUTA } from "./tela-medico"
 import type { DocumentoAprovado, SituacaoAso } from "./tipos"
 import { preCarregarCondutas } from "./modal-revisao-aso"
 import { useNormalidadesDaPagina } from "./use-normalidades-da-pagina"
+import { useRegrasDaPagina } from "./use-regras-da-pagina"
 
 // Antes da primeira linha chegar: altura do cabeçalho (h-10) e de uma linha com badge, medidas na tela.
 const ALTURA_CABECALHO = 41
@@ -163,6 +164,8 @@ export function ListaAnalises({
   }, [documentos.length])
 
   const normalidades = useNormalidadesDaPagina(documentos.map((d) => d.documento_id))
+  // As regras disparadas também são pontos de atenção (ECG, ergométrico, pressão...), como no modal (STC-1260).
+  const regras = useRegrasDaPagina(documentos.map((d) => d.documento_id))
   // A conduta já guardada de cada documento da página, para o modal abrir sem "Calculando a sugestão...".
   const idsDaPagina = documentos.map((d) => d.documento_id).join(",")
   useEffect(() => {
@@ -235,7 +238,8 @@ export function ListaAnalises({
             {visiveis.length ? (
               visiveis.map((d) => {
                 const leitura = normalidades[d.documento_id]
-                const pontos = contarPontos(d, leitura?.porExame ?? null)
+                const regrasDoDoc = regras[d.documento_id]
+                const pontos = contarPontos(d, leitura?.porExame ?? null, regrasDoDoc ?? null)
                 const decisao = decisoes[d.documento_id] ?? d.decisao
                 return (
                   <TableRow
@@ -271,9 +275,9 @@ export function ListaAnalises({
                       )}
                     </TableCell>
                     <TableCell>
-                      {leitura === undefined ? (
+                      {leitura === undefined || regrasDoDoc === undefined ? (
                         <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Lendo os exames" />
-                      ) : leitura === null ? (
+                      ) : leitura === null && !pontos ? (
                         <span className="text-muted-foreground" title="Leitura dos exames indisponível">—</span>
                       ) : pontos > 0 ? (
                         <Badge variant="outline" className="bg-red-100 text-red-700 border-red-300">
