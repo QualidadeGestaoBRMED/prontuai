@@ -87,6 +87,12 @@ CAMINHO_SEMENTE = os.path.join(
     "019_regras_identificacao_exames.json",
 )
 
+# Cargas incrementais, na ordem em que entram (migração 031). Cada uma traz regras
+# no formato da carga inicial; a regra de mesma chave é substituída inteira e a
+# nova é acrescentada. A carga da 019 só semeia a tabela vazia, então ajuste de
+# regra depois dela só chega aos bancos já semeados por aqui.
+CARGAS: tuple[str, ...] = ()
+
 # Teto de tamanho de regex vinda do painel: as maiores da carga inicial têm ~250.
 MAX_REGEX = 600
 MAX_PROFUNDIDADE = 6
@@ -388,6 +394,22 @@ def ler_semente(caminho: str = CAMINHO_SEMENTE) -> dict:
         return json.load(f)
 
 
+def ler_carga(nome: str) -> dict:
+    with open(os.path.join(os.path.dirname(CAMINHO_SEMENTE), nome), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def regras_com_cargas() -> list[dict]:
+    """As regras da carga inicial com as cargas incrementais aplicadas por cima,
+    como ficam no banco depois do startup. É o que vale quando o banco não
+    responde."""
+    por_chave = {r["chave"]: r for r in ler_semente()["regras"]}
+    for nome in CARGAS:
+        for r in ler_carga(nome)["regras"]:
+            por_chave[r["chave"]] = r
+    return list(por_chave.values())
+
+
 SQL_REGRAS = (
     "SELECT r.key, p.key, r.role, r.position, r.name_pattern, r.condition, r.params, "
     "r.reason, r.examples, r.is_active AND p.is_active "
@@ -440,7 +462,7 @@ def _carregar() -> Conjunto:
             type(e).__name__,
             e,
         )
-        return montar(ler_semente()["regras"], "semente")
+        return montar(regras_com_cargas(), "semente")
 
 
 def conjunto() -> Conjunto:
@@ -561,3 +583,76 @@ def semear_se_vazio(conexao, semente: Optional[dict] = None, autor: str = "migra
     cursor.close()
     logger.info("[REGRAS_EXAME] Carga inicial gravada: %d regras", len(semente["regras"]))
     return len(semente["regras"])
+
+
+def aplicar_cargas(conexao, autor_prefixo: str = "carga_") -> int:
+    """Aplica as cargas de `CARGAS` que o banco ainda não recebeu, cada uma numa
+    transação, e devolve quantas regras gravou. A carga aplicada fica em
+    `exam_report_rule_loads` e não volta, nem por cima de ajuste feito depois.
+
+    `conexao` é uma conexão psycopg2 (a das migrações). Nada da carga entra se
+    alguma regra dela não compilar."""
+    import uuid
+
+    total = 0
+    for nome in CARGAS:
+        cursor = conexao.cursor()
+        cursor.execute("SELECT 1 FROM exam_report_rule_loads WHERE name = %s", (nome,))
+        if cursor.fetchone():
+            cursor.close()
+            continue
+        carga = ler_carga(nome)
+        for registro in carga["regras"]:
+            compilar_regra(registro)
+        autor = autor_prefixo + nome.split("_", 1)[0]
+        ids: dict[str, str] = {}
+        for p in carga.get("perfis") or []:
+            cursor.execute("SELECT id FROM exam_report_profiles WHERE key = %s", (p["chave"],))
+            existente = cursor.fetchone()
+            if not existente:
+                cursor.execute(
+                    "INSERT INTO exam_report_profiles (id, key, name, description, created_by, updated_by) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (str(uuid.uuid4()), p["chave"], p["nome"], p.get("descricao") or None, autor, autor),
+                )
+        for r in carga["regras"]:
+            if r["perfil"] not in ids:
+                cursor.execute("SELECT id FROM exam_report_profiles WHERE key = %s", (r["perfil"],))
+                linha = cursor.fetchone()
+                if not linha:
+                    conexao.rollback()
+                    cursor.close()
+                    raise RegraInvalida(f"carga {nome}: perfil '{r['perfil']}' não existe")
+                ids[r["perfil"]] = linha[0]
+            valores = (
+                ids[r["perfil"]], r["papel"], r["ordem"], r["padrao_nome"],
+                json.dumps(r["condicao"]) if r.get("condicao") is not None else None,
+                json.dumps(r.get("parametros") or {}),
+                r.get("motivo"),
+                json.dumps(r.get("exemplos") or {}),
+                r.get("notas"),
+            )
+            cursor.execute("SELECT id FROM exam_report_rules WHERE key = %s", (r["chave"],))
+            existente = cursor.fetchone()
+            if existente:
+                cursor.execute(
+                    "UPDATE exam_report_rules SET profile_id = %s, role = %s, position = %s, name_pattern = %s, "
+                    "condition = %s, params = %s, reason = %s, examples = %s, notes = %s, "
+                    "updated_by = %s, updated_at = NOW() WHERE id = %s",
+                    (*valores, autor, existente[0]),
+                )
+            else:
+                cursor.execute(
+                    "INSERT INTO exam_report_rules (id, key, profile_id, role, position, name_pattern, condition, "
+                    "params, reason, examples, notes, created_by, updated_by) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (str(uuid.uuid4()), r["chave"], *valores, autor, autor),
+                )
+        cursor.execute(
+            "INSERT INTO exam_report_rule_loads (name, rules) VALUES (%s, %s)", (nome, len(carga["regras"]))
+        )
+        conexao.commit()
+        cursor.close()
+        total += len(carga["regras"])
+        logger.info("[REGRAS_EXAME] Carga %s aplicada: %d regras", nome, len(carga["regras"]))
+    return total
