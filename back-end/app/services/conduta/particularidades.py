@@ -28,6 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.db.models import (
@@ -439,6 +440,14 @@ def semear_se_vazio(session: Session, carga: Optional[dict] = None, autor: str =
     Devolve quantas condições gravou."""
     from app.services.conduta.regras_empresa import Autor, _registrar
 
+    # Banco em que a carga da 022 gravou o `null` do JSON (antes do `none_as_null` no model, 15/12/2026): para o SQL
+    # ele não é nulo, e a carga abaixo se achava aplicada sem nenhuma condição gravada. Vira NULL antes de conferir.
+    convertidas = session.execute(
+        text("UPDATE conduta_regras_empresa SET condicao = NULL WHERE condicao = 'null'::jsonb")
+    ).rowcount
+    if convertidas:
+        session.commit()
+        logger.warning(f"[REGRAS_CONDUTA] {convertidas} regras com condição `null` do JSON passaram a NULL")
     if (session.query(CondutaEmpresaModel).filter(CondutaEmpresaModel.cnpj_raizes.isnot(None)).first()
             or session.query(CondutaRegraEmpresaModel).filter(CondutaRegraEmpresaModel.condicao.isnot(None)).first()):
         return 0
