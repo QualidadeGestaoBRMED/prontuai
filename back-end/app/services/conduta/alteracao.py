@@ -109,14 +109,15 @@ def alteracoes_das_regras(markdown: str, data_documento: str | None, exames_ocr:
 
 def alteracoes(markdown: str, tabela_comparacao: Iterable[dict[str, Any]], exames_ocr: list[str] | None = None,
                exames_brnet: list[str] | None = None, data_documento: str | None = None, regras=None,
-               layout: dict | None = None, correcoes: dict | None = None) -> list[str]:
+               layout: dict | None = None, correcoes: dict | None = None, pelo_pdf: bool = True) -> list[str]:
     """Todas as alterações do documento; lista vazia = sem alteração (inclusive sem leitura). `layout`: o do OCR,
-    para o leucograma em tabela sair pela posição, como na tela do médico."""
+    para o leucograma em tabela sair pela posição, como na tela do médico. `pelo_pdf=False`: sem Comparação
+    Detalhada, os valores de laboratório não são lidos pelos exames do PDF (envio de clínica, 15/12/2026)."""
     markdown = markdown or ""
     tabela = list(tabela_comparacao or [])
     linhas = _ec._linhas_do_layout(markdown, layout)
     # O valor corrigido pelo revisor na Checagem vale no lugar do lido (10/12/2026).
-    itens, _ = ne.avaliar(markdown, tabela, exames_ocr or [], linhas, correcoes)
+    itens = ne.avaliar(markdown, tabela, exames_ocr or [], linhas, correcoes)[0] if tabela or pelo_pdf else []
     # Faltante com valor lido no laudo é exame encontrado para o médico (`faltantes_encontrados`, 09/12/2026): o
     # valor alterado dele também leva o documento à tela.
     itens = itens + ne.avaliar_faltantes(markdown, tabela, linhas, correcoes)
@@ -140,9 +141,11 @@ def alteracoes_do_documento(document, regras=None) -> list[str]:
 
     payload = document.result_payload if isinstance(document.result_payload, dict) else {}
     data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
+    # Sem BRNET, a leitura pelos exames do PDF é só do envio do médico, como na rota da normalidade (15/12/2026).
     return alteracoes(document.ocr_markdown or "", payload.get("tabela_comparacao") or [],
                       document.exams_ocr or [], document.exams_brnet or [], data, regras,
-                      layout_do_documento(document.id), correcoes_do_documento(document.id))
+                      layout_do_documento(document.id), correcoes_do_documento(document.id),
+                      pelo_pdf=getattr(document, "origem", None) == "medico")
 
 
 def calcular_e_gravar(document_id: str) -> list[str] | None:

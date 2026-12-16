@@ -78,6 +78,8 @@ def medir_clique(
     normalizadas = layout_ocr.normalizar_linhas(linhas, normalizar)
     termos = {exame: termos_do_exame(exame) for exame in exames}
     listas = layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values())
+    titulos = {exame: layout_ocr.titulos_do_exame(normalizar(exame)) for exame in exames}
+    linhas_lista = layout_ocr.linhas_de_lista(normalizadas, [(termos[e], titulos[e]) for e in exames])
 
     medidas = []
     for exame in exames:
@@ -88,7 +90,8 @@ def medir_clique(
         grupo = regua.parametros["grupo"]
         certas = {p for p, texto in texto_da_pagina.items() if regua.vale(texto)}
         ocorrencias = layout_ocr.localizar_termos(
-            linhas, normalizadas, termos[exame], listas, layout_ocr.titulos_do_exame(normalizado)
+            linhas, normalizadas, termos[exame], listas, titulos[exame],
+            layout_ocr.titulos_principais_do_exame(normalizado), linhas_lista,
         )
         if not certas:
             resultado = "sem_laudo"

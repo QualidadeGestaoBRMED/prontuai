@@ -4,7 +4,7 @@
 
 import { Localizacao } from "@/types/localizacao"
 
-export type SituacaoParametro = "normal" | "acima" | "abaixo" | "alterado" | "sem_resultado" | "sem_referencia"
+export type SituacaoParametro = "normal" | "acima" | "abaixo" | "alterado" | "sem_resultado" | "sem_referencia" | "depende_sexo"
 
 /** Valor de um parâmetro (glicose, hemoglobina...) lido no laudo do documento. */
 export type ParametroLido = {

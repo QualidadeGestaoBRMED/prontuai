@@ -1474,6 +1474,13 @@ async def _processar_documento_completo_impl(
                 markdown_content or "",
                 exam_catalog_source.sinonimos_de,
             )
+            extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
+                resultado_validacao.get("exames_comparativo", []),
+                markdown_content or "",
+                exam_catalog_source.sinonimos_de,
+            )
+            if extras_repetidos:
+                _log_event("extras_mesmo_resultado", run_id=run_id, descartados=extras_repetidos)
         except Exception as e:
             # Selo é informativo: falha aqui não pode derrubar a validação.
             logger.warning(f"[WORKFLOW] Evidência de laboratório falhou: {type(e).__name__}: {e}")
@@ -1511,6 +1518,26 @@ async def _processar_documento_completo_impl(
                 quantos=len(exames_data_antiga),
                 exames=exames_data_antiga,
                 rejeitado=rejeitado_por_data,
+            )
+
+    # Data do laudo longe da data do exame na lista do ASO: só aviso ao revisor (15/12/2026). Não muda status,
+    # decisão nem confiança. Ver `data_exame.anotar_divergencia_da_lista`.
+    if not resultado_validacao.get("erro") and data_exame.AVISO_LISTA:
+        try:
+            exames_data_divergente = data_exame.anotar_divergencia_da_lista(
+                resultado_validacao.get("exames_comparativo", []),
+                markdown_content or "",
+                exam_catalog_source.sinonimos_de,
+            )
+        except Exception as e:
+            logger.warning(f"[WORKFLOW] Aviso de data diferente da lista do ASO falhou: {type(e).__name__}")
+            exames_data_divergente = []
+        if exames_data_divergente:
+            _log_event(
+                "exames_data_divergente",
+                run_id=run_id,
+                quantos=len(exames_data_divergente),
+                exames=exames_data_divergente,
             )
 
     # Documento exigido pela empresa, fora da grade do BRNET: entra como faltante

@@ -5,9 +5,11 @@ Normalidade e alteração de exames.
   Comparação Detalhada, com a situação (normal, acima, abaixo) pela faixa que o
   laboratório imprimiu no laudo. Calculado na hora sobre o `ocr_markdown` gravado:
   melhorar a leitura vale para documentos já processados, sem reprocessar.
-  Não depende do BRNET: sem Comparação Detalhada (expedição já fechada, pedido
-  não encontrado, consulta fora do ar), lê pelos exames achados no próprio PDF
-  e responde `origem="documento"`.
+  Sem Comparação Detalhada (expedição já fechada, pedido não encontrado,
+  consulta fora do ar), só o documento enviado pelo médico na Conduta Médica
+  (`origem = "medico"`) é lido pelos exames achados no próprio PDF e responde
+  `origem="documento"`. O envio de clínica sem BRNET não traz valor: na Checagem
+  fica só o aviso de expedição, como sempre (pedido de 15/12/2026).
 - `GET /normalidade/parametros`: os parâmetros que o ProntuAI lê, só leitura.
   Decisão da Saúde em 28/10/2026: não se cadastra faixa de referência. A tela
   que os listava saiu em 09/12/2026 (#147), porque a faixa vem sempre do laudo;
@@ -125,7 +127,9 @@ def normalidade_do_documento(
     tabela = payload.get("tabela_comparacao") or []
     exames_ocr = getattr(document, "exams_ocr", None) or []
     markdown = document.ocr_markdown or ""
-    origem = "brnet" if tabela else "documento"
+    # Sem BRNET, a leitura pelos exames do PDF é só do envio do médico (15/12/2026).
+    pelo_pdf = not tabela and getattr(document, "origem", None) == "medico"
+    origem = "documento" if pelo_pdf else "brnet"
     # O parecer só entra quando há faltante (é o que `faltantes_encontrados` usa); lido uma vez, vale para a chave e
     # para o cálculo.
     tem_faltante = bool(faltantes_encontrados.faltantes(tabela))
@@ -143,7 +147,10 @@ def normalidade_do_documento(
     # atalho até o valor.
     linhas = _linhas(document, document_id)
     try:
-        itens, origem = ne.avaliar(markdown, tabela, exames_ocr, linhas, correcoes)
+        if tabela or pelo_pdf:
+            itens, origem = ne.avaliar(markdown, tabela, exames_ocr, linhas, correcoes)
+        else:
+            itens = []
     except Exception as e:
         # Leitura é informativa: falha aqui não pode travar a checagem. Só o tipo
         # do erro vai para o log; a mensagem pode carregar trecho do laudo. Falha não vai para o cache.

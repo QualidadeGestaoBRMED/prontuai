@@ -107,3 +107,42 @@ def test_desativar_perfil_desativa_as_regras_dele(conexao):
     conjunto = ri.montar(_ler(conexao), "banco")
     assert all(r.perfil != "audiometria" for papel in ri.PAPEIS for r in conjunto.do_papel(papel))
     assert conjunto.do_papel(ri.TITULO_LAUDO), "os outros perfis continuam"
+
+
+SQL_031 = (Path(__file__).resolve().parents[1] / "migrations" / "031_add_cargas_regras_exames.sql").read_text("utf-8")
+
+
+def test_cargas_entram_uma_vez_e_o_banco_fica_igual_ao_fallback(conexao):
+    _aplicar_019(conexao)
+    ri.semear_se_vazio(conexao)
+    with conexao.cursor() as cur:
+        cur.execute(SQL_031)
+    conexao.commit()
+    total = sum(len(ri.ler_carga(nome)["regras"]) for nome in ri.CARGAS)
+    assert ri.aplicar_cargas(conexao) == total
+    assert ri.aplicar_cargas(conexao) == 0
+    lidas = ri.montar(_ler(conexao), "banco")
+    fallback = ri.montar(ri.regras_com_cargas(), "semente")
+    assert lidas.invalidas == ()
+    for papel in ri.PAPEIS:
+        a = sorted((r.chave, r.ordem, r.nome.pattern, json.dumps(r.condicao_json, sort_keys=True),
+                    json.dumps(dict(r.parametros), sort_keys=True)) for r in lidas.do_papel(papel))
+        b = sorted((r.chave, r.ordem, r.nome.pattern, json.dumps(r.condicao_json, sort_keys=True),
+                    json.dumps(dict(r.parametros), sort_keys=True)) for r in fallback.do_papel(papel))
+        assert a == b, papel
+
+
+def test_carga_aplicada_nao_volta_por_cima_de_ajuste(conexao):
+    _aplicar_019(conexao)
+    ri.semear_se_vazio(conexao)
+    with conexao.cursor() as cur:
+        cur.execute(SQL_031)
+    conexao.commit()
+    ri.aplicar_cargas(conexao)
+    with conexao.cursor() as cur:
+        cur.execute("UPDATE exam_report_rules SET position = 99 WHERE key = 'marca_laudo.psicossocial'")
+    conexao.commit()
+    ri.aplicar_cargas(conexao)
+    with conexao.cursor() as cur:
+        cur.execute("SELECT position FROM exam_report_rules WHERE key = 'marca_laudo.psicossocial'")
+        assert cur.fetchone()[0] == 99

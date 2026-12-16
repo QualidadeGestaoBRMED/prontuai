@@ -233,3 +233,38 @@ def anotar_comparativo(
             if linha is not None:
                 item["linha_origem"] = linha
     return so_lista
+
+
+def descartar_extras_do_mesmo_resultado(
+    comparativo: list[dict[str, Any]],
+    markdown: str,
+    sinonimos_de: Callable[[str], Iterable[str]] = lambda _chave: (),
+) -> list[dict[str, str]]:
+    """
+    Tira do comparativo, no lugar, o extra de laboratório cujo resultado é o mesmo de um exame pedido e encontrado:
+    a mesma linha de origem com resultado. Devolve [{"exame", "mesmo_que"}].
+
+    O laudo imprime "GLICOSE 95 mg/dL" para a GLICEMIA DE JEJUM pedida: a glicemia saía encontrada e a "GLICOSE"
+    sobrava como extra não previsto no BRNET, com o clique no mesmo resultado (228 de 2.868 documentos com glicemia de
+    jejum desde 01/11; 15/12/2026). Glicose e glicemia de jejum continuam exames diferentes no catálogo: quando o
+    documento traz os dois resultados, as linhas são outras e o extra fica.
+    """
+    achados = {
+        item["linha_origem"]: item["exame"]
+        for item in comparativo
+        if item.get("status") == "encontrado" and item.get("evidencia") == COM_RESULTADO and item.get("linha_origem")
+    }
+    if not achados:
+        return []
+    doc = MarkdownIndexado(markdown)
+    descartados: list[dict[str, str]] = []
+    for item in list(comparativo):
+        exame = item.get("exame")
+        if item.get("status") != "extra_no_ocr" or not exame or not eh_laboratorio(exame):
+            continue
+        evidencia, linha = avaliar(doc, exame, termos_do_item(exame, sinonimos_de))
+        pedido = achados.get(linha) if evidencia == COM_RESULTADO else None
+        if pedido and pedido != exame:
+            comparativo.remove(item)
+            descartados.append({"exame": exame, "mesmo_que": pedido})
+    return descartados

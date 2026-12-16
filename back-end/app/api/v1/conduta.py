@@ -91,6 +91,27 @@ async def conduta_do_documento(
     return out
 
 
+def regras_da_sugestao(chamada: Optional[dict]) -> list[dict]:
+    """As regras que dispararam na sugestão guardada (as particularidades da chamada já são só as disparadas), com as
+    `chaves` que a regra lê, no mesmo corte de `conduta_sugerida._regras_disparadas`."""
+    return [{"regra_id": p.get("regra_id"), "origem": p.get("origem"), "exame": p.get("exame") or "",
+             "chaves": list(dict.fromkeys(map(cs._prefixo_do_campo, p.get("campos") or [])))}
+            for p in ((chamada or {}).get("particularidades") or []) if isinstance(p, dict)]
+
+
+# Síncrona de propósito: só lê o banco. É a coluna "Pontos de atenção" da lista contar as regras que dispararam, como
+# o modal (STC-1260), sem montar features nem chamar o ml-exams: sem sugestão guardada, a lista vem vazia e a coluna
+# conta só o laboratório.
+@router.get("/documents/{document_id}/conduta-sugerida/regras")
+def regras_disparadas_guardadas(
+    document_id: str,
+    current_user: User = Depends(require_conduta),
+) -> dict:
+    if not user_db.get_document_by_id(document_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
+    return {"regras": regras_da_sugestao(user_db.obter_conduta_sugestao(document_id, None))}
+
+
 # Síncrona de propósito: só lê o banco, e o FastAPI a roda no pool de threads em vez de travar o loop.
 @router.get("/documents/{document_id}/conduta-sugerida/detalhes")
 def detalhes_da_sugestao(

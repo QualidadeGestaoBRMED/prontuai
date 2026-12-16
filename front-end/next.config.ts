@@ -16,7 +16,13 @@ const cspDirectives = [
   "upgrade-insecure-requests",
 ];
 
+// O front da staging pula lint e typecheck no build da Vercel (15/12/2026): cada build custa Build CPU Minutes, e a
+// staging é o maior consumo da conta. O lint roda local antes do commit e a produção (`v1`) continua checando tudo.
+const buildDaStaging = process.env.VERCEL_GIT_COMMIT_REF === "staging";
+
 const nextConfig: NextConfig = {
+  eslint: { ignoreDuringBuilds: buildDaStaging },
+  typescript: { ignoreBuildErrors: buildDaStaging },
   async headers() {
     return [
       {

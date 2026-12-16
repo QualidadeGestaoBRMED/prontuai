@@ -63,6 +63,7 @@ export const API_ENDPOINTS = {
   DOCUMENT_NORMALIDADE_CORRECAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/normalidade/correcoes`,
   DOCUMENT_CONDUTA_SUGERIDA: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida`,
   DOCUMENT_CONDUTA_DETALHES: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida/detalhes`,
+  DOCUMENT_CONDUTA_REGRAS: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-sugerida/regras`,
   DOCUMENT_CONDUTA_DECISAO: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/conduta-decisao`,
   DOCUMENT_ENVIOS: (id: string) => `${API_PROXY_BASE}/v1/documents/${id}/envios`,
   DOCUMENTS_ENVIOS_ANTERIORES: `${API_PROXY_BASE}/v1/documents/envios-anteriores`,

@@ -79,3 +79,11 @@ def test_texto_vazio_vira_nulo():
 def test_id_da_empresa_estavel():
     assert r.id_da_empresa("Petrobrás S.A.") == "petrobras-s-a"
     assert r.id_da_empresa("Concremat (CMAT)") == "concremat-cmat"
+
+
+def test_condicao_nula_grava_null_do_sql():
+    """None na condição grava NULL do SQL, não o `null` do JSON (15/12/2026). Com o `null` do JSON, a carga da 022 em
+    prod deixou as 370 regras "com condição" para o SQL, e a carga da 023 (raízes de CNPJ e condições) nunca rodou."""
+    from app.core.db.models import CondutaRegraEmpresaModel
+
+    assert CondutaRegraEmpresaModel.__table__.c.condicao.type.none_as_null is True
