@@ -122,6 +122,8 @@ def _localizar_exames(
         if exame and exame not in termos:
             termos[exame] = workflow_service.termos_do_exame(exame, lido_no_ocr.get(exame)) | _nomes_do_resultado(exame)
     paginas_lista = layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values())
+    titulos = {exame: layout_ocr.titulos_do_exame(workflow_service._normalizar_busca(exame)) for exame in termos}
+    linhas_lista = layout_ocr.linhas_de_lista(normalizadas, [(termos[e], titulos[e]) for e in termos])
     exames = []
     for exame, termos_do_exame in termos.items():
         ocorrencias = layout_ocr.localizar_termos(
@@ -129,8 +131,9 @@ def _localizar_exames(
             normalizadas,
             termos_do_exame,
             paginas_lista,
-            layout_ocr.titulos_do_exame(workflow_service._normalizar_busca(exame)),
+            titulos[exame],
             layout_ocr.titulos_principais_do_exame(workflow_service._normalizar_busca(exame)),
+            linhas_lista,
         )
         if ocorrencias:
             exames.append({"exame": exame, "ocorrencias": ocorrencias})

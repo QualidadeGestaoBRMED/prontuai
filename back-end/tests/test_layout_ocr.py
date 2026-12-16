@@ -369,3 +369,58 @@ def test_folha_de_leitura_vem_antes_das_palavras_do_laudo():
     assert ocorrencias[0]["pagina"] == 2
     assert ocorrencias[0]["caixas"][0]["y"] == 0.5
     assert ocorrencias[-1]["pagina"] == 1
+
+
+# ── lista de exames numa linha só, fora da página de lista (16/12/2026) ──────
+
+def _linhas_e_ocorrencias(markdown, layout, exame, tabela):
+    from app.services import regras_identificacao as ri
+
+    linhas = layout_ocr.alinhar(markdown, layout)
+    normalizadas = layout_ocr.normalizar_linhas(linhas, _normalizar_busca)
+    termos = {e: {_normalizar_busca(e)} for e in tabela}
+    ri.fixar(ri.regras_com_cargas())
+    try:
+        titulos = {e: layout_ocr.titulos_do_exame(_normalizar_busca(e)) for e in tabela}
+        linhas_lista = layout_ocr.linhas_de_lista(normalizadas, [(termos[e], titulos[e]) for e in tabela])
+        ocorrencias = layout_ocr.localizar_termos(
+            linhas, normalizadas, termos[exame],
+            layout_ocr.paginas_de_lista(linhas, normalizadas, termos.values()),
+            titulos[exame], layout_ocr.titulos_principais_do_exame(_normalizar_busca(exame)), linhas_lista,
+        )
+    finally:
+        ri.fixar()
+    return linhas, linhas_lista, ocorrencias
+
+
+def test_lista_de_exames_da_ficha_clinica_vem_depois_da_folha_de_leitura():
+    tabela = ["AUDIOMETRIA TONAL", "ESPIROMETRIA", "CLINICO OCUPACIONAL", "RADIOGRAFIA DE TORAX - PADRAO OIT"]
+    ficha = _resposta(("FICHA CLINICA", 0.1, 0.05), ("Exames", 0.1, 0.3),
+                      ("Audiometria, Espirometria, Exame Clinico. Raio X do Torax,", 0.1, 0.35))
+    oit = _resposta(("FOLHA DE LEITURA RADIOLÓGICA - CLASSIFICAÇÃO INTERNACIONAL DE RADIOGRAFIAS DE PNEUMOCONIOSE", 0.1, 0.5))
+    markdown, layout = _documento(ficha, oit)
+    linhas, linhas_lista, ocorrencias = _linhas_e_ocorrencias(markdown, layout, "RADIOGRAFIA DE TORAX - PADRAO OIT", tabela)
+    assert [linhas[i].texto for i in linhas_lista] == ["Audiometria, Espirometria, Exame Clinico. Raio X do Torax,"]
+    assert ocorrencias[0]["pagina"] == 2
+    assert ocorrencias[-1]["pagina"] == 1
+
+
+def test_nome_do_mesmo_trecho_nao_faz_linha_de_lista():
+    # "LDL COLESTEROL" casa LDL, colesterol e lipidograma no mesmo trecho: é o laudo, não lista.
+    tabela = ["LDL COLESTEROL", "COLESTEROL", "LDL"]
+    laudo = _resposta(("LDL COLESTEROL", 0.1, 0.2), ("130 mg/dL", 0.5, 0.2))
+    markdown, layout = _documento(laudo)
+    _, linhas_lista, _ = _linhas_e_ocorrencias(markdown, layout, "LDL", tabela)
+    assert linhas_lista == set()
+
+
+def test_linha_de_lista_vem_antes_da_pagina_de_lista():
+    # Quando a outra ocorrência é a lista do ASO, a linha na página do laudo ainda vem primeiro.
+    tabela = ["ACIDO MANDELICO", "CREATININA", "ACIDO HIPURICO", "CLINICO OCUPACIONAL"]
+    aso = _resposta(("Exames complementares", 0.1, 0.1), ("ACIDO MANDELICO 02/12/2026", 0.1, 0.2))
+    laudo = _resposta(("Resultado: 0,10 mg/L", 0.1, 0.3),
+                      ("Acido mandelico, creatinina e acido hipurico na mesma amostra", 0.1, 0.9))
+    markdown, layout = _documento(aso, laudo)
+    _, linhas_lista, ocorrencias = _linhas_e_ocorrencias(markdown, layout, "ACIDO MANDELICO", tabela)
+    assert linhas_lista
+    assert [o["pagina"] for o in ocorrencias] == [2, 1]
