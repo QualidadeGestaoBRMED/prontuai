@@ -111,6 +111,14 @@ async function mensagemDeErro(response: Response, padrao: string) {
 
 export default function UsersAdminPage() {
   const { data: session } = useSession();
+  // Com DEV_AUTH_BYPASS não existe sessão do NextAuth, mas o proxy chama o
+  // back-end do mesmo jeito (e lá vale o usuário de dev). Esperar por
+  // session.user.email deixava a lista presa no skeleton e os botões sem efeito
+  // em dev. Mesmo padrão de Auditoria e Clínicas; inerte em produção.
+  const bypassAuth =
+    process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true";
+  const temSessao = bypassAuth || !!session?.user?.email;
   // MANAGER pode gerenciar usuários, mas só atribui CHECKER (equipe) e SENDER (clínica)
   const { isAdmin: canAssignAdmin } = usePermissions();
   const cargosPermitidos: UserRole[] = canAssignAdmin
@@ -174,7 +182,7 @@ export default function UsersAdminPage() {
   };
 
   const fetchUsers = useCallback(async () => {
-    if (!session?.user?.email) return;
+    if (!temSessao) return;
 
     try {
       const response = await authFetch(API_ENDPOINTS.USERS);
@@ -189,10 +197,10 @@ export default function UsersAdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [session?.user?.email]);
+  }, [temSessao]);
 
   const fetchClinics = useCallback(async () => {
-    if (!session?.user?.email) return;
+    if (!temSessao) return;
 
     setLoadingClinics(true);
     try {
@@ -208,7 +216,7 @@ export default function UsersAdminPage() {
     } finally {
       setLoadingClinics(false);
     }
-  }, [session?.user?.email]);
+  }, [temSessao]);
 
   useEffect(() => {
     fetchUsers();
@@ -255,7 +263,7 @@ export default function UsersAdminPage() {
   };
 
   const handleCreateUser = async () => {
-    if (!session?.user?.email || !formEmail || !formName) {
+    if (!temSessao || !formEmail || !formName) {
       toast.error("Preencha todos os campos");
       return;
     }
@@ -327,7 +335,7 @@ export default function UsersAdminPage() {
   };
 
   const handleUpdateUser = async () => {
-    if (!session?.user?.email || !selectedUser) return;
+    if (!temSessao || !selectedUser) return;
 
     if (!cargoEdicao) {
       toast.error("Selecione o cargo do usuário");
@@ -376,7 +384,7 @@ export default function UsersAdminPage() {
     }
 
     // Se estiver ativando, executar diretamente
-    if (!session?.user?.email) return;
+    if (!temSessao) return;
 
     try {
       const response = await authFetch(API_ENDPOINTS.USER_BY_ID(user.id), {
@@ -400,7 +408,7 @@ export default function UsersAdminPage() {
   };
 
   const confirmDeactivate = async () => {
-    if (!session?.user?.email || !userToDeactivate) return;
+    if (!temSessao || !userToDeactivate) return;
 
     setDeactivating(true);
     try {
