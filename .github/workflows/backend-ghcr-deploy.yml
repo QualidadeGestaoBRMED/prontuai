@@ -241,7 +241,10 @@ jobs:
             cd "$DB_DEPLOY_DIR"
             # predeploy/: completo (com audit_logs) e fora do daily/, que o
             # dump de deploy enchia (25 de 53 diarios em 10/11/26).
-            BACKUP_CADENCE_OVERRIDE=predeploy ./script/backup_postgres.sh
+            # zstd:3 em vez do zstd:19 padrao do script: no 19 o dump de ~1 GB
+            # levava ~22 min na EC2 (2 nucleos) e segurava o deploy; no 3 sao
+            # poucos minutos, com arquivo ~30% maior (predeploy/ fica ~14 dias).
+            BACKUP_CADENCE_OVERRIDE=predeploy BACKUP_COMPRESS=zstd:3 ./script/backup_postgres.sh
             exit 0
           fi
 
