@@ -50,16 +50,17 @@ def test_medico_usa_a_conduta_e_nada_alem(monkeypatch):
     assert not _passa(auth, medico, (S, A, M))           # envio
 
 
-def test_conduta_e_de_admin_gestor_e_medico(monkeypatch):
+def test_conduta_e_de_admin_e_medico(monkeypatch):
+    """O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026)."""
     auth = carregar(monkeypatch, BancoFalso(), "app.core.auth")
-    assert set(auth.CONDUTA_ROLES) == {A, M, ME}
-    for outro in (CH, CU, S, V):
+    assert set(auth.CONDUTA_ROLES) == {A, ME}
+    for outro in (M, CH, CU, S, V):
         assert not _passa(auth, usuario("u", outro), auth.CONDUTA_ROLES)
 
 
-def test_gestor_contem_o_medico():
-    """Tudo o que o MEDICO acessa o MANAGER já acessa; somar os dois não acrescenta nada."""
-    assert ME in CARGOS_CONTIDOS[M]
+def test_gestor_nao_contem_o_medico():
+    """Desde a STC-1333 o Gestor não acessa a Conduta Médica; o ADMIN continua contendo tudo."""
+    assert ME not in CARGOS_CONTIDOS[M]
     assert ME in CARGOS_CONTIDOS[A]
 
 

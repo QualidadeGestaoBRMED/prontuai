@@ -29,7 +29,8 @@ export function papeisDoUsuario(user?: { role?: UserRole; roles?: UserRole[] } |
  */
 export const CARGOS_CONTIDOS: Partial<Record<UserRole, UserRole[]>> = {
   ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "FILIAL", "VIEWER"],
-  MANAGER: ["CHECKER", "SENDER", "FILIAL", "VIEWER", "MEDICO"],
+  // O MANAGER não contém o MEDICO desde a STC-1333: a Conduta Médica é só do Médico e do ADMIN.
+  MANAGER: ["CHECKER", "SENDER", "FILIAL", "VIEWER"],
   CHECKER: ["FILIAL"],
 };
 
@@ -53,7 +54,8 @@ export function temAlgumPapel(papeis: UserRole[], permitidos: UserRole[]): boole
  * Quem usa a tela Conduta Médica e ajusta as regras de conduta por empresa.
  * Espelho de `CONDUTA_ROLES` em back-end/app/core/auth.py. Mude as duas juntas.
  */
-export const CONDUTA_ROLES: UserRole[] = ["ADMIN", "MANAGER", "MEDICO"];
+// O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026).
+export const CONDUTA_ROLES: UserRole[] = ["ADMIN", "MEDICO"];
 
 export interface PermissionsHook {
   user: any;
@@ -68,7 +70,7 @@ export interface PermissionsHook {
   canCurateExams: boolean;
   /** Dashboard de indicadores: ADMIN sempre; o Gestor salvo se a gestão desmarcou (STC-1333). */
   canViewDashboard: boolean;
-  /** Tela Conduta Médica e regras de conduta por empresa: ADMIN, MANAGER e MEDICO — ver `CONDUTA_ROLES`. */
+  /** Tela Conduta Médica e regras de conduta por empresa: ADMIN e MEDICO — ver `CONDUTA_ROLES`. */
   canUseConduta: boolean;
   isChecker: boolean;
   isSender: boolean;

@@ -35,12 +35,13 @@ def origem_do_envio(monkeypatch):
     return v1_brmed._origem_do_envio
 
 
-@pytest.mark.parametrize("papeis", [(UserRole.MEDICO,), (UserRole.ADMIN,), (UserRole.MANAGER,)])
+@pytest.mark.parametrize("papeis", [(UserRole.MEDICO,), (UserRole.ADMIN,)])
 def test_quem_usa_a_conduta_envia_para_ela(origem_do_envio, papeis):
     assert origem_do_envio("medico", _usuario(*papeis)) == "medico"
 
 
-@pytest.mark.parametrize("papeis", [(UserRole.SENDER,), (UserRole.CHECKER, UserRole.SENDER)])
+# O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026).
+@pytest.mark.parametrize("papeis", [(UserRole.SENDER,), (UserRole.CHECKER, UserRole.SENDER), (UserRole.MANAGER,)])
 def test_clinica_nao_envia_para_a_conduta(origem_do_envio, papeis):
     with pytest.raises(HTTPException) as erro:
         origem_do_envio("medico", _usuario(*papeis))

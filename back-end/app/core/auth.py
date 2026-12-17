@@ -620,17 +620,18 @@ async def require_dashboard(
 # Quem usa a tela Conduta Médica (sugestão e decisão de conduta) e ajusta as
 # regras de conduta por empresa. Espelho em front-end/hooks/usePermissions.ts
 # (`CONDUTA_ROLES`): mude os dois juntos.
-CONDUTA_ROLES = (UserRole.ADMIN, UserRole.MANAGER, UserRole.MEDICO)
+# Desde a STC-1333 (17/12/2026) o Gestor não usa a Conduta Médica: é do Médico (e do Administrador).
+CONDUTA_ROLES = (UserRole.ADMIN, UserRole.MEDICO)
 
 
 async def require_conduta(
     request: Request,
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """Requer ADMIN, MANAGER ou MEDICO (ver `CONDUTA_ROLES`)."""
+    """Requer ADMIN ou MEDICO (ver `CONDUTA_ROLES`)."""
     return _exigir_papel(
         request, current_user, CONDUTA_ROLES,
-        "Apenas médicos ou gestores podem acessar a conduta",
+        "Apenas médicos ou administradores podem acessar a conduta",
     )
 
 

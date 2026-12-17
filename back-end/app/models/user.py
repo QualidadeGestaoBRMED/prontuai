@@ -76,10 +76,10 @@ PRECEDENCIA_PAPEIS = (
 # juntos — e ao dar acesso novo ao MANAGER, veja se ele passou a conter mais um.
 CARGOS_CONTIDOS: dict[UserRole, frozenset[UserRole]] = {
     UserRole.ADMIN: frozenset(UserRole) - {UserRole.ADMIN},
-    # O MANAGER contém o MEDICO: a tela Conduta Médica e as regras de conduta
-    # (`require_conduta` em core/auth.py) já são dele.
+    # O MANAGER não contém o MEDICO desde a STC-1333 (17/12/2026): a Conduta
+    # Médica (`require_conduta` em core/auth.py) é só do Médico e do ADMIN.
     UserRole.MANAGER: frozenset({
-        UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER, UserRole.FILIAL, UserRole.MEDICO,
+        UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER, UserRole.FILIAL,
     }),
     # Quem decide qualquer documento já decide os que enviou.
     UserRole.CHECKER: frozenset({UserRole.FILIAL}),

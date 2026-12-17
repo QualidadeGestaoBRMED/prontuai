@@ -138,7 +138,7 @@ def _origem_do_envio(origem: str | None, user: User) -> str | None:
         if not user.tem_papel(*CONDUTA_ROLES):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Apenas médicos ou gestores podem enviar documentos para a Conduta Médica.",
+                detail="Apenas médicos ou administradores podem enviar documentos para a Conduta Médica.",
             )
         return origem
     if not user.tem_papel(UserRole.SENDER, UserRole.ADMIN, UserRole.MANAGER):

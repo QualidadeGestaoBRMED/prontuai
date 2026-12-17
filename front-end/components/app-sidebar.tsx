@@ -99,7 +99,7 @@ const data = {
           title: "Conduta Médica",
           url: "/medico",
           icon: RiStethoscopeLine,
-          roles: ["ADMIN", "MANAGER", "MEDICO"],
+          roles: ["ADMIN", "MEDICO"],
         },
       ],
     },
@@ -129,6 +129,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       const temAnexarDaClinica = isManagement || roles.some((r) => ["ADMIN", "SENDER", "CURATOR"].includes(r));
       return roles.includes("MEDICO") && !temAnexarDaClinica;
     }
+    // A gestão vê todo o menu, menos a Conduta Médica, que é só de quem a usa (o Gestor saiu dela, STC-1333).
+    if (item.url === "/medico") return canUseConduta;
     if (isManagement) return true;
     if (!roles.length) return false;
     if (!item.roles || item.roles.length === 0) return true;
