@@ -47,9 +47,10 @@ logger = logging.getLogger(__name__)
 
 _SQL_PATH = os.path.join(os.path.dirname(__file__), "sql", "dashboard_indicadores.sql")
 
-# Seções que o dashboard consome. O resto do que a consulta devolve ('revisao',
-# 'extracao_dia' e 'exames', que alimentava a aba "Onde atuar", removida) é
-# descartado para não trafegar ~70 KB que ninguém lê.
+# Seções que o dashboard consome. A consulta devolvia também 'revisao',
+# 'extracao_dia' e 'exames' (a aba "Onde atuar", removida), que eram descartadas
+# aqui depois de custar ~40 s de cálculo; saíram da consulta na STC-1341. O filtro
+# fica para a consulta nunca mandar à tela uma seção que ela não espera.
 SECOES = ("periodo", "totais", "series", "acuracia", "clinicas")
 
 # Virada do dia: a partir daqui o número do dia anterior é considerado velho.
