@@ -93,18 +93,15 @@ doc AS (
     SELECT
         d.id, d.clinic_id, d.validation_status, d.created_at,
         (h.document_id IS NOT NULL OR rr.document_id IS NOT NULL) AS revisado,
-        CASE WHEN (p.payload #>> '{brmed_result,data_previsao_liberacao}')
-                  ~ '^\d{2}/\d{2}/\d{4}$'
-             THEN to_date(p.payload #>> '{brmed_result,data_previsao_liberacao}',
-                          'DD/MM/YYYY')
-        END AS previsao,
+        -- Coluna derivada do payload na gravação (`previsao_liberacao_do_payload`,
+        -- migration 013). Ler dela em vez de converter o `result_payload` inteiro
+        -- de cada documento para jsonb tirava ~20 s da consulta (STC-1341), e ela
+        -- aceita também a data em ISO que três documentos de 2025 trazem.
+        d.data_previsao_liberacao AS previsao,
         COALESCE(d.reviewed_at, d.updated_at)::date AS liberado_em
     FROM documents d
     LEFT JOIN humano h ON h.document_id = d.id
     LEFT JOIN reenvio_revisado rr ON rr.document_id = d.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN d.result_payload LIKE '{%'
-                              AND pg_input_is_valid(d.result_payload, 'jsonb')
-                         THEN d.result_payload::jsonb END AS payload) p
     -- Reenvio (migration 015) nao conta de novo: o original ja esta na base.
     -- Reenvio e o documento com `reenvio_de`, ligado a um anterior liberado ou
     -- ainda em revisao. O status 'reenvio' so existe nos gravados antes de
