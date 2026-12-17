@@ -292,8 +292,9 @@ async def create_clinic(
 
     A clínica é identificada por ID (UUID). Usuários SENDER são associados a ela posteriormente.
     """
-    # Sem credenciado do BRNET, só o ADMIN cadastra: contas internas e
-    # credenciado que não está na rede. O Gestor escolhe da lista.
+    # Sem credenciado do BRNET também cadastra (ADMIN e Gestor): contas internas
+    # e credenciado que ainda não está na rede publicada pela API. O vínculo
+    # pode ser feito depois, em Editar, quando ele entrar na lista.
     brnet_id = (clinic_data.brnet_id or "").strip() or None
     cidade, uf = clinic_data.city, clinic_data.state
     email = clinic_data.email
@@ -305,11 +306,6 @@ async def create_clinic(
         # E-mail: o digitado vence (o da rede pode estar desatualizado); vazio,
         # fica o do credenciado — é o que a tela avisa embaixo do campo.
         email = email or credenciado.email
-    elif not current_user.tem_papel(UserRole.ADMIN):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Escolha o credenciado do BRNET. Só administradores cadastram clínica sem vínculo.",
-        )
 
     try:
         logger.info(f"[CLINICS] Tentativa de criação: name={clinic_data.name}, cnpj={mask_identifier(clinic_data.cnpj)}, brnet_id={brnet_id}")

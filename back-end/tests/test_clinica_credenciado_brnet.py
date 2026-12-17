@@ -160,13 +160,12 @@ def editar(mod, cid, dados, quem):
     return asyncio.run(mod.update_clinic(clinic_id=cid, clinic_data=ClinicUpdate(**dados), current_user=quem))
 
 
-def test_gestor_nao_cadastra_sem_credenciado(monkeypatch):
+def test_gestor_cadastra_sem_credenciado(monkeypatch):
+    """Credenciado que ainda não está na rede publicada pela API (ex.: recém-credenciado)."""
     banco = BancoFalso()
     mod = carregar(monkeypatch, banco)
-    with pytest.raises(HTTPException) as exc:
-        criar(mod, {"name": "Clínica avulsa"}, GESTOR)
-    assert exc.value.status_code == 403
-    assert banco.criada is None
+    criar(mod, {"name": "PRESIDENTE PRUDENTE - SP - CLÍNICA NOVA", "email": "nova@clinica.com.br"}, GESTOR)
+    assert banco.criada["brnet_id"] is None
 
 
 def test_admin_cadastra_sem_credenciado(monkeypatch):
