@@ -113,6 +113,57 @@ _COM_RESPOSTA = and_(CondutaSugestaoModel.resposta.isnot(None),
                      func.jsonb_typeof(CondutaSugestaoModel.resposta) == "object")
 
 
+# DDL do startup sem fila de lock (17/12/2026). `ALTER TABLE ... ADD COLUMN IF NOT
+# EXISTS` pede ACCESS EXCLUSIVE antes de ver que a coluna já existe, e o
+# `CREATE INDEX IF NOT EXISTS` pede SHARE na tabela. Com um pg_dump rodando
+# (deploy ou backup diário), o ALTER esperava o dump inteiro, e todo SELECT em
+# `users` — toda requisição autenticada — entrava na fila atrás dele: em
+# 17/12 a produção ficou ~10 min fora por um script que só importou o
+# user_db durante o dump. Por isso o catálogo é consultado antes (sem lock na
+# tabela) e o DDL só roda quando falta de fato, com `lock_timeout` para nunca
+# segurar a fila por mais que alguns segundos.
+_DDL_ADD_COLUMN = re.compile(r"^\s*ALTER TABLE\s+(\w+)\s+ADD COLUMN IF NOT EXISTS\s+(\w+)", re.I)
+_DDL_CREATE_INDEX = re.compile(r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX IF NOT EXISTS\s+(\w+)", re.I)
+_DDL_ENUM_VALUE = re.compile(r"^\s*ALTER TYPE\s+(\w+)\s+ADD VALUE IF NOT EXISTS\s+'([^']+)'", re.I)
+DDL_LOCK_TIMEOUT = os.getenv("DDL_LOCK_TIMEOUT", "5s")
+
+
+def _ddl_ja_aplicado(connection, sql: str) -> bool:
+    """True quando o catálogo já tem o que o DDL idempotente criaria."""
+    m = _DDL_ADD_COLUMN.match(sql)
+    if m:
+        return bool(connection.execute(text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = :t AND column_name = :c"
+        ), {"t": m.group(1).lower(), "c": m.group(2).lower()}).scalar())
+    m = _DDL_CREATE_INDEX.match(sql)
+    if m:
+        return connection.execute(text("SELECT to_regclass(:i)"), {"i": m.group(1).lower()}).scalar() is not None
+    m = _DDL_ENUM_VALUE.match(sql)
+    if m:
+        return bool(connection.execute(text(
+            "SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid "
+            "WHERE t.typname = :t AND e.enumlabel = :v"
+        ), {"t": m.group(1).lower(), "v": m.group(2)}).scalar())
+    return False
+
+
+def executar_ddl_idempotente(connection, sql: str, *, em_transacao: bool = True) -> bool:
+    """Roda o DDL só se ele ainda falta. Devolve True se rodou.
+
+    Em transação (engine.begin()), o `SET LOCAL lock_timeout` vale só para ela.
+    Em autocommit (ALTER TYPE ... ADD VALUE), não há SET LOCAL: o valor de enum
+    não pede lock de tabela, e a checagem prévia já evita o comando no dia a dia.
+    """
+    if _ddl_ja_aplicado(connection, sql):
+        return False
+    if em_transacao:
+        connection.execute(text(f"SET LOCAL lock_timeout = '{DDL_LOCK_TIMEOUT}'"))
+    logger.info("[DDL] aplicando: %s", " ".join(sql.split())[:160])
+    connection.execute(text(sql))
+    return True
+
+
 class PostgresUserDatabase:
     """Implementação do banco de dados de usuários baseado em PostgreSQL."""
 
@@ -237,13 +288,13 @@ class PostgresUserDatabase:
                 text("SELECT 1 FROM pg_type WHERE typname = 'userrole'")
             ).scalar()
             if type_exists:
-                autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MANAGER'"))
-                autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'CURATOR'"))
+                executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MANAGER'", em_transacao=False)
+                executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'CURATOR'", em_transacao=False)
                 # Visualizador só do dashboard: a coluna `role` (papel principal)
                 # é o enum, e o principal de quem só tem VIEWER é VIEWER.
-                autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'VIEWER'"))
+                executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'VIEWER'", em_transacao=False)
                 # Médico: tela Conduta Médica e regras de conduta; pode ser o único cargo.
-                autocommit.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MEDICO'"))
+                executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MEDICO'", em_transacao=False)
 
     def _ensure_user_columns(self) -> None:
         """Garante a coluna `roles` (migration 012) antes de qualquer consulta a users.
@@ -255,7 +306,7 @@ class PostgresUserDatabase:
         Mesmo SQL da migration, idempotente.
         """
         with self.engine.begin() as connection:
-            connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS roles VARCHAR[]"))
+            executar_ddl_idempotente(connection, "ALTER TABLE users ADD COLUMN IF NOT EXISTS roles VARCHAR[]")
             connection.execute(text(
                 "UPDATE users SET roles = ARRAY[role::text] "
                 "WHERE roles IS NULL OR cardinality(roles) = 0"
@@ -264,70 +315,71 @@ class PostgresUserDatabase:
     def _ensure_document_columns(self) -> None:
         """Garante que colunas novas existam para documentos."""
         with self.engine.begin() as connection:
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_path VARCHAR"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS run_id VARCHAR"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS result_payload TEXT"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS result_payload_compact TEXT"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS approval_reason TEXT"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS rejection_reason TEXT"))
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_path VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS run_id VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS result_payload TEXT")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS result_payload_compact TEXT")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS approval_reason TEXT")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS rejection_reason TEXT")
             # Também na migration 010; repetido aqui pelo mesmo motivo do
             # archived_at abaixo: este método roda em todo startup.
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS rejection_codes JSONB"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS confidence_score DOUBLE PRECISION"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS quality_score DOUBLE PRECISION"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS mandatory_coverage DOUBLE PRECISION"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS exams_ocr TEXT[]"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS exams_brnet TEXT[]"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash VARCHAR"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS uploaded_by_user_email VARCHAR"))
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS patient_name VARCHAR"))
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS rejection_codes JSONB")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS confidence_score DOUBLE PRECISION")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS quality_score DOUBLE PRECISION")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS mandatory_coverage DOUBLE PRECISION")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS exams_ocr TEXT[]")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS exams_brnet TEXT[]")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS uploaded_by_user_email VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS patient_name VARCHAR")
             # Escrito pelo job de arquivamento, não pela app. Vai aqui além da
             # migration 007 porque este método roda em TODO startup: uma VPS que
             # suba com o banco atrás da migration ainda ganha a coluna, e sem
             # ela o endpoint de visualização não consegue diferenciar documento
             # arquivado (410, com caminho de recuperação) de arquivo perdido
             # por defeito (404).
-            connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_patient_name ON documents(patient_name)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_content_hash ON documents(content_hash)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_uploader_email ON documents(uploaded_by_user_email)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_reviewed_by ON documents(reviewed_by)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_documents_clinic_id ON documents(clinic_id)"))
+            executar_ddl_idempotente(connection, "ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_documents_patient_name ON documents(patient_name)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_documents_content_hash ON documents(content_hash)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_documents_uploader_email ON documents(uploaded_by_user_email)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_documents_reviewed_by ON documents(reviewed_by)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_documents_clinic_id ON documents(clinic_id)")
             # Índice parcial: só as linhas já arquivadas são consultadas, e são
             # a minoria. Mantém o índice pequeno e não pesa no INSERT do fluxo
             # normal, em que archived_at é sempre NULL.
-            connection.execute(text(
+            executar_ddl_idempotente(
+                connection,
                 "CREATE INDEX IF NOT EXISTS idx_documents_archived_at ON documents(archived_at) "
-                "WHERE archived_at IS NOT NULL"
-            ))
+                "WHERE archived_at IS NOT NULL",
+            )
 
     def _ensure_notification_columns(self) -> None:
         """Garante que colunas novas existam para notificações."""
         with self.engine.begin() as connection:
-            connection.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS metadata_json TEXT"))
-            connection.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id VARCHAR"))
-            connection.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_email VARCHAR"))
+            executar_ddl_idempotente(connection, "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS metadata_json TEXT")
+            executar_ddl_idempotente(connection, "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id VARCHAR")
+            executar_ddl_idempotente(connection, "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_email VARCHAR")
 
     def _ensure_audit_log_table(self) -> None:
         """Garante índices úteis para auditoria."""
         with self.engine.begin() as connection:
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_audit_logs_user_email ON audit_logs(user_email)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id ON audit_logs(request_id)"))
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_audit_logs_user_email ON audit_logs(user_email)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id ON audit_logs(request_id)")
 
     def _ensure_job_table(self) -> None:
         """Garante índices úteis para jobs."""
         with self.engine.begin() as connection:
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at)"))
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at)")
 
     def _ensure_maintenance_table(self) -> None:
         """Garante índices úteis para janelas de manutenção."""
         with self.engine.begin() as connection:
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_maintenance_status ON maintenance_windows(status)"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_maintenance_starts_at ON maintenance_windows(starts_at)"))
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_maintenance_status ON maintenance_windows(status)")
+            executar_ddl_idempotente(connection, "CREATE INDEX IF NOT EXISTS idx_maintenance_starts_at ON maintenance_windows(starts_at)")
 
     # =============== MÉTODOS DE NOTIFICAÇÃO ===============
 
