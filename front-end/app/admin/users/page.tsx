@@ -20,26 +20,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Lock } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { authFetch } from "@/lib/auth-fetch";
+import { papeisDoUsuario, usePermissions, type UserRole } from "@/hooks/usePermissions";
 import {
-  PRECEDENCIA_PAPEIS,
-  cargoQueContem,
-  papeisDoUsuario,
-  semCargosContidos,
-  usePermissions,
-  type UserRole,
-} from "@/hooks/usePermissions";
+  CARGOS_INTERNOS,
+  DicaDoEmail,
+  FormularioAcesso,
+  ROTULO_CARGO,
+  tipoDoEmail,
+  type TipoConta,
+} from "@/components/usuarios/formulario-acesso";
 
 interface User {
   id: string;
@@ -50,6 +44,8 @@ interface User {
   roles?: UserRole[];
   clinic_id?: string | null;
   is_active: boolean;
+  /** Gestor vê o dashboard (padrão true). */
+  ver_dashboard?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -62,31 +58,7 @@ interface Clinic {
   is_active: boolean;
 }
 
-const roleLabels: Record<UserRole, string> = {
-  ADMIN: "Administrador",
-  MANAGER: "Gestor",
-  // Rótulo de exibição. O identificador (CURATOR) vive no enum do Postgres e
-  // não acompanha mudanças de nome — trocar o texto aqui basta.
-  CURATOR: "Saúde",
-  MEDICO: "Médico",
-  CHECKER: "Checador",
-  SENDER: "Enviador",
-  FILIAL: "Filial",
-  VIEWER: "Visualizador",
-};
-
-// Sem o "Apenas" de antes: com cargos somados, cada linha diz o que o cargo
-// ACRESCENTA, e "apenas checagem" ao lado de "envio" marcado se contradizia.
-const roleDescriptions: Record<UserRole, string> = {
-  ADMIN: "Acesso total + gerenciar usuários",
-  MANAGER: "Gerencia clínicas e usuários",
-  CURATOR: "Catálogo de exames",
-  MEDICO: "Conduta Médica e critérios de aptidão por empresa",
-  CHECKER: "Checagem de documentos",
-  SENDER: "Envio de documentos de uma clínica",
-  FILIAL: "Aprova os documentos que enviou (inclui Enviador)",
-  VIEWER: "Dashboard de indicadores",
-};
+const roleLabels = ROTULO_CARGO;
 
 const roleBadges: Record<UserRole, string> = {
   ADMIN: "bg-purple-100 text-purple-800",
@@ -100,8 +72,32 @@ const roleBadges: Record<UserRole, string> = {
 };
 
 // Espelho de `PAPEIS_DO_GESTOR` em back-end/app/api/v1/users.py: o que o
-// MANAGER pode atribuir, em qualquer combinação, e quem ele pode editar.
+// MANAGER pode atribuir e quem ele pode editar.
 const PAPEIS_DO_GESTOR: UserRole[] = ["CHECKER", "SENDER"];
+
+/** Os papéis que vão ao servidor: a Filial é SENDER + FILIAL (FILIAL não existe sem o SENDER). */
+function papeisDoCargo(cargo: UserRole): UserRole[] {
+  return cargo === "FILIAL" ? ["SENDER", "FILIAL"] : [cargo];
+}
+
+/** O cargo gravado: conta de clínica é Enviador ou Filial; a interna, o escolhido. */
+function cargoFinal(tipo: TipoConta | null, cargo: UserRole | null): UserRole | null {
+  if (tipo === "clinica") return cargo === "FILIAL" ? "FILIAL" : "SENDER";
+  if (tipo === "interna" && cargo && cargo !== "SENDER") return cargo;
+  return null;
+}
+
+/**
+ * O tipo de conta com que o "Editar" abre: pelo que a conta É hoje, não pelo
+ * domínio. Quem tem Enviador abre como clínica (inclusive as contas gravadas
+ * com Checador + Enviador); quem tem cargo interno, como equipe.
+ */
+function tipoInicial(user: User): TipoConta | null {
+  const papeis = papeisDoUsuario(user);
+  if (papeis.includes("SENDER")) return "clinica";
+  if (papeis.some((c) => CARGOS_INTERNOS.includes(c))) return "interna";
+  return tipoDoEmail(user.email);
+}
 
 /** O corpo de erro do back, que é JSON nos erros de negócio e texto num 500. */
 async function mensagemDeErro(response: Response, padrao: string) {
@@ -113,128 +109,13 @@ async function mensagemDeErro(response: Response, padrao: string) {
   }
 }
 
-/**
- * Caixas de marcar dos cargos. O MANAGER só vê os que pode atribuir — os
- * outros nem aparecem, porque o servidor recusaria.
- *
- * Cargo que outro marcado já contém aparece marcado e travado, com o nome de
- * quem o contém, e sai da lista: o servidor também recusaria a combinação.
- */
-function SeletorCargos({
-  idPrefixo,
-  value,
-  onChange,
-  podeTodos,
-}: {
-  idPrefixo: string;
-  value: UserRole[];
-  onChange: (papeis: UserRole[]) => void;
-  podeTodos: boolean;
-}) {
-  const opcoes = podeTodos ? PRECEDENCIA_PAPEIS : PRECEDENCIA_PAPEIS.filter((p) => PAPEIS_DO_GESTOR.includes(p));
-  // Filial não existe sem Enviador (o servidor recusa): marcar uma traz o outro,
-  // e desmarcar o Enviador leva a Filial junto.
-  const alternar = (papel: UserRole, marcado: boolean) =>
-    onChange(
-      marcado
-        ? semCargosContidos([
-            ...value.filter((p) => p !== papel && !(papel === "FILIAL" && p === "SENDER")),
-            papel,
-            ...(papel === "FILIAL" ? (["SENDER"] as UserRole[]) : []),
-          ])
-        : value.filter((p) => p !== papel && !(papel === "SENDER" && p === "FILIAL")),
-    );
-
-  return (
-    <div>
-      <Label>Cargos</Label>
-      <div className="mt-2 divide-y rounded-md border">
-        {opcoes.map((papel) => {
-          const contidoEm = cargoQueContem(papel, value);
-          return (
-            <label
-              key={papel}
-              htmlFor={`${idPrefixo}-${papel}`}
-              className={`flex items-start gap-3 px-3 py-2.5 ${
-                contidoEm ? "cursor-not-allowed bg-gray-50" : "cursor-pointer hover:bg-gray-50"
-              }`}
-            >
-              <Checkbox
-                id={`${idPrefixo}-${papel}`}
-                checked={contidoEm ? true : value.includes(papel)}
-                disabled={!!contidoEm}
-                onCheckedChange={(v) => alternar(papel, v === true)}
-                className="mt-0.5"
-              />
-              <div>
-                <div className={`text-sm font-medium ${contidoEm ? "text-gray-500" : ""}`}>
-                  {roleLabels[papel]}
-                </div>
-                <div className="text-xs text-gray-500">
-                  {contidoEm ? `Já incluído em ${roleLabels[contidoEm]}` : roleDescriptions[papel]}
-                </div>
-              </div>
-            </label>
-          );
-        })}
-      </div>
-      <p className="mt-1 text-xs text-gray-500">
-        Marque um ou mais. O acesso do usuário é a soma dos cargos marcados.
-      </p>
-    </div>
-  );
-}
-
-function SeletorClinica({
-  value,
-  onChange,
-  clinics,
-  loading,
-}: {
-  value: string;
-  onChange: (id: string) => void;
-  clinics: Clinic[];
-  loading: boolean;
-}) {
-  return (
-    <div>
-      <Label htmlFor="clinic">Clínica *</Label>
-      <Select value={value} onValueChange={onChange} disabled={loading}>
-        <SelectTrigger>
-          <SelectValue placeholder={loading ? "Carregando..." : "Selecione uma clínica"} />
-        </SelectTrigger>
-        <SelectContent>
-          {clinics.length === 0 ? (
-            <div className="px-2 py-3 text-sm text-gray-500 text-center">
-              Nenhuma clínica disponível
-            </div>
-          ) : (
-            clinics.map((clinic) => (
-              <SelectItem key={clinic.id} value={clinic.id}>
-                <div>
-                  <div className="font-medium">{clinic.name}</div>
-                  {clinic.cnpj && (
-                    <div className="text-xs text-gray-500">
-                      CNPJ: {clinic.cnpj}
-                    </div>
-                  )}
-                </div>
-              </SelectItem>
-            ))
-          )}
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-gray-500 mt-1">
-        Quem tem o cargo de Enviador precisa estar vinculado a uma clínica
-      </p>
-    </div>
-  );
-}
-
 export default function UsersAdminPage() {
   const { data: session } = useSession();
-  // MANAGER pode gerenciar usuários, mas só atribui roles CHECKER/SENDER
+  // MANAGER pode gerenciar usuários, mas só atribui CHECKER (equipe) e SENDER (clínica)
   const { isAdmin: canAssignAdmin } = usePermissions();
+  const cargosPermitidos: UserRole[] = canAssignAdmin
+    ? CARGOS_INTERNOS
+    : CARGOS_INTERNOS.filter((c) => PAPEIS_DO_GESTOR.includes(c));
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -253,7 +134,14 @@ export default function UsersAdminPage() {
   // Estados do formulário
   const [formEmail, setFormEmail] = useState("");
   const [formName, setFormName] = useState("");
-  const [formRoles, setFormRoles] = useState<UserRole[]>(["CHECKER"]);
+  // Nenhum cargo marcado ao abrir: o Checador pré-marcado é o que fez contas de
+  // clínica saírem com leitura de todas as clínicas (STC-1333).
+  const [formCargo, setFormCargo] = useState<UserRole | null>(null);
+  // null = segue a sugestão do domínio do e-mail.
+  const [formTipo, setFormTipo] = useState<TipoConta | null>(null);
+  const [formConfirmado, setFormConfirmado] = useState(false);
+  // Checkbox "Ver o dashboard" do Gestor. null = padrão (vê).
+  const [formVerDashboard, setFormVerDashboard] = useState<boolean | null>(null);
   const [formClinicId, setFormClinicId] = useState("");
   const [emailError, setEmailError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -275,6 +163,9 @@ export default function UsersAdminPage() {
   const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setFormEmail(value);
+    // E-mail novo, sugestão nova: a troca de tipo e a confirmação valiam para o anterior.
+    setFormTipo(null);
+    setFormConfirmado(false);
     if (value) {
       validateEmail(value);
     } else {
@@ -329,7 +220,39 @@ export default function UsersAdminPage() {
     }
   }, [createModalOpen, editModalOpen, fetchClinics]);
 
-  const temEnviador = formRoles.includes("SENDER");
+  const sugeridoNovo = emailError ? null : tipoDoEmail(formEmail);
+  const tipoNovo = sugeridoNovo === null ? null : formTipo ?? sugeridoNovo;
+  const sugeridoEdicao = selectedUser ? tipoDoEmail(selectedUser.email) : null;
+  const tipoEdicao = formTipo ?? sugeridoEdicao;
+  const cargoNovo = cargoFinal(tipoNovo, formCargo);
+  const cargoEdicao = cargoFinal(tipoEdicao, formCargo);
+  // E-mail de fora como equipe interna só sai com a confirmação marcada (o servidor também exige).
+  const faltaConfirmarNovo = sugeridoNovo === "clinica" && tipoNovo === "interna" && !formConfirmado;
+  const faltaConfirmarEdicao = sugeridoEdicao === "clinica" && tipoEdicao === "interna" && !formConfirmado;
+
+  const verDashboardEfetivo = formVerDashboard ?? true;
+  // Trocar o cargo volta o checkbox ao padrão.
+  const escolherCargo = (cargo: UserRole) => {
+    setFormCargo(cargo);
+    setFormVerDashboard(null);
+  };
+
+  /** Campos comuns ao criar e ao editar: o checkbox do Gestor (só o ADMIN muda) e a confirmação. */
+  const extrasDoCargo = (cargo: UserRole, tipo: TipoConta | null, sugerido: TipoConta | null) => ({
+    ...(canAssignAdmin && cargo === "MANAGER" ? { ver_dashboard: verDashboardEfetivo } : {}),
+    ...(sugerido === "clinica" && tipo === "interna" ? { confirmar_acesso_interno: formConfirmado } : {}),
+  });
+
+  const limparFormulario = () => {
+    setFormEmail("");
+    setFormName("");
+    setFormCargo(null);
+    setFormTipo(null);
+    setFormConfirmado(false);
+    setFormVerDashboard(null);
+    setFormClinicId("");
+    setEmailError("");
+  };
 
   const handleCreateUser = async () => {
     if (!session?.user?.email || !formEmail || !formName) {
@@ -337,14 +260,13 @@ export default function UsersAdminPage() {
       return;
     }
 
-    if (formRoles.length === 0) {
-      toast.error("Selecione pelo menos um cargo");
+    if (!cargoNovo) {
+      toast.error("Selecione o cargo do usuário");
       return;
     }
 
-    // Validar clínica para quem tem SENDER
-    if (temEnviador && !formClinicId) {
-      toast.error("Selecione uma clínica para quem tem o cargo de Enviador");
+    if ((cargoNovo === "SENDER" || cargoNovo === "FILIAL") && !formClinicId) {
+      toast.error("Selecione a clínica vinculada");
       return;
     }
 
@@ -362,14 +284,17 @@ export default function UsersAdminPage() {
         name: string;
         roles: UserRole[];
         clinic_id?: string;
+        ver_dashboard?: boolean;
+        confirmar_acesso_interno?: boolean;
       } = {
         email: formEmail,
         name: formName,
-        roles: formRoles,
+        roles: papeisDoCargo(cargoNovo),
+        ...extrasDoCargo(cargoNovo, tipoNovo, sugeridoNovo),
       };
 
-      // Adicionar clinic_id apenas para quem tem SENDER
-      if (temEnviador) {
+      // A clínica vai só para conta de clínica (Enviador)
+      if (cargoNovo === "SENDER" || cargoNovo === "FILIAL") {
         body.clinic_id = formClinicId;
       }
 
@@ -390,11 +315,7 @@ export default function UsersAdminPage() {
 
       toast.success("Usuário criado com sucesso!");
       setCreateModalOpen(false);
-      setFormEmail("");
-      setFormName("");
-      setFormRoles(["CHECKER"]);
-      setFormClinicId("");
-      setEmailError("");
+      limparFormulario();
       fetchUsers();
     } catch (error) {
       console.error("Erro:", error);
@@ -408,12 +329,12 @@ export default function UsersAdminPage() {
   const handleUpdateUser = async () => {
     if (!session?.user?.email || !selectedUser) return;
 
-    if (formRoles.length === 0) {
-      toast.error("Selecione pelo menos um cargo");
+    if (!cargoEdicao) {
+      toast.error("Selecione o cargo do usuário");
       return;
     }
-    if (temEnviador && !formClinicId) {
-      toast.error("Selecione uma clínica para quem tem o cargo de Enviador");
+    if ((cargoEdicao === "SENDER" || cargoEdicao === "FILIAL") && !formClinicId) {
+      toast.error("Selecione a clínica vinculada");
       return;
     }
 
@@ -425,11 +346,12 @@ export default function UsersAdminPage() {
         },
         body: JSON.stringify({
           name: formName,
-          roles: formRoles,
+          roles: papeisDoCargo(cargoEdicao),
+          ...extrasDoCargo(cargoEdicao, tipoEdicao, sugeridoEdicao),
           is_active: selectedUser.is_active,
           // Sem SENDER a clínica não vai: se ele tinha e perdeu o cargo, o
           // back-end tira a clínica junto.
-          ...(temEnviador ? { clinic_id: formClinicId } : {}),
+          ...(cargoEdicao === "SENDER" || cargoEdicao === "FILIAL" ? { clinic_id: formClinicId } : {}),
         }),
       });
 
@@ -509,9 +431,17 @@ export default function UsersAdminPage() {
   const openEditModal = (user: User) => {
     setSelectedUser(user);
     setFormName(user.name);
-    // Quem foi gravado antes da regra (ex.: Gestor + Visualizador) abre já
-    // sem o cargo contido, e salvar o tira de vez.
-    setFormRoles(semCargosContidos(papeisDoUsuario(user)));
+    // Conta gravada com dois cargos (19/10–17/12/2026) abre com um só; o
+    // formulário avisa, e salvar grava esse.
+    const tipo = tipoInicial(user);
+    setFormTipo(tipo);
+    setFormCargo(
+      tipo === "clinica"
+        ? papeisDoUsuario(user).includes("FILIAL") ? "FILIAL" : "SENDER"
+        : papeisDoUsuario(user).find((c) => CARGOS_INTERNOS.includes(c)) ?? null,
+    );
+    setFormConfirmado(false);
+    setFormVerDashboard(papeisDoUsuario(user).includes("MANAGER") && user.ver_dashboard === false ? false : null);
     setFormClinicId(user.clinic_id ?? "");
     setEditModalOpen(true);
   };
@@ -538,7 +468,10 @@ export default function UsersAdminPage() {
                 </p>
               </div>
               <Button
-                onClick={() => setCreateModalOpen(true)}
+                onClick={() => {
+                  limparFormulario();
+                  setCreateModalOpen(true);
+                }}
                 className="hover:scale-105 transition-transform"
               >
                 + Novo Usuário
@@ -556,7 +489,7 @@ export default function UsersAdminPage() {
                       Email
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                      Cargos
+                      Cargo
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                       Status
@@ -616,6 +549,11 @@ export default function UsersAdminPage() {
                                 {roleLabels[papel]}
                               </span>
                             ))}
+                            {papeisDoUsuario(user).includes("MANAGER") && user.ver_dashboard === false && (
+                              <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">
+                                Sem dashboard
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
@@ -664,56 +602,66 @@ export default function UsersAdminPage() {
         </SidebarInset>
 
         {/* Create User Modal */}
-        <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
-          <DialogContent>
+        <Dialog
+          open={createModalOpen}
+          onOpenChange={(aberto) => {
+            setCreateModalOpen(aberto);
+            if (!aberto) limparFormulario();
+          }}
+        >
+          <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Novo Usuário</DialogTitle>
-              <DialogDescription>
-                Adicione um novo usuário ao sistema
-              </DialogDescription>
+              <DialogTitle>Novo usuário</DialogTitle>
+              <DialogDescription>O e-mail sugere se a conta é da equipe BR MED ou de uma clínica</DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4">
-              <div>
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="usuario@example.com"
-                  value={formEmail}
-                  onChange={handleEmailChange}
-                  className={emailError ? "border-red-500" : ""}
-                />
-                {emailError && (
-                  <p className="text-xs text-red-500 mt-1">{emailError}</p>
-                )}
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="email">E-mail</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="usuario@dominio.com.br"
+                    value={formEmail}
+                    onChange={handleEmailChange}
+                    className={emailError ? "border-red-500" : ""}
+                  />
+                  {emailError ? (
+                    <p className="text-xs text-red-500 mt-1">{emailError}</p>
+                  ) : (
+                    <DicaDoEmail tipo={sugeridoNovo} />
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="name">Nome</Label>
+                  <Input
+                    id="name"
+                    placeholder={tipoNovo === "clinica" ? "CIDADE - UF - CLÍNICA" : "Nome completo"}
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                  />
+                </div>
               </div>
 
-              <div>
-                <Label htmlFor="name">Nome</Label>
-                <Input
-                  id="name"
-                  placeholder="Nome completo"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                />
-              </div>
-
-              <SeletorCargos
-                idPrefixo="novo-cargo"
-                value={formRoles}
-                onChange={setFormRoles}
-                podeTodos={canAssignAdmin}
+              <FormularioAcesso
+                tipoSugerido={sugeridoNovo}
+                tipo={tipoNovo}
+                onTipo={setFormTipo}
+                confirmadoExterno={formConfirmado}
+                onConfirmadoExterno={setFormConfirmado}
+                verDashboard={verDashboardEfetivo}
+                onVerDashboard={setFormVerDashboard}
+                podeMudarDashboard={canAssignAdmin}
+                podeFilial={canAssignAdmin}
+                cargo={formCargo}
+                onCargo={escolherCargo}
+                cargosPermitidos={cargosPermitidos}
+                clinicId={formClinicId}
+                onClinica={setFormClinicId}
+                clinicas={clinics}
+                carregandoClinicas={loadingClinics}
               />
-
-              {temEnviador && (
-                <SeletorClinica
-                  value={formClinicId}
-                  onChange={setFormClinicId}
-                  clinics={clinics}
-                  loading={loadingClinics}
-                />
-              )}
             </div>
 
             <DialogFooter>
@@ -721,8 +669,7 @@ export default function UsersAdminPage() {
                 variant="outline"
                 onClick={() => {
                   setCreateModalOpen(false);
-                  setEmailError("");
-                  setFormClinicId("");
+                  limparFormulario();
                 }}
                 disabled={creating}
               >
@@ -735,11 +682,12 @@ export default function UsersAdminPage() {
                   !!emailError ||
                   !formEmail ||
                   !formName ||
-                  formRoles.length === 0 ||
-                  (temEnviador && !formClinicId)
+                  !cargoNovo ||
+                  faltaConfirmarNovo ||
+                  ((cargoNovo === "SENDER" || cargoNovo === "FILIAL") && !formClinicId)
                 }
               >
-                {creating ? "Criando..." : "Criar Usuário"}
+                {creating ? "Criando..." : "Criar usuário"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -747,44 +695,47 @@ export default function UsersAdminPage() {
 
         {/* Edit User Modal */}
         <Dialog open={editModalOpen} onOpenChange={setEditModalOpen}>
-          <DialogContent>
+          <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Editar Usuário</DialogTitle>
-              <DialogDescription>
-                Atualize as informações do usuário
-              </DialogDescription>
+              <DialogTitle>Editar usuário</DialogTitle>
+              <DialogDescription>Atualize os dados de acesso deste usuário</DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4">
-              <div>
-                <Label>Email</Label>
-                <Input value={selectedUser?.email || ""} disabled />
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label>E-mail</Label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                    <Input value={selectedUser?.email || ""} disabled className="pl-8" />
+                  </div>
+                  <DicaDoEmail tipo={sugeridoEdicao} />
+                </div>
+                <div>
+                  <Label htmlFor="edit-name">Nome</Label>
+                  <Input id="edit-name" value={formName} onChange={(e) => setFormName(e.target.value)} />
+                </div>
               </div>
 
-              <div>
-                <Label htmlFor="edit-name">Nome</Label>
-                <Input
-                  id="edit-name"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                />
-              </div>
-
-              <SeletorCargos
-                idPrefixo="editar-cargo"
-                value={formRoles}
-                onChange={setFormRoles}
-                podeTodos={canAssignAdmin}
+              <FormularioAcesso
+                tipoSugerido={sugeridoEdicao}
+                tipo={tipoEdicao}
+                onTipo={setFormTipo}
+                confirmadoExterno={formConfirmado}
+                onConfirmadoExterno={setFormConfirmado}
+                verDashboard={verDashboardEfetivo}
+                onVerDashboard={setFormVerDashboard}
+                podeMudarDashboard={canAssignAdmin}
+                podeFilial={canAssignAdmin}
+                cargo={formCargo}
+                onCargo={escolherCargo}
+                cargosPermitidos={cargosPermitidos}
+                clinicId={formClinicId}
+                onClinica={setFormClinicId}
+                clinicas={clinics}
+                carregandoClinicas={loadingClinics}
+                cargosAtuais={selectedUser ? papeisDoUsuario(selectedUser) : undefined}
               />
-
-              {temEnviador && (
-                <SeletorClinica
-                  value={formClinicId}
-                  onChange={setFormClinicId}
-                  clinics={clinics}
-                  loading={loadingClinics}
-                />
-              )}
             </div>
 
             <DialogFooter>
@@ -793,9 +744,9 @@ export default function UsersAdminPage() {
               </Button>
               <Button
                 onClick={handleUpdateUser}
-                disabled={formRoles.length === 0 || (temEnviador && !formClinicId)}
+                disabled={!cargoEdicao || faltaConfirmarEdicao || ((cargoEdicao === "SENDER" || cargoEdicao === "FILIAL") && !formClinicId)}
               >
-                Salvar
+                Salvar alterações
               </Button>
             </DialogFooter>
           </DialogContent>
