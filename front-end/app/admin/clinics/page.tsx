@@ -107,8 +107,8 @@ export default function ClinicsAdminPage() {
 
   // Vínculo com o credenciado do BRNET, só na criação: o nome sugere os
   // credenciados conforme a digitação, e escolher uma sugestão é o que vincula.
-  // Nome digitado sem escolher fica sem vínculo — permitido só ao ADMIN (contas
-  // internas, credenciado fora da rede); o back-end recusa o Gestor com 403.
+  // Nome digitado sem escolher fica sem vínculo (contas internas, credenciado
+  // que ainda não está na rede); o vínculo pode ser feito depois, em Editar.
   const [credenciados, setCredenciados] = useState<CredenciadoBrnet[]>([]);
   const [carregandoCredenciados, setCarregandoCredenciados] = useState(false);
   const [erroCredenciados, setErroCredenciados] = useState<string | null>(null);
@@ -244,10 +244,6 @@ export default function ClinicsAdminPage() {
   const handleCreateClinic = async () => {
     if (!session?.user?.email || !formName || (!formEmail && !emailBrnet)) {
       toast.error("Preencha todos os campos");
-      return;
-    }
-    if (!ehAdmin && !formBrnetId) {
-      toast.error("Escolha a clínica na lista da rede credenciada do BRNET");
       return;
     }
 
@@ -551,9 +547,8 @@ export default function ClinicsAdminPage() {
                   )
                 ) : formName.trim() ? (
                   <p className="text-xs text-gray-500">
-                    {ehAdmin
-                      ? "Sem vínculo com o BRNET — escolha um nome da lista ou siga assim para conta interna ou credenciado fora da rede."
-                      : "Escolha a clínica na lista da rede credenciada do BRNET."}
+                    Sem vínculo com o BRNET — escolha um nome da lista ou siga assim se a clínica ainda não
+                    aparece na rede credenciada. O vínculo pode ser feito depois, em Editar.
                   </p>
                 ) : null}
               </div>
@@ -606,8 +601,7 @@ export default function ClinicsAdminPage() {
                   creating ||
                   !!emailError ||
                   (!formEmail && !emailBrnet) ||
-                  !formName.trim() ||
-                  (!ehAdmin && !formBrnetId)
+                  !formName.trim()
                 }
               >
                 {creating ? "Criando..." : "Criar Clínica"}
