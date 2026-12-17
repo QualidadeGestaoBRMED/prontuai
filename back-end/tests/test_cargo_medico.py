@@ -45,7 +45,8 @@ def test_medico_usa_a_conduta_e_nada_alem(monkeypatch):
     assert not _passa(auth, medico, (CH, A, M))          # aprovar/rejeitar na Checagem
     assert not _passa(auth, medico, (A, CU))             # catálogo de exames
     assert not _passa(auth, medico, (A, M))              # gestão
-    assert not _passa(auth, medico, auth.DASHBOARD_ROLES)
+    from app.models.user import pode_ver_dashboard
+    assert not pode_ver_dashboard(medico)                # dashboard só com o checkbox (STC-1333)
     assert not _passa(auth, medico, (S, A, M))           # envio
 
 

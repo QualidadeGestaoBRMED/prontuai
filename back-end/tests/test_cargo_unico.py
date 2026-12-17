@@ -161,6 +161,70 @@ def test_email_br_med_pode_ser_conta_de_clinica(monkeypatch):
     assert banco.criado["clinic_id"] == "c1"
 
 
+# ── dashboard pelo checkbox (o Visualizador saiu) ───────────────────────────
+
+M, A, ME = UserRole.MANAGER, UserRole.ADMIN, UserRole.MEDICO
+
+
+@pytest.mark.parametrize("papeis, definido, pode", [
+    ([M], None, True),     # Gestor vê por padrão
+    ([M], False, False),   # checkbox desmarcado
+    ([A], None, True),     # Administrador sempre vê
+    ([A], False, True),    # e não tem checkbox: o valor é ignorado
+    ([CH], True, False),   # os outros cargos não veem, nem com valor gravado
+    ([ME], True, False),
+    ([S], True, False),    # conta de clínica nunca
+    ([V], None, False),    # o Visualizador saiu
+])
+def test_quem_ve_o_dashboard(papeis, definido, pode):
+    from app.models.user import pode_ver_dashboard
+    assert pode_ver_dashboard(conta("u", "u@grupobrmed.com.br", *papeis), definido) is pode
+
+
+def test_rota_do_dashboard_segue_o_checkbox(monkeypatch):
+    """O token não sabe do checkbox: a guarda consulta o banco a cada acesso."""
+    import asyncio
+    banco = BancoFalso()
+    banco.definir_dashboard("g", False, autor="admin@grupobrmed.com.br")
+    auth = carregar(monkeypatch, banco, "app.core.auth")
+    entrar = lambda u: asyncio.run(auth.require_dashboard(request=None, current_user=u))  # noqa: E731
+    assert recusa(lambda: entrar(conta("g", "g@grupobrmed.com.br", M))).status_code == 403
+    assert recusa(lambda: entrar(conta("c", "c@grupobrmed.com.br", CH))).status_code == 403
+    assert entrar(conta("a", "a@grupobrmed.com.br", A)).id == "a"
+    assert entrar(conta("g2", "g2@grupobrmed.com.br", M)).id == "g2"
+
+
+def test_gestao_grava_o_checkbox_do_gestor(monkeypatch):
+    banco = BancoFalso([conta("gestor", "g@grupobrmed.com.br", M), conta("checador", "c@grupobrmed.com.br", CH)])
+    users = carregar(monkeypatch, banco, "app.api.v1.users")
+    novo = criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["MANAGER"], "ver_dashboard": False}, ADMIN)
+    assert banco.dashboard["novo"] == (False, "admin@grupobrmed.com.br")  # quem mudou fica gravado
+    assert novo.ver_dashboard is False
+    editado = editar(users, "gestor", {"ver_dashboard": False}, ADMIN)
+    assert banco.dashboard["gestor"][0] is False
+    editar(users, "gestor", {"name": "outro"}, ADMIN)
+    assert banco.dashboard["gestor"][0] is False  # editar sem o campo não mexe
+    # Fora do Gestor o checkbox não existe: nada é gravado.
+    checador = editar(users, "checador", {"ver_dashboard": True}, ADMIN)
+    assert "checador" not in banco.dashboard and checador.ver_dashboard is False
+    criar(users, {"email": "x@grupobrmed.com.br", "name": "x", "roles": ["CURATOR"], "ver_dashboard": True}, ADMIN)
+    assert set(banco.dashboard) == {"novo", "gestor"}
+
+
+def test_so_o_admin_muda_o_dashboard(monkeypatch):
+    banco = BancoFalso([conta("alvo", "c@grupobrmed.com.br", CH)])
+    users = carregar(monkeypatch, banco, "app.api.v1.users")
+    assert recusa(editar, users, "alvo", {"ver_dashboard": True}, GESTOR).status_code == 403
+    assert banco.dashboard == {}
+
+
+def test_cargo_visualizador_nao_e_mais_atribuido(monkeypatch):
+    banco = BancoFalso([conta("alvo", "c@grupobrmed.com.br", CH)])
+    users = carregar(monkeypatch, banco, "app.api.v1.users")
+    assert recusa(criar, users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["VIEWER"]}, ADMIN).status_code == 400
+    assert recusa(editar, users, "alvo", {"roles": ["VIEWER"]}, ADMIN).status_code == 400
+
+
 # ── Filial (staging) ─────────────────────────────────────────────────────────
 
 F = UserRole.FILIAL

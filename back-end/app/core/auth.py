@@ -9,7 +9,7 @@ from typing import Optional, List, Any
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.models.user import User, TokenData, UserRole
+from app.models.user import User, TokenData, UserRole, pode_ver_dashboard
 from app.core.database import user_db
 from app.core.config import settings
 from app.core.logging import set_user_context
@@ -593,24 +593,27 @@ async def require_document_reader(
 # regra em `usePermissions.canViewDashboard`, e as duas precisam andar juntas.
 # VIEWER é o cargo que existe só para isto — somado a outro (ex.: CHECKER +
 # VIEWER), dá os indicadores sem dar a gestão.
-DASHBOARD_ROLES = (UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-
-
 async def require_dashboard(
     request: Request,
     current_user: User = Depends(get_current_user),
 ) -> User:
     """
-    Requer um papel com acesso ao dashboard de indicadores.
+    Requer acesso ao dashboard de indicadores.
 
-    A guarda é própria, e não `require_management`, de propósito: quem vê os
-    indicadores já mudou três vezes sem que a gestão administrativa mudasse
-    junto (a última trouxe de volta o VIEWER), e com esta separação a troca é
-    uma linha em `DASHBOARD_ROLES`.
+    Desde a STC-1333 (17/12/2026): só o Administrador (sempre) e o Gestor (salvo
+    se a gestão desmarcou "Ver o dashboard" para ele). O token não sabe do
+    checkbox, então a guarda consulta o banco a cada acesso. Ver
+    `pode_ver_dashboard`.
     """
-    return _exigir_papel(
-        request, current_user, DASHBOARD_ROLES,
-        "Seu perfil não tem acesso ao dashboard de indicadores",
+    if pode_ver_dashboard(current_user, user_db.acesso_dashboard(current_user.id)):
+        return current_user
+    _registrar_recusa(
+        request, "auth.access.denied", "sem_acesso_ao_dashboard",
+        email=current_user.email, rota=request.url.path if request is not None else None,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Seu usuário não tem acesso ao dashboard de indicadores",
     )
 
 

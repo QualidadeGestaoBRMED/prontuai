@@ -12,6 +12,8 @@ declare module "next-auth" {
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
       roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER")[];
       is_active: boolean;
+      /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
+      ver_dashboard?: boolean;
     };
   }
 
@@ -25,6 +27,8 @@ declare module "next-auth" {
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
       roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER")[];
       is_active: boolean;
+      /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
+      ver_dashboard?: boolean;
     };
   }
 }
@@ -42,6 +46,8 @@ declare module "next-auth/jwt" {
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
       roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER")[];
       is_active: boolean;
+      /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
+      ver_dashboard?: boolean;
     };
   }
 }

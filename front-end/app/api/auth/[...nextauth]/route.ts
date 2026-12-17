@@ -13,6 +13,7 @@ interface BackendAuthData {
     role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER";
     roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER")[];
     is_active: boolean;
+    ver_dashboard?: boolean;
   };
 }
 

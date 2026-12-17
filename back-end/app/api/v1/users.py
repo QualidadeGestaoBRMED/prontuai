@@ -28,7 +28,7 @@ from app.core.auth import require_admin, require_management
 from app.core.database import user_db
 from app.core import metrics
 from app.models.user import (
-    User, UserCreate, UserUpdate, UserRole, cargo_que_contem, normalizar_papeis,
+    User, UserCreate, UserUpdate, UserRole, cargo_que_contem, com_dashboard, normalizar_papeis,
 )
 import logging
 
@@ -51,6 +51,24 @@ DOMINIOS_INTERNOS = frozenset(
 def _gestor_sem_admin(actor: User) -> bool:
     """MANAGER que não é também ADMIN — é a ele que as travas abaixo se aplicam."""
     return actor.tem_papel(UserRole.MANAGER) and not actor.tem_papel(UserRole.ADMIN)
+
+
+def _recusar_visualizador(papeis: Optional[List[UserRole]]) -> None:
+    """O cargo Visualizador saiu (STC-1333): o dashboard é só do Administrador e do Gestor."""
+    if papeis and UserRole.VIEWER in papeis:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="O cargo Visualizador saiu. O dashboard é do Administrador e do Gestor.",
+        )
+
+
+def _so_admin_muda_dashboard(actor: User, ver_dashboard: Optional[bool]) -> None:
+    """Tirar ou devolver o dashboard de um Gestor é decisão do ADMIN (o Visualizador só ele atribuía)."""
+    if ver_dashboard is not None and _gestor_sem_admin(actor):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas administradores mudam o acesso ao dashboard",
+        )
 
 
 # Os cargos de conta de clínica: Enviador, ou Filial (envia e decide o que enviou). A Filial é gravada como
@@ -223,7 +241,9 @@ async def create_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selecione o cargo do usuário.")
     papeis = normalizar_papeis(user_create.roles) if user_create.roles is not None else [user_create.role]
     _assert_manager_cannot_touch_admin(admin, papeis)
+    _so_admin_muda_dashboard(admin, user_create.ver_dashboard)
     _exigir_um_cargo(papeis)
+    _recusar_visualizador(papeis)
     _exigir_cargo_do_tipo_de_conta(user_create.email, papeis, user_create.confirmar_acesso_interno, admin)
     _recusar_cargo_contido(papeis)
     _exigir_enviador_na_filial(papeis)
@@ -242,6 +262,23 @@ async def create_user(
             role=papeis[0],
             roles=papeis,
             clinic_id=clinic_id,
+        )
+        # O checkbox só existe para o Gestor; para os outros cargos não se grava nada.
+        ver = user_create.ver_dashboard if UserRole.MANAGER in papeis else None
+        if ver is not None:
+            user_db.definir_dashboard(user.id, ver, autor=admin.email)
+        user = com_dashboard(user, ver)
+        logger.info(
+            f"Admin {admin.email} criou usuário {user.email} com cargos "
+            f"{[p.value for p in user.roles]} (clinic_id: {clinic_id})"
+        )
+        metrics.USUARIOS_CRIADOS.add(
+            1,
+            {
+                "role": user.role.value,
+                "clinica_id": clinic_id or "sem_clinica",
+                "clinica_nome": clinic_name or "sem_clinica",
+            },
         )
         return user
 
@@ -294,7 +331,9 @@ async def update_user(
     _assert_manager_cannot_touch_admin(admin, papeis)
     if _gestor_sem_admin(admin):
         _assert_manager_can_edit(admin, user_id, user_update)
+    _so_admin_muda_dashboard(admin, user_update.ver_dashboard)
     _exigir_um_cargo(papeis)
+    _recusar_visualizador(papeis)
     _recusar_cargo_contido(papeis)
     _exigir_enviador_na_filial(papeis)
 
@@ -323,6 +362,10 @@ async def update_user(
             clinic_id=clinic_id,
             limpar_clinica=limpar_clinica,
         )
+        # O checkbox só existe para o Gestor; para os outros cargos não se grava nada.
+        if user_update.ver_dashboard is not None and user.tem_papel(UserRole.MANAGER):
+            user_db.definir_dashboard(user_id, user_update.ver_dashboard, autor=admin.email)
+        user = com_dashboard(user, user_db.acesso_dashboard(user_id))
         logger.info(f"Admin {admin.email} atualizou usuário {user.email}")
         return user
 

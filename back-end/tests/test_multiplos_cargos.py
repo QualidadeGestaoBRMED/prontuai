@@ -48,6 +48,7 @@ class BancoFalso:
         self.clinicas = set(clinicas)
         self.criado = None
         self.atualizado = None
+        self.dashboard = {}  # user_id -> (ver, autor): o checkbox "Ver o dashboard" (STC-1333)
 
     def get_user_by_id(self, uid):
         return self.usuarios.get(uid)
@@ -59,6 +60,15 @@ class BancoFalso:
         self.criado = kw
         return User(id="novo", email=kw["email"], name=kw["name"], roles=kw["roles"],
                     clinic_id=kw["clinic_id"])
+
+    def definir_dashboard(self, user_id, ver, autor=None):
+        self.dashboard[user_id] = (ver, autor)
+
+    def acesso_dashboard(self, user_id):
+        return self.dashboard[user_id][0] if user_id in self.dashboard else None
+
+    def acessos_dashboard(self):
+        return {uid: ver for uid, (ver, _) in self.dashboard.items()}
 
     def update_user(self, **kw):
         self.atualizado = kw
@@ -130,10 +140,12 @@ def test_qualquer_cargo_da_lista_libera(monkeypatch):
     assert _passa(auth, usuario("u", CH, S), (S, A, M))
 
 
-def test_visualizador_ve_o_dashboard_e_nada_de_documento(monkeypatch):
+def test_visualizador_antigo_nao_ve_dashboard_nem_documento(monkeypatch):
+    """O cargo saiu (STC-1333): o dashboard é só do Administrador e do Gestor."""
+    from app.models.user import pode_ver_dashboard
     auth = carregar(monkeypatch, BancoFalso(), "app.core.auth")
     so_visualizador = usuario("u", V)
-    assert _passa(auth, so_visualizador, auth.DASHBOARD_ROLES)
+    assert not pode_ver_dashboard(so_visualizador)
     assert not _passa(auth, so_visualizador, auth.DOCUMENT_ROLES)
     assert not _passa(auth, so_visualizador, (A, M))  # não vira gestão
 

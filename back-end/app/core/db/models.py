@@ -220,6 +220,22 @@ class RefreshTokenModel(Base):
     replaced_by_jti_hash = Column(String, nullable=True)
 
 
+class UsuarioAcessoDashboardModel(Base):
+    """Quem vê o dashboard de indicadores, decidido na gestão de usuários (STC-1333, 17/12/2026).
+
+    O cargo Visualizador saiu: o dashboard é do Administrador (sempre) e do Gestor, que tem um checkbox "Ver o
+    dashboard". Sem linha aqui o Gestor vê (padrão), e por isso não houve carga de dados no deploy. Tabela própria, e não coluna em `users`, de propósito: o construtor do banco lê `users` no import,
+    antes do auto_migrate, e uma coluna nova no modelo quebraria a subida de toda base ainda sem ela. Sem chave
+    estrangeira para não travar `users` ao criar a tabela.
+    """
+    __tablename__ = "usuarios_acesso_dashboard"
+
+    user_id = Column(String, primary_key=True)
+    ver = Column(Boolean, nullable=False)
+    alterado_por = Column(String, nullable=True)
+    alterado_em = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class MaintenanceWindowModel(Base):
     """Janela operacional de manutenção da aplicação."""
     __tablename__ = "maintenance_windows"

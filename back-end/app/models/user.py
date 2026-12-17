@@ -118,6 +118,9 @@ class User(BaseModel):
     role: UserRole = UserRole.CHECKER
     roles: List[UserRole] = Field(default_factory=list)
     is_active: bool = True
+    # Vê o dashboard de indicadores — o valor EFETIVO (padrão do cargo ou o checkbox da gestão), preenchido por
+    # `com_dashboard` onde a resposta sai para o front. None = não calculado.
+    ver_dashboard: Optional[bool] = None
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER; NULL nos demais casos
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -144,6 +147,22 @@ class User(BaseModel):
         }
 
 
+def pode_ver_dashboard(user: "User", definido: Optional[bool] = None) -> bool:
+    """Dashboard de indicadores (STC-1333, 17/12/2026): só o Administrador e o Gestor. O Administrador sempre vê;
+    o Gestor vê por padrão, e o checkbox "Ver o dashboard" da gestão de usuários (`definido`) pode tirar. Os outros
+    cargos não veem — o cargo Visualizador saiu. Espelho de `canViewDashboard` em front-end/hooks/usePermissions.ts."""
+    if user.tem_papel(UserRole.ADMIN):
+        return True
+    if user.tem_papel(UserRole.MANAGER):
+        return True if definido is None else definido
+    return False
+
+
+def com_dashboard(user: "User", definido: Optional[bool]) -> "User":
+    """O usuário com `ver_dashboard` efetivo, para a resposta que vai ao front."""
+    return user.model_copy(update={"ver_dashboard": pode_ver_dashboard(user, definido)})
+
+
 class UserCreate(BaseModel):
     """Schema para criação de usuário.
 
@@ -155,6 +174,8 @@ class UserCreate(BaseModel):
     role: Optional[UserRole] = None
     roles: Optional[List[UserRole]] = None
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER
+    # Checkbox "Ver o dashboard" do Gestor. None = padrão (vê). Só o ADMIN muda; nos outros cargos é ignorado.
+    ver_dashboard: Optional[bool] = None
     # E-mail de fora da BR MED com cargo interno (ex.: visita de cliente): a tela pede confirmação explícita.
     confirmar_acesso_interno: bool = False
 
@@ -179,6 +200,7 @@ class UserUpdate(BaseModel):
     roles: Optional[List[UserRole]] = None
     is_active: Optional[bool] = None
     clinic_id: Optional[str] = None
+    ver_dashboard: Optional[bool] = None  # None = não mexe. Só o ADMIN muda.
     confirmar_acesso_interno: bool = False  # ver `UserCreate`
 
     def papeis(self) -> Optional[List[UserRole]]:

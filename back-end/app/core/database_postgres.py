@@ -15,7 +15,7 @@ from typing import List, Optional
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import String, cast, create_engine, text, func, or_, and_, case
 from sqlalchemy.orm import sessionmaker, Session, defer
-from app.models.user import User, UserCreate, UserUpdate, UserRole, GLOBAL_READ_ROLES, normalizar_papeis
+from app.models.user import User, UserCreate, UserUpdate, UserRole, GLOBAL_READ_ROLES, normalizar_papeis, com_dashboard
 from app.models.clinic import Clinic, ClinicCreate, ClinicUpdate
 from app.models.document import (
     Document,
@@ -45,6 +45,7 @@ from app.core.db.models import (
     Base,
     ClinicModel,
     UserModel,
+    UsuarioAcessoDashboardModel,
     DocumentModel,
     NotificationModel,
     AuditLogModel,
@@ -1031,7 +1032,41 @@ class PostgresUserDatabase:
                     "listagem: %s",
                     len(invalidas), len(invalidas) + len(usuarios), "; ".join(invalidas[:10]),
                 )
-            return usuarios
+            acessos = self.acessos_dashboard()
+            return [com_dashboard(u, acessos.get(u.id)) for u in usuarios]
+        finally:
+            session.close()
+
+    def acessos_dashboard(self) -> dict:
+        """{user_id: ver} de quem teve o dashboard definido na gestão (ver `UsuarioAcessoDashboardModel`)."""
+        session = self._get_session()
+        try:
+            return {
+                linha.user_id: linha.ver
+                for linha in session.query(UsuarioAcessoDashboardModel.user_id, UsuarioAcessoDashboardModel.ver)
+            }
+        finally:
+            session.close()
+
+    def acesso_dashboard(self, user_id: str) -> Optional[bool]:
+        """O que a gestão definiu para o usuário, ou None (vale o padrão do cargo)."""
+        session = self._get_session()
+        try:
+            linha = session.get(UsuarioAcessoDashboardModel, user_id)
+            return None if linha is None else linha.ver
+        finally:
+            session.close()
+
+    def definir_dashboard(self, user_id: str, ver: bool, autor: Optional[str] = None) -> None:
+        """Grava o checkbox "Ver o dashboard" do usuário, com quem mudou e quando."""
+        session = self._get_session()
+        try:
+            linha = session.get(UsuarioAcessoDashboardModel, user_id)
+            if linha is None:
+                session.add(UsuarioAcessoDashboardModel(user_id=user_id, ver=ver, alterado_por=autor))
+            elif linha.ver != ver:
+                linha.ver, linha.alterado_por, linha.alterado_em = ver, autor, datetime.utcnow()
+            session.commit()
         finally:
             session.close()
 
