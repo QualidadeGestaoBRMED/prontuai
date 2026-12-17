@@ -65,7 +65,7 @@ PRECEDENCIA_PAPEIS = (
 # Cargo que outro já contém não se acumula com ele: "Gestor + Visualizador"
 # não dá nada além do Gestor sozinho, e a lista dizia o contrário a quem a lia.
 # O ADMIN contém todos; o MANAGER contém checagem, envio, dashboard e conduta
-# (`require_checker`, `require_sender`, `DASHBOARD_ROLES` e `require_conduta` em
+# (`require_checker`, `require_sender`, `require_dashboard` e `require_conduta` em
 # core/auth.py).
 #
 # O SENDER entra mesmo prendendo o usuário a uma clínica: decisão de produto
@@ -147,14 +147,16 @@ class User(BaseModel):
 class UserCreate(BaseModel):
     """Schema para criação de usuário.
 
-    `roles` é a forma nova; `role` sozinho continua aceito para quem ainda
-    manda um cargo só. Com os dois, vale `roles`.
+    `roles` é uma lista com UM cargo (STC-1333); `role` sozinho continua
+    aceito. Com os dois, vale `roles`. Mais de um cargo é recusado na rota.
     """
     email: EmailStr
     name: str
     role: Optional[UserRole] = None
     roles: Optional[List[UserRole]] = None
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER
+    # E-mail de fora da BR MED com cargo interno (ex.: visita de cliente): a tela pede confirmação explícita.
+    confirmar_acesso_interno: bool = False
 
     def papeis(self) -> List[UserRole]:
         return normalizar_papeis(self.roles or [self.role or UserRole.CHECKER])
@@ -162,9 +164,9 @@ class UserCreate(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "email": "novo@grupobrmed.com.br",
-                "name": "Novo Usuário",
-                "roles": ["CHECKER", "SENDER"],
+                "email": "contato@clinica.com.br",
+                "name": "CIDADE - UF - CLÍNICA",
+                "roles": ["SENDER"],
                 "clinic_id": "id-da-clinica"
             }
         }
@@ -177,6 +179,7 @@ class UserUpdate(BaseModel):
     roles: Optional[List[UserRole]] = None
     is_active: Optional[bool] = None
     clinic_id: Optional[str] = None
+    confirmar_acesso_interno: bool = False  # ver `UserCreate`
 
     def papeis(self) -> Optional[List[UserRole]]:
         """Os cargos pedidos, ou None quando a edição não mexe neles."""
@@ -189,7 +192,7 @@ class UserUpdate(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "roles": ["MANAGER", "CURATOR"],
+                "roles": ["CURATOR"],
                 "is_active": True
             }
         }

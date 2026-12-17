@@ -15,6 +15,10 @@ E a gestão: MANAGER não esconde um ADMIN no meio de [CHECKER, ADMIN], a
 clínica acompanha o cargo SENDER, e cargo que outro já contém (MANAGER +
 VIEWER, ADMIN + qualquer um) não é gravado.
 
+Desde a STC-1333 (17/12/2026) criar e editar gravam UM cargo só; a lista
+continua valendo para as contas antigas, e é isso que as permissões abaixo
+travam. O cargo único e a conta de clínica estão em test_cargo_unico.py.
+
 Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
 
     PYTHONPATH=back-end pytest back-end/tests/test_multiplos_cargos.py -q --noconftest
@@ -169,14 +173,15 @@ def test_gestor_nao_atribui_visualizador(monkeypatch):
     assert exc.value.status_code == 403
 
 
-def test_gestor_cria_checker_e_sender_juntos(monkeypatch):
+def test_gestor_nao_cria_checker_e_sender_juntos(monkeypatch):
+    """Era permitido até a STC-1333: é a combinação das contas de clínica com leitura global."""
     banco = BancoFalso()
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["SENDER", "CHECKER"],
-                  "clinic_id": "c1"}, GESTOR)
-    assert banco.criado["roles"] == [CH, S]
-    assert banco.criado["role"] == CH
-    assert banco.criado["clinic_id"] == "c1"
+    with pytest.raises(HTTPException) as exc:
+        criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["SENDER", "CHECKER"],
+                      "clinic_id": "c1"}, GESTOR)
+    assert exc.value.status_code == 400
+    assert banco.criado is None
 
 
 def test_gestor_nao_edita_quem_acumula_cargo_fora_do_alcance(monkeypatch):
@@ -197,21 +202,23 @@ def test_lista_vazia_de_cargos_e_recusada(monkeypatch):
     assert exc.value.status_code == 400
 
 
-def test_sender_na_lista_exige_clinica(monkeypatch):
+def test_sender_exige_clinica(monkeypatch):
     users = carregar(monkeypatch, BancoFalso([usuario("alvo", CH)]), "app.api.v1.users")
     with pytest.raises(HTTPException) as exc:
-        criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["CHECKER", "SENDER"]}, ADMIN)
+        criar(users, {"email": "n@clinica.com.br", "name": "n", "roles": ["SENDER"]}, ADMIN)
     assert exc.value.status_code == 400
+    assert "clínica" in exc.value.detail
     # Ganhar SENDER na edição também exige a clínica.
     with pytest.raises(HTTPException) as exc:
-        editar(users, "alvo", {"roles": ["CHECKER", "SENDER"]}, ADMIN)
+        editar(users, "alvo", {"roles": ["SENDER"]}, ADMIN)
     assert exc.value.status_code == 400
+    assert "clínica" in exc.value.detail
 
 
 def test_sem_sender_a_clinica_nao_e_gravada_na_criacao(monkeypatch):
     banco = BancoFalso()
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["CHECKER", "CURATOR"],
+    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["CURATOR"],
                   "clinic_id": "c1"}, ADMIN)
     assert banco.criado["clinic_id"] is None
 
@@ -235,7 +242,7 @@ def test_admin_com_clinica_nao_perde_a_clinica_ao_ser_editado(monkeypatch):
 def test_continuar_sender_mantem_a_clinica_atual(monkeypatch):
     banco = BancoFalso([usuario("alvo", S, clinic="c1")])
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    editar(users, "alvo", {"roles": ["SENDER", "CHECKER"]}, ADMIN)
+    editar(users, "alvo", {"roles": ["SENDER"], "name": "novo nome"}, ADMIN)
     assert banco.atualizado["clinic_id"] == "c1"
     assert banco.atualizado["limpar_clinica"] is False
 
@@ -264,15 +271,18 @@ def test_cargo_contido_em_outro_e_recusado(monkeypatch, papeis):
 @pytest.mark.parametrize("papeis", [
     ["CHECKER", "SENDER"],
     ["CHECKER", "CURATOR"],
-    ["MANAGER", "CURATOR"],     # o catálogo não é do gestor: o CURATOR acrescenta
+    ["MANAGER", "CURATOR"],
     ["CURATOR", "VIEWER"],
     ["CHECKER", "VIEWER"],
 ])
-def test_cargos_que_nao_se_contem_continuam_juntos(monkeypatch, papeis):
+def test_cargos_que_nao_se_contem_tambem_nao_se_somam_mais(monkeypatch, papeis):
+    """Até a STC-1333 estes entravam juntos; agora é um cargo por usuário."""
     banco = BancoFalso()
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": papeis, "clinic_id": "c1"}, ADMIN)
-    assert set(banco.criado["roles"]) == {UserRole(p) for p in papeis}
+    with pytest.raises(HTTPException) as exc:
+        criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": papeis, "clinic_id": "c1"}, ADMIN)
+    assert exc.value.status_code == 400
+    assert banco.criado is None
 
 
 def test_gestor_com_admin_na_lista_ainda_e_falta_de_permissao(monkeypatch):

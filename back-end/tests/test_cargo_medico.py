@@ -10,6 +10,7 @@ Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
     PYTHONPATH=back-end pytest back-end/tests/test_cargo_medico.py -q --noconftest
 """
 import pytest
+from fastapi import HTTPException
 
 from app.models.user import CARGOS_CONTIDOS, GLOBAL_READ_ROLES, UserRole
 from tests.test_multiplos_cargos import BancoFalso, _passa, carregar, criar, usuario
@@ -79,8 +80,11 @@ def test_admin_cria_medico_sem_clinica(monkeypatch):
     assert banco.criado["clinic_id"] is None
 
 
-def test_medico_e_checker_somam(monkeypatch):
+def test_medico_e_checker_nao_somam_mais(monkeypatch):
+    """Um cargo por usuário desde a STC-1333 (17/12/2026); não havia Médico com outro cargo em produção."""
     banco = BancoFalso()
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["MEDICO", "CHECKER"]}, ADMIN)
-    assert banco.criado["roles"] == [CH, ME]
+    with pytest.raises(HTTPException) as exc:
+        criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["MEDICO", "CHECKER"]}, ADMIN)
+    assert exc.value.status_code == 400
+    assert banco.criado is None
