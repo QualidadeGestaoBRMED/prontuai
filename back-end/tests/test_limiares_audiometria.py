@@ -149,3 +149,177 @@ def test_numeros_que_nao_sao_db_ficam_de_fora():
 def test_mesma_orelha_repetida_em_duas_paginas_conta_uma_vez():
     tabelas = la.ler(SOC + "\n" + SOC)
     assert [t.lado for t in tabelas] == ["OD", "OE"]
+
+
+# Salud: os dois gráficos lado a lado, com o eixo de dB de cada um intercalado, e as tabelas de via aérea embaixo,
+# OD à esquerda e OE à direita, cada uma só com o rótulo "dB". O "ÓSSEA AÉREA" girado cai no meio do cabeçalho.
+SALUD = """Exame Audiométrico
+## OUVIDO DIREITO
+
+## OUVIDO ESQUERDO
+
+0,125
+0,25
+0,5
+1
+2
+3
+4
+6
+8
+(kHz)
+
+## dB
+
+## dB
+
+-10
+-10
+0
+0
+10
+10
+20
+20
+30
+30
+Nível de Audição em Decibéis (dB)
+kHz
+0,25
+0,5
+1
+2
+3
+4
+6
+8
+kHz
+0,25
+0,5
+
+## ÓSSEA AÉREA
+
+1
+2
+3
+4
+6
+8
+
+## dB
+
+15
+10
+5
+10
+10
+20
+5
+10
+
+## dB
+
+10
+5
+10
+5
+-5
+10
+5
+40
+kHz
+0,5
+1
+2
+3
+4
+kHz
+0,5
+1
+2
+3
+4
+
+## dB
+
+## NDG
+
+Meatoscopia: Sem Obstrução"""
+
+
+def _layout_salud() -> list[LinhaPosicionada]:
+    """As linhas da Salud com a posição: os títulos e a tabela da OD à esquerda, os da OE à direita."""
+    linhas_md = SALUD.split("\n")
+    layout = []
+    blocos_db = [i for i, l in enumerate(linhas_md) if l == "## dB"]
+    od_db, oe_db = blocos_db[2], blocos_db[3]
+    for i, texto in enumerate(linhas_md):
+        if not texto:
+            continue
+        if "DIREITO" in texto:
+            x = 1500
+        elif "ESQUERDO" in texto:
+            x = 6800
+        elif od_db < i < oe_db:
+            x = 800 + 400 * (i - od_db)
+        elif i > oe_db:
+            x = 5800 + 400 * (i - oe_db)
+        else:
+            x = 500
+        layout.append(LinhaPosicionada(texto=texto, pagina=5, caixa=(x - 50, 100 * i, 100, 80), linha_markdown=i))
+    return layout
+
+
+def test_salud_orelha_pela_posicao_e_eixo_de_fora():
+    tabelas = la.ler(SALUD, _layout_salud())
+    assert [(t.lado, t.valores, t.frequencias) for t in tabelas] == [
+        ("OD", [15, 10, 5, 10, 10, 20, 5, 10], [0.25, 0.5, 1, 2, 3, 4, 6, 8]),
+        ("OE", [10, 5, 10, 5, -5, 10, 5, 40], [0.25, 0.5, 1, 2, 3, 4, 6, 8]),
+    ]
+    assert tabelas[1].acima() == [(8, 40)]
+
+
+def test_salud_sem_layout_fica_sem_orelha():
+    assert [(t.lado, t.valores[:2]) for t in la.ler(SALUD)] == [(None, [15, 10]), (None, [10, 5])]
+
+
+def test_eixo_do_audiograma_nao_e_limiar():
+    assert la._eh_eixo([-10, -10, 0, 0, 10, 10, 20, 20, 30, 30])
+    assert la._eh_eixo([-10, 0, 10, 20, 30, 40])
+    assert not la._eh_eixo([-10, -5, 0, 0, 10, 10])
+    assert not la._eh_eixo([10, 10, 20, 20, 30, 30])
+
+
+# Títulos das duas orelhas na mesma faixa, acima de duas tabelas lado a lado: o último título acima da tabela da
+# esquerda é o "Orelha Esquerda", e a OD saía como OE.
+LADO_A_LADO = """Medição Orelha Direita Meatoscopia
+Medição Orelha Esquerda Meatoscopia
+Frequência (Hz)
+250
+500
+1K
+2k
+3k
+4k
+6k
+8k
+Via Aérea
+20
+10
+15
+10
+10
+15
+15
+30"""
+
+
+def test_titulos_lado_a_lado_decidem_pela_posicao():
+    linhas_md = LADO_A_LADO.split("\n")
+    # Títulos em x 400 (OD) e 5000 (OE) na mesma altura; frequências e valores da tabela da esquerda de 1000 a 3400.
+    xs = {0: 400, 1: 5000, 2: 400, 11: 400}
+    layout = [LinhaPosicionada(texto=t, pagina=5, caixa=(xs.get(i, 1000 + 300 * ((i - 3) % 9)), 2480 if i < 2 else 2800 + i,
+                                                       100, 80), linha_markdown=i)
+              for i, t in enumerate(linhas_md)]
+    assert [t.lado for t in la.ler(LADO_A_LADO)] == ["OE"]
+    assert [t.lado for t in la.ler(LADO_A_LADO, layout)] == ["OD"]
