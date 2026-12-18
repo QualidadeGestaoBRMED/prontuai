@@ -97,6 +97,35 @@ Valor de referência percentual:
     assert "reticulocitos_abs" not in leituras
 
 
+def test_vldl_com_teto_e_ldl_vizinho_intacto():
+    # Laudo de lipídios como no PDF escaneado do laboratório (valores fictícios).
+    md = """COLESTEROL LDL
+Método: Enzimático (Calculado) Material: Soro
+Resultado: 93,4 mg/dL
+Valores de Referência:
+Inferior a 150 mg/dL
+Nota: Cálculo realizado utilizando a Fórmula de Martin.
+COLESTEROL VLDL
+Método: Enzimático (Calculado) Material: Soro
+Resultado: 52,1 mg/dL
+Valores de Referência:
+Inferior a 30 mg/dL
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["ldl"].valor == 93.4
+    assert (leituras["vldl"].valor, leituras["vldl"].faixa.maximo) == (52.1, 30)
+    assert ne.parametros_do_exame("VLDL") == ("vldl",)
+    assert "vldl" in ne.parametros_do_exame("LIPIDOGRAMA (PERFIL LIPÍDICO)")
+
+
+def test_vldl_sem_referencia_definida():
+    md = """VLDL 17 mg/dL
+Não há valores de referência definidos para este exame.
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["vldl"].valor == 17 and leituras["vldl"].faixa is None
+
+
 def test_data_da_lista_do_aso_nao_e_resultado():
     md = "## Procedimentos realizados\n## GLICEMIA DE JEJUM 15/10/2026\n## HEMOGRAMA COMPLETO COM PLAQUETAS 15/10/2026\n"
     assert ne.ler_valores(md) == {}
@@ -181,12 +210,12 @@ def test_vdrl_qualitativo():
     ("GLICEMIA DE JEJUM", ("glicemia",)),
     ("GLICOSE", ("glicemia",)),
     ("HEMOGLOBINA GLICADA", ("hba1c",)),
-    ("LIPIDOGRAMA (PERFIL LIPÍDICO)", ("colesterol", "hdl", "ldl", "triglic")),
-    ("COLESTEROL TOTAL E FRAÇÕES", ("colesterol", "hdl", "ldl", "triglic")),
+    ("LIPIDOGRAMA (PERFIL LIPÍDICO)", ("colesterol", "hdl", "ldl", "vldl", "triglic")),
+    ("COLESTEROL TOTAL E FRAÇÕES", ("colesterol", "hdl", "ldl", "vldl", "triglic")),
     ("COLESTEROL HDL", ("hdl",)),
     ("COLESTEROL LDL", ("ldl",)),
     ("COLESTEROL NÃO HDL", ()),
-    ("COLESTEROL VLDL", ()),
+    ("COLESTEROL VLDL", ("vldl",)),
     ("COLESTEROL TOTAL", ("colesterol",)),
     ("TRIGLICERÍDEOS", ("triglic",)),
     ("CREATININA SÉRICA", ("creatinina",)),
