@@ -14,13 +14,16 @@ Cada exame de laudo vira um item como o do laboratório (`exame` + `parametros`)
 (o mesmo texto dos Pontos de atenção do médico) e `detalhe` com os valores que o leitor já tira do laudo (FC e
 intervalos do ECG, Snellen por olho, METs...). Esses valores são informativos: não têm faixa e não decidem a situação.
 Não há correção pelo revisor aqui (a rota de correções só aceita parâmetro de laboratório).
+
+Na audiometria entram também os limiares de via aérea de cada orelha (`limiares_audiometria`), quando o laudo traz a
+tabela: alterado com algum limiar acima de 25 dB, com a posição no PDF para o clique levar até a tabela.
 """
 from __future__ import annotations
 
 import logging
 from typing import Any, Iterable, Optional
 
-from app.services import normalidade_exames as ne
+from app.services import layout_ocr, limiares_audiometria as la, normalidade_exames as ne
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +151,42 @@ def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
     return "sem_resultado", None
 
 
+_ORELHA = {"OD": "Orelha direita", "OE": "Orelha esquerda"}
+
+
+def _db(valores: list[tuple[Optional[float], int]]) -> str:
+    """[(4, 50), (6, 60)] → "4 kHz 50, 6 kHz 60 dB"; sem frequência, "50, 60 dB"."""
+    return ", ".join(f"{la.texto_frequencia(k)} {v}" if k is not None else str(v) for k, v in valores) + " dB"
+
+
+def _localizacao(indices: list[int], por_indice: dict) -> Optional[dict]:
+    """Página e caixas das linhas dos limiares; None sem layout ou com a tabela em duas páginas."""
+    linhas = [por_indice.get(i) for i in dict.fromkeys(indices)]
+    if not linhas or any(l is None for l in linhas) or len({l.pagina for l in linhas}) != 1:
+        return None
+    return {"pagina": linhas[0].pagina, "caixas": [layout_ocr.caixa_json(l.caixa) for l in linhas]}
+
+
+def _limiares(tabelas: list, por_indice: dict) -> list[dict[str, Any]]:
+    """Um parâmetro por orelha: o que passa de 25 dB (ou o pior, quando nada passa) e, embaixo, a tabela inteira."""
+    parametros = []
+    for n, t in enumerate(tabelas, start=1):
+        freqs = t.frequencias or [None] * len(t.valores)
+        todos = list(zip(freqs, t.valores))
+        texto = _db(t.acima()) if t.alterado else f"até {t.pior} dB"
+        detalhe = "Via aérea: " + _db(todos)
+        if t.frequencias is None:
+            detalhe += " (frequência de cada valor não identificada)"
+        parametros.append({
+            "chave": f"laudo_limiares_{(t.lado or str(n)).lower()}",
+            "nome": f"Limiares {_ORELHA[t.lado].lower()}" if t.lado else f"Limiares (tabela {n})",
+            "unidade": "", "valor": None, "valor_texto": texto, "referencia": "",
+            "situacao": "alterado" if t.alterado else "normal",
+            "localizacao": _localizacao(t.linhas, por_indice), "detalhe": detalhe,
+        })
+    return parametros
+
+
 def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict]) -> list[dict[str, Any]]:
     situacao, achado = _situacao(exame, f)
     detalhe = _detalhe(exame, f)
@@ -199,10 +238,15 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     f = _cs.features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, usar_llm=False,
                                   layout=layout, correcoes=correcoes)
     laudo_medico = {a["chave"]: a for a in _cs.alteracoes_laudo(f, exames_ocr, exames_brnet)}
+    linhas = layout_ocr.alinhar(markdown, layout) if layout else None
+    por_indice = {l.linha_markdown: l for l in linhas or []}
     itens: list[dict[str, Any]] = []
     for nome, exame in alvos:
+        parametros = _parametros(exame, f, laudo_medico)
+        if exame == "audiometria":
+            parametros += _limiares(la.ler(markdown, linhas), por_indice)
         if itens and itens[-1]["exame"] == nome:
-            itens[-1]["parametros"].extend(_parametros(exame, f, laudo_medico))
+            itens[-1]["parametros"].extend(parametros)
         else:
-            itens.append({"exame": nome, "parametros": _parametros(exame, f, laudo_medico)})
+            itens.append({"exame": nome, "parametros": parametros})
     return itens
