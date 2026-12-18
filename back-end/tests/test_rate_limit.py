@@ -47,18 +47,33 @@ def test_client_ip_ignores_headers_from_untrusted_peer(monkeypatch):
     assert main._get_client_ip(request) == "203.0.113.50"
 
 
-def test_client_ip_uses_cf_header_from_trusted_peer(monkeypatch):
+def test_client_ip_ignores_cf_header_even_from_trusted_peer(monkeypatch):
     import main
 
-    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1,172.16.0.0/12")
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1,172.16.0.0/12,192.168.16.1/32")
     monkeypatch.setattr(main, "_TRUSTED_PROXY_NETWORKS", main._parse_trusted_proxies())
 
-    # Proxy confiável na rede interna do Docker repassa o IP real do visitante.
+    # O nginx repassa o CF-Connecting-IP que o cliente mandou; o IP vem do XFF,
+    # onde o nginx acrescenta o endereço real por último.
     request = _fake_request(
-        peer_ip="172.18.0.5",
-        headers={"cf-connecting-ip": "198.51.100.7"},
+        peer_ip="192.168.16.1",
+        headers={"cf-connecting-ip": "10.9.8.7", "x-forwarded-for": "1.2.3.4, 198.51.100.7"},
     )
     assert main._get_client_ip(request) == "198.51.100.7"
+
+
+def test_client_ip_trusts_only_the_db_net_gateway(monkeypatch):
+    import main
+
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1,172.16.0.0/12,192.168.16.1/32")
+    monkeypatch.setattr(main, "_TRUSTED_PROXY_NETWORKS", main._parse_trusted_proxies())
+
+    # Gateway da prontuai-db-net (por onde o nginx do host entra): XFF aceito.
+    gateway = _fake_request(peer_ip="192.168.16.1", headers={"x-forwarded-for": "198.51.100.7"})
+    assert main._get_client_ip(gateway) == "198.51.100.7"
+    # Outro contêiner da mesma rede (banco, exporter): header ignorado.
+    vizinho = _fake_request(peer_ip="192.168.16.3", headers={"x-forwarded-for": "198.51.100.7"})
+    assert main._get_client_ip(vizinho) == "192.168.16.3"
 
 
 def test_client_ip_xff_from_trusted_peer_skips_trusted_hops(monkeypatch):
