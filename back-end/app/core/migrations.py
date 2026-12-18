@@ -346,6 +346,16 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 031 necessária: tabela exam_report_rule_loads não existe")
             migrations_needed.append("031_add_cargas_regras_exames.sql")
 
+        # Verificar migration 032: gestor com ou sem o dashboard (STC-1333, 17/12/2026).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='usuarios_acesso_dashboard'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 032 necessária: tabela usuarios_acesso_dashboard não existe")
+            migrations_needed.append("032_add_usuarios_acesso_dashboard.sql")
+
         cursor.close()
         conn.close()
 

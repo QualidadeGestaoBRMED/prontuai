@@ -12,6 +12,7 @@ import { DocumentUploadZone } from "@/components/document-upload-zone"
 import { NotificationBell } from "@/components/notification-bell"
 import { NotificationCenter } from "@/components/notification-center"
 import { ProcessProgressBar } from "@/components/process-progress-bar"
+import { CONDUTA_ROLES } from "@/hooks/usePermissions";
 import { RequireRole } from "@/components/require-role"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -29,7 +30,7 @@ type Etapa = "envio" | "processando"
  * pela mesma leitura e comparação do envio da clínica, mas não vai para a Checagem. Terminado o processamento, o
  * médico volta para a Conduta Médica filtrada nos enviados por médico, com o documento aberto para decidir
  * (`/medico?origem=medico&viewId=...`). O documento fica sem clínica e fora dos números das clínicas
- * (`origem: "medico"`; ver `_origem_do_envio` no back-end). ADMIN, MANAGER e MEDICO (`CONDUTA_ROLES`).
+ * (`origem: "medico"`; ver `_origem_do_envio` no back-end). ADMIN e MEDICO (`CONDUTA_ROLES`).
  */
 export default function Page() {
   const router = useRouter()
@@ -90,7 +91,7 @@ export default function Page() {
   }
 
   return (
-    <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
+    <RequireRole allowedRoles={CONDUTA_ROLES}>
       <SidebarProvider>
         {activeProcess && <ProcessProgressBar process={activeProcess} />}
         <AppSidebar />

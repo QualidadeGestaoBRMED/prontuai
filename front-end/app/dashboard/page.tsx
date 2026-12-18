@@ -5,7 +5,7 @@ import { RiBarChartBoxLine, RiRefreshLine } from "@remixicon/react";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { RequireRole } from "@/components/require-role";
-import { DASHBOARD_ROLES } from "@/hooks/usePermissions";
+import { PRECEDENCIA_PAPEIS, usePermissions } from "@/hooks/usePermissions";
 import UserDropdown from "@/components/user-dropdown";
 import {
   Dialog,
@@ -52,6 +52,8 @@ function textoUltimaAtualizacao(data: Date): string {
 }
 
 export default function DashboardPage() {
+  // Qualquer cargo pode ter o dashboard (checkbox da gestão, STC-1333): quem decide é `permitido`.
+  const { canViewDashboard } = usePermissions();
   const [aba, setAba] = useState<Aba>("utilizacao");
   const [filtro, setFiltro] = useState<FiltroPeriodo>("Mensal");
   const [comparar, setComparar] = useState(true);
@@ -81,7 +83,7 @@ export default function DashboardPage() {
   );
 
   return (
-    <RequireRole allowedRoles={DASHBOARD_ROLES}>
+    <RequireRole allowedRoles={PRECEDENCIA_PAPEIS} permitido={canViewDashboard}>
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="bg-sidebar group/sidebar-inset">

@@ -13,6 +13,9 @@ services:
       # arquivo só é usado pelo deploy de staging; o de produção confere que ela
       # não aparece lá.
       - FERRAMENTAS_DE_STAGING=true
+      # Reordenação das páginas do PDF no envio da clínica (STC-1347): só aqui por
+      # enquanto, para conferir pela aba "Ordem das páginas" da Checagem.
+      - REORDENAR_PAGINAS_NO_ENVIO=true
       # JobManager está em memória; múltiplos workers causam 404 em /v1/jobs.
       - WORKERS=${WORKERS:-1}
       # Rate limit compartilhado entre instâncias

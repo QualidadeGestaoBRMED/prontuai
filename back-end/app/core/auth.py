@@ -7,15 +7,25 @@ import uuid
 import os
 from typing import Optional, List, Any
 from jose import JWTError, jwt
+from jose.exceptions import ExpiredSignatureError
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.models.user import User, TokenData, UserRole
+from app.models.user import User, TokenData, UserRole, pode_ver_dashboard
 from app.core.database import user_db
 from app.core.config import settings
 from app.core.logging import set_user_context
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _nivel_do_erro_de_token(erro: JWTError) -> int:
+    """
+    Token vencido é rotina: a sessão expira e o front renova. Como ERROR, ele
+    era 9 de cada 10 ERROR da produção (dez/2026) e escondia os erros reais.
+    Assinatura ou formato inválido continua como WARNING: pode ser ataque.
+    """
+    return logging.INFO if isinstance(erro, ExpiredSignatureError) else logging.WARNING
 
 
 def _sujeito_nao_verificado(token: str) -> Optional[str]:
@@ -255,7 +265,8 @@ def decode_token(token: str) -> TokenData:
     except JWTError as e:
         # O token vencido ainda carrega de quem era. Sem isto, as milhares de
         # linhas de expiração por dia não identificavam ninguém.
-        logger.error(
+        logger.log(
+            _nivel_do_erro_de_token(e),
             "Erro ao decodificar token: %s",
             e,
             extra={"auth_email": _sujeito_nao_verificado(token)},
@@ -517,7 +528,7 @@ async def get_current_upload_user(
             audience=settings.JWT_AUDIENCE,
         )
     except JWTError as e:
-        logger.error(f"Erro ao decodificar token de upload: {e}")
+        logger.log(_nivel_do_erro_de_token(e), "Erro ao decodificar token de upload: %s", e)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de upload inválido ou expirado",
@@ -593,41 +604,45 @@ async def require_document_reader(
 # regra em `usePermissions.canViewDashboard`, e as duas precisam andar juntas.
 # VIEWER é o cargo que existe só para isto — somado a outro (ex.: CHECKER +
 # VIEWER), dá os indicadores sem dar a gestão.
-DASHBOARD_ROLES = (UserRole.ADMIN, UserRole.MANAGER, UserRole.VIEWER)
-
-
 async def require_dashboard(
     request: Request,
     current_user: User = Depends(get_current_user),
 ) -> User:
     """
-    Requer um papel com acesso ao dashboard de indicadores.
+    Requer acesso ao dashboard de indicadores.
 
-    A guarda é própria, e não `require_management`, de propósito: quem vê os
-    indicadores já mudou três vezes sem que a gestão administrativa mudasse
-    junto (a última trouxe de volta o VIEWER), e com esta separação a troca é
-    uma linha em `DASHBOARD_ROLES`.
+    Desde a STC-1333 (17/12/2026): só o Administrador (sempre) e o Gestor (salvo
+    se a gestão desmarcou "Ver o dashboard" para ele). O token não sabe do
+    checkbox, então a guarda consulta o banco a cada acesso. Ver
+    `pode_ver_dashboard`.
     """
-    return _exigir_papel(
-        request, current_user, DASHBOARD_ROLES,
-        "Seu perfil não tem acesso ao dashboard de indicadores",
+    if pode_ver_dashboard(current_user, user_db.acesso_dashboard(current_user.id)):
+        return current_user
+    _registrar_recusa(
+        request, "auth.access.denied", "sem_acesso_ao_dashboard",
+        email=current_user.email, rota=request.url.path if request is not None else None,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Seu usuário não tem acesso ao dashboard de indicadores",
     )
 
 
 # Quem usa a tela Conduta Médica (sugestão e decisão de conduta) e ajusta as
 # regras de conduta por empresa. Espelho em front-end/hooks/usePermissions.ts
 # (`CONDUTA_ROLES`): mude os dois juntos.
-CONDUTA_ROLES = (UserRole.ADMIN, UserRole.MANAGER, UserRole.MEDICO)
+# Desde a STC-1333 (17/12/2026) o Gestor não usa a Conduta Médica: é do Médico (e do Administrador).
+CONDUTA_ROLES = (UserRole.ADMIN, UserRole.MEDICO)
 
 
 async def require_conduta(
     request: Request,
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """Requer ADMIN, MANAGER ou MEDICO (ver `CONDUTA_ROLES`)."""
+    """Requer ADMIN ou MEDICO (ver `CONDUTA_ROLES`)."""
     return _exigir_papel(
         request, current_user, CONDUTA_ROLES,
-        "Apenas médicos ou gestores podem acessar a conduta",
+        "Apenas médicos ou administradores podem acessar a conduta",
     )
 
 
@@ -640,62 +655,6 @@ async def require_checker(
         request, current_user, (UserRole.CHECKER, UserRole.ADMIN, UserRole.MANAGER),
         "Apenas checadores ou administradores podem acessar este recurso",
     )
-
-
-def decide_qualquer_documento(user: User) -> bool:
-    """CHECKER e gestão decidem documentos de todas as clínicas; a FILIAL, não."""
-    return user.tem_papel(UserRole.CHECKER, UserRole.ADMIN, UserRole.MANAGER)
-
-
-async def require_decisor(
-    request: Request,
-    current_user: User = Depends(get_current_user),
-) -> User:
-    """
-    Requer um cargo que decide documentos, inclusive a FILIAL.
-
-    Só decide QUEM pode chegar à rota: o handler precisa chamar
-    `garantir_decisao_no_documento`, ou a filial alcançaria documento alheio.
-    """
-    return _exigir_papel(
-        request, current_user,
-        (UserRole.CHECKER, UserRole.ADMIN, UserRole.MANAGER, UserRole.FILIAL),
-        "Apenas checadores ou administradores podem acessar este recurso",
-    )
-
-
-def garantir_decisao_no_documento(user: User, document) -> None:
-    """
-    A FILIAL só decide o que ela mesma enviou e que ninguém mais decidiu.
-
-    A segunda condição existe porque o documento dela continua na Checagem
-    central: sem ela, a filial poderia desfazer a rejeição de um checador sobre o
-    próprio envio, e sobrescrever o parecer dele.
-    """
-    if decide_qualquer_documento(user):
-        return
-    if not user.tem_papel(UserRole.FILIAL) or document.uploaded_by_user_id != user.id:
-        motivo, detail = (
-            "documento_de_outro_usuario",
-            "Você não tem permissão para decidir este documento",
-        )
-    elif document.reviewed_by and document.reviewed_by != user.email:
-        motivo, detail = (
-            "documento_decidido_por_outra_pessoa",
-            "Este documento já foi decidido por outra pessoa",
-        )
-    else:
-        return
-    _registrar_recusa(
-        None,
-        "auth.access.denied",
-        motivo,
-        email=user.email,
-        papel=user.role.value,
-        papeis=[p.value for p in user.roles],
-        documento=document.id,
-    )
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 
 async def require_sender(

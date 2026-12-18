@@ -3,14 +3,14 @@
 import { useSession } from "next-auth/react";
 import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
-export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "FILIAL" | "VIEWER";
+export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
 
 /**
  * Um usuário pode ter mais de um cargo. Esta é a ordem do back-end
  * (`PRECEDENCIA_PAPEIS` em back-end/app/models/user.py): o primeiro da lista é
  * o papel principal, o que vai para a auditoria. Mude as duas juntas.
  */
-export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "FILIAL", "VIEWER"];
+export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"];
 
 /**
  * Os cargos do usuário, na ordem de precedência. Sessão aberta antes do deploy
@@ -28,9 +28,9 @@ export function papeisDoUsuario(user?: { role?: UserRole; roles?: UserRole[] } |
  * aqui ela só some da tela. Mude os dois juntos.
  */
 export const CARGOS_CONTIDOS: Partial<Record<UserRole, UserRole[]>> = {
-  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "FILIAL", "VIEWER"],
-  MANAGER: ["CHECKER", "SENDER", "FILIAL", "VIEWER", "MEDICO"],
-  CHECKER: ["FILIAL"],
+  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"],
+  // O MANAGER não contém o MEDICO desde a STC-1333: a Conduta Médica é só do Médico e do ADMIN.
+  MANAGER: ["CHECKER", "SENDER", "VIEWER"],
 };
 
 /** O cargo da lista que já contém `papel`, ou undefined. */
@@ -48,20 +48,13 @@ export function temAlgumPapel(papeis: UserRole[], permitidos: UserRole[]): boole
   return papeis.some((p) => permitidos.includes(p));
 }
 
-/**
- * Quem vê o dashboard de indicadores. Espelho de `DASHBOARD_ROLES` em
- * back-end/app/core/auth.py — é o back-end que protege o dado; esta lista só
- * decide o que aparece na tela. Mude as duas juntas.
- */
-// VIEWER (Visualizador) existe só para isto: somado a outro cargo, dá os
-// indicadores sem dar a gestão.
-export const DASHBOARD_ROLES: UserRole[] = ["ADMIN", "MANAGER", "VIEWER"];
 
 /**
  * Quem usa a tela Conduta Médica e ajusta as regras de conduta por empresa.
  * Espelho de `CONDUTA_ROLES` em back-end/app/core/auth.py. Mude as duas juntas.
  */
-export const CONDUTA_ROLES: UserRole[] = ["ADMIN", "MANAGER", "MEDICO"];
+// O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026).
+export const CONDUTA_ROLES: UserRole[] = ["ADMIN", "MEDICO"];
 
 export interface PermissionsHook {
   user: any;
@@ -74,14 +67,12 @@ export interface PermissionsHook {
   isManagement: boolean;
   /** ADMIN ou CURATOR: curadoria do catálogo de exames. MANAGER fica de fora. */
   canCurateExams: boolean;
-  /** Dashboard de indicadores: ADMIN e MANAGER — ver `DASHBOARD_ROLES`. */
+  /** Dashboard de indicadores: ADMIN sempre; o Gestor salvo se a gestão desmarcou (STC-1333). */
   canViewDashboard: boolean;
-  /** Tela Conduta Médica e regras de conduta por empresa: ADMIN, MANAGER e MEDICO — ver `CONDUTA_ROLES`. */
+  /** Tela Conduta Médica e regras de conduta por empresa: ADMIN e MEDICO — ver `CONDUTA_ROLES`. */
   canUseConduta: boolean;
   isChecker: boolean;
   isSender: boolean;
-  /** Envia e decide só os próprios documentos, na tela `/filial`. Quem é CHECKER ou gestão não entra. */
-  isFilial: boolean;
   canManageUsers: boolean;
   canValidateExams: boolean;
   canSendDocuments: boolean;
@@ -97,13 +88,16 @@ export interface PermissionsHook {
  * mas envia documento, porque o SENDER envia. Quem barra de verdade é o
  * back-end; aqui só se decide o que aparece.
  */
-function buildPermissions(roles: UserRole[]) {
+function buildPermissions(roles: UserRole[], verDashboard?: boolean) {
   const tem = (...permitidos: UserRole[]) => temAlgumPapel(roles, permitidos);
   const isAdmin = tem("ADMIN");
   const isManagement = tem("ADMIN", "MANAGER");
   // Curadoria do catálogo é separada da gestão: MANAGER não entra de propósito.
   const canCurateExams = tem("ADMIN", "CURATOR");
-  const canViewDashboard = temAlgumPapel(roles, DASHBOARD_ROLES);
+  // Espelho de `pode_ver_dashboard` em back-end/app/models/user.py (STC-1333): só
+  // o Administrador (sempre) e o Gestor, salvo se a gestão desmarcou "Ver o
+  // dashboard" (chega no login como `ver_dashboard`; sessão anterior ao campo vê).
+  const canViewDashboard = tem("ADMIN") || (tem("MANAGER") && verDashboard !== false);
   // Com a Conduta Médica oculta (`lib/conduta-medica.ts`), ninguém a usa, nem os Critérios de Aptidão.
   const canUseConduta = CONDUTA_MEDICA_VISIVEL && temAlgumPapel(roles, CONDUTA_ROLES);
   const isChecker = tem("CHECKER") || isManagement;
@@ -117,7 +111,6 @@ function buildPermissions(roles: UserRole[]) {
     canUseConduta,
     isChecker,
     isSender,
-    isFilial: tem("FILIAL") && !isChecker,
     canManageUsers: isManagement,
     canValidateExams: isChecker,
     canSendDocuments: isSender,
@@ -172,7 +165,7 @@ export function usePermissions(): PermissionsHook {
     user,
     role: roles[0],
     roles,
-    ...buildPermissions(roles),
+    ...buildPermissions(roles, user?.ver_dashboard),
     isLoading,
     isAuthenticated,
   };

@@ -47,5 +47,5 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
 }
 
 export const config = {
-  matcher: ["/anexar-prontuario", "/chat", "/checagem", "/filial", "/medico", "/medico/enviar", "/dashboard", "/insights", "/historico", "/pendentes", "/admin/:path*"],
+  matcher: ["/anexar-prontuario", "/chat", "/checagem", "/medico", "/medico/enviar", "/dashboard", "/insights", "/historico", "/pendentes", "/admin/:path*"],
 };

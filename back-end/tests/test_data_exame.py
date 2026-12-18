@@ -144,7 +144,7 @@ Local e data: {fmt(hoje)}
     def processar(coleta: date, rejeita: bool = True) -> dict:
         markdown = aso + laudo(2, "CREATININA", fmt(coleta))
 
-        async def ocr_falso(arquivo, progress_hook=None):
+        async def ocr_falso(arquivo, progress_hook=None, reordenar_paginas=False):
             return {"cpf": "52998224725", "exames": brnet, "markdown_content": markdown, "patient_name": None}
 
         async def brmed_falso(cpf=None, passaporte=None, cnpj=None):

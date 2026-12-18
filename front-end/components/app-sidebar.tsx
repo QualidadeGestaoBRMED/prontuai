@@ -56,12 +56,6 @@ const data = {
       url: "#",
       items: [
         {
-          title: "Envio e Checagem",
-          url: "/filial",
-          icon: RiCheckDoubleLine,
-          roles: ["FILIAL"],
-        },
-        {
           title: "Anexar Prontuário",
           url: "/anexar-prontuario",
           icon: RiUploadLine,
@@ -99,7 +93,7 @@ const data = {
           title: "Conduta Médica",
           url: "/medico",
           icon: RiStethoscopeLine,
-          roles: ["ADMIN", "MANAGER", "MEDICO"],
+          roles: ["ADMIN", "MEDICO"],
         },
       ],
     },
@@ -107,8 +101,8 @@ const data = {
 };
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, isFilial, roles } = usePermissions();
-  const documentsRoutes = new Set(["/filial", "/pendentes", "/historico", "/checagem"]);
+  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, roles } = usePermissions();
+  const documentsRoutes = new Set(["/pendentes", "/historico", "/checagem"]);
   const handleDocumentsRefresh = (url?: string) => {
     if (!url || !documentsRoutes.has(url)) return;
     if (typeof window === "undefined") return;
@@ -119,16 +113,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     );
   };
   const visibleItems = data.navMain[0]?.items.filter((item) => {
-    // A tela da filial substitui o Anexar para ela e não aparece para mais ninguém,
-    // nem para a gestão, que veria a Checagem repetida no menu.
-    if (item.url === "/filial") return isFilial;
-    if (item.url === "/anexar-prontuario" && isFilial) return false;
     // Conduta Médica oculta (`lib/conduta-medica.ts`): some a tela e o envio do médico, para todos os cargos.
     if (item.url.startsWith("/medico") && !CONDUTA_MEDICA_VISIVEL) return false;
     if (item.url === "/medico/enviar") {
       const temAnexarDaClinica = isManagement || roles.some((r) => ["ADMIN", "SENDER", "CURATOR"].includes(r));
       return roles.includes("MEDICO") && !temAnexarDaClinica;
     }
+    // A gestão vê todo o menu, menos a Conduta Médica, que é só de quem a usa (o Gestor saiu dela, STC-1333).
+    if (item.url === "/medico") return canUseConduta;
     if (isManagement) return true;
     if (!roles.length) return false;
     if (!item.roles || item.roles.length === 0) return true;
