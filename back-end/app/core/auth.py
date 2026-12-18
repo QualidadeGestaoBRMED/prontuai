@@ -7,6 +7,7 @@ import uuid
 import os
 from typing import Optional, List, Any
 from jose import JWTError, jwt
+from jose.exceptions import ExpiredSignatureError
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.models.user import User, TokenData, UserRole, pode_ver_dashboard
@@ -16,6 +17,15 @@ from app.core.logging import set_user_context
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _nivel_do_erro_de_token(erro: JWTError) -> int:
+    """
+    Token vencido é rotina: a sessão expira e o front renova. Como ERROR, ele
+    era 9 de cada 10 ERROR da produção (dez/2026) e escondia os erros reais.
+    Assinatura ou formato inválido continua como WARNING: pode ser ataque.
+    """
+    return logging.INFO if isinstance(erro, ExpiredSignatureError) else logging.WARNING
 
 
 def _sujeito_nao_verificado(token: str) -> Optional[str]:
@@ -255,7 +265,8 @@ def decode_token(token: str) -> TokenData:
     except JWTError as e:
         # O token vencido ainda carrega de quem era. Sem isto, as milhares de
         # linhas de expiração por dia não identificavam ninguém.
-        logger.error(
+        logger.log(
+            _nivel_do_erro_de_token(e),
             "Erro ao decodificar token: %s",
             e,
             extra={"auth_email": _sujeito_nao_verificado(token)},
@@ -517,7 +528,7 @@ async def get_current_upload_user(
             audience=settings.JWT_AUDIENCE,
         )
     except JWTError as e:
-        logger.error(f"Erro ao decodificar token de upload: {e}")
+        logger.log(_nivel_do_erro_de_token(e), "Erro ao decodificar token de upload: %s", e)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de upload inválido ou expirado",

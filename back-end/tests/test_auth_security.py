@@ -264,3 +264,30 @@ def test_require_checker_rejects_sender_for_validation_updates(monkeypatch: pyte
 
     assert exc_info.value.status_code == 403
     assert "checadores" in exc_info.value.detail.lower()
+
+
+@pytest.mark.parametrize(
+    "estragar, nivel",
+    [
+        ("vencido", "INFO"),  # sessão que expirou: rotina, renovada pelo front
+        ("assinatura", "WARNING"),  # token adulterado: continua visível
+    ],
+)
+def test_decode_token_loga_vencido_como_info_e_invalido_como_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, estragar: str, nivel: str
+):
+    from datetime import timedelta
+
+    auth = load_auth_module(monkeypatch, FakeUserDB())
+    dados = {"sub": "checker@grupobrmed.com.br", "role": "CHECKER", "name": "C", "clinic_id": None}
+    if estragar == "vencido":
+        token = auth.create_access_token(dados, expires_delta=timedelta(seconds=-60))
+    else:
+        token = auth.create_access_token(dados)[:-4] + "AAAA"
+
+    with caplog.at_level("DEBUG", logger=auth.logger.name), pytest.raises(HTTPException) as erro:
+        auth.decode_token(token)
+
+    assert erro.value.status_code == 401
+    registros = [r for r in caplog.records if "Erro ao decodificar token" in r.getMessage()]
+    assert [r.levelname for r in registros] == [nivel]
