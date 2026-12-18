@@ -23,6 +23,11 @@ export type ParametroLido = {
   situacao: SituacaoParametro
   /** Onde o valor está no PDF (valor e nome do parâmetro). Sem layout do OCR, null. */
   localizacao?: Localizacao | null
+  /**
+   * Só nos laudos que não são de laboratório (audiometria, ECG, RX...): a linha de baixo no lugar da referência
+   * ("ritmo sinusal; FC 72 bpm", "Laudo não encontrado no PDF").
+   */
+  detalhe?: string | null
 }
 
 export type NormalidadeItem = {
@@ -55,4 +60,6 @@ export type NormalidadeDocumento = {
   origem?: OrigemNormalidade
   /** Ausente em back-end anterior a 09/12/2026. */
   faltantes_encontrados?: FaltanteEncontrado[]
+  /** Conclusão dos laudos que não são de laboratório, à parte de `itens` (18/12/2026). Ausente em back-end anterior. */
+  laudos?: NormalidadeItem[]
 }

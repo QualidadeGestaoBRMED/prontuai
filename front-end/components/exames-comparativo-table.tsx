@@ -82,6 +82,9 @@ const SITUACAO: Record<SituacaoParametro, { label: string; className: string }> 
   depende_sexo: { label: "Confira o sexo", className: "bg-violet-100 text-violet-700 border-violet-300" },
 };
 
+/** Conclusão de laudo que não é de laboratório (audiometria, ECG, RX...): sem faixa e sem correção do valor. */
+export const ehLaudo = (p: ParametroLido) => p.chave.startsWith("laudo_");
+
 export const foraDaFaixa = (p: ParametroLido) =>
   p.situacao === "acima" || p.situacao === "abaixo" || p.situacao === "alterado";
 
@@ -334,13 +337,15 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
               <span className={`rounded border px-1.5 py-px text-[11px] font-medium ${sit.className}`}>{sit.label}</span>
             </div>
             <div className="text-[11px] text-muted-foreground">
-              {p.situacao === "sem_resultado"
+              {p.detalhe
+                ? p.detalhe
+                : p.situacao === "sem_resultado"
                 ? "Valor não encontrado no PDF"
                 : p.situacao === "sem_referencia"
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
-            {onCorrigir && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
+            {onCorrigir && !ehLaudo(p) && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
               <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />
             )}
           </div>
