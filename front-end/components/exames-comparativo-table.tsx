@@ -82,6 +82,9 @@ const SITUACAO: Record<SituacaoParametro, { label: string; className: string }> 
   depende_sexo: { label: "Confira o sexo", className: "bg-violet-100 text-violet-700 border-violet-300" },
 };
 
+/** Conclusão de laudo que não é de laboratório (audiometria, ECG, RX...): sem faixa e sem correção do valor. */
+export const ehLaudo = (p: ParametroLido) => p.chave.startsWith("laudo_");
+
 export const foraDaFaixa = (p: ParametroLido) =>
   p.situacao === "acima" || p.situacao === "abaixo" || p.situacao === "alterado";
 
@@ -297,11 +300,13 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
       )}
       {mostrados.map((p) => {
         const sit = SITUACAO[p.situacao];
+        // Conclusão de laudo achada no PDF sem frase própria (alterado sem achado escrito): o clique leva à linha dela.
+        const rotulo = p.valor_texto || (ehLaudo(p) && p.localizacao ? "ver no PDF" : null);
         return (
           <div key={p.chave} className="text-xs leading-tight">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-muted-foreground">{p.nome}</span>
-              {p.valor_texto && (p.localizacao && onLocalizar ? (
+              {rotulo && (p.localizacao && onLocalizar ? (
                 // O tooltip avisa que o valor leva ao PDF; o `title` nativo demorava e ninguém via (15/12/2026).
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -312,14 +317,14 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                         e.stopPropagation()
                         onLocalizar(p)
                       }}
-                      aria-label={`${p.valor_texto}${p.unidade ? ` ${p.unidade}` : ""}: ver este valor no PDF`}
+                      aria-label={`${rotulo}${p.unidade ? ` ${p.unidade}` : ""}: ver este valor no PDF`}
                       className={cn(
                         "rounded-sm px-0.5 font-semibold underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                         // Mesmo marca-texto do trecho no PDF.
                         ativo === p.chave ? "bg-yellow-300/80 text-foreground" : "text-foreground hover:text-primary",
                       )}
                     >
-                      {p.valor_texto}{p.unidade ? ` ${p.unidade}` : ""}
+                      {rotulo}{p.unidade ? ` ${p.unidade}` : ""}
                     </button>
                   </TooltipTrigger>
                   <TooltipContent className="text-xs">
@@ -328,19 +333,21 @@ export function CelulaNormalidade({ faltante = false, parametros, carregando, on
                 </Tooltip>
               ) : (
                 <span className="font-semibold text-foreground">
-                  {p.valor_texto}{p.unidade ? ` ${p.unidade}` : ""}
+                  {rotulo}{p.unidade ? ` ${p.unidade}` : ""}
                 </span>
               ))}
               <span className={`rounded border px-1.5 py-px text-[11px] font-medium ${sit.className}`}>{sit.label}</span>
             </div>
             <div className="text-[11px] text-muted-foreground">
-              {p.situacao === "sem_resultado"
+              {p.detalhe
+                ? p.detalhe
+                : p.situacao === "sem_resultado"
                 ? "Valor não encontrado no PDF"
                 : p.situacao === "sem_referencia"
                   ? "Faixa de referência não identificada no laudo"
                   : `Ref. do laudo: ${p.referencia}`}
             </div>
-            {onCorrigir && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
+            {onCorrigir && !ehLaudo(p) && (p.valor !== null || pedeConferencia(p) || !!p.situacao_lida) && (
               <CorrecaoDoValor parametro={p} onCorrigir={onCorrigir} />
             )}
           </div>

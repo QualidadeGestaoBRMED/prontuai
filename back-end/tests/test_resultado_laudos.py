@@ -1,0 +1,209 @@
+"""Conclusão dos laudos que não são de laboratório na coluna "Normalidade" da Checagem (`resultado_laudos`).
+
+Os textos imitam o markdown do OCR dos laudos reais; nomes e valores são fictícios.
+
+    PYTHONPATH=back-end pytest back-end/tests/test_resultado_laudos.py -q --noconftest
+"""
+import os
+
+os.environ.setdefault("CONDUTA_FICHA_LLM", "false")
+
+from app.services import resultado_laudos as rl
+
+AUDIOMETRIA_NORMAL = """## Procedimentos Realizados
+AUDIOMETRIA TONAL-17/12/2026
+PURE TONE AUDIOMETRY
+
+Resultado de Exames
+CLINICA FICTICIA LTDA
+Audiometria Tonal Ocupacional
+Funcionário: PACIENTE FICTICIO
+Data do Exame: 17/12/2026
+Aparelho: VIBRASOM AVS 500   Calibração: 23/06/2026
+Meatoscopia(OD): Sem Obstrução
+Limiares Tonais - Orelha Direita
+kHz .25 .50 1 2 3 4 6 8
+V.A. 25 15 5 10 0 0 0 0
+LLOYD & KAPLAN Limiares auditivos dentro dos padrões de normalidade
+Limiares Tonais - Orelha Esquerda
+kHz .25 .50 1 2 3 4 6 8
+V.A. 20 10 0 0 0 0 0 0
+LLOYD & KAPLAN Limiares auditivos dentro dos padrões de normalidade
+"""
+
+ECG_ALTERADO = """## ELETROCARDIOGRAMA
+Ritmo: sinusal
+FC: 46 bpm
+Conclusão: Bradicardia sinusal. Alteração difusa da repolarização ventricular.
+"""
+
+
+def _avaliar(md, exames):
+    return rl.avaliar(md, exames, exames, exames, "2026-12-17")
+
+
+def test_audiometria_normal_pela_conclusao_escrita():
+    itens = _avaliar(AUDIOMETRIA_NORMAL, ["AUDIOMETRIA TONAL"])
+    assert [i["exame"] for i in itens] == ["AUDIOMETRIA TONAL"]
+    p = itens[0]["parametros"][0]
+    assert p["chave"] == "laudo_audiometria"
+    assert p["situacao"] == "normal"
+    assert p["valor"] is None and p["valor_texto"] is None
+    assert p["detalhe"] == rl.CONCLUSAO_ESCRITA
+
+
+def test_ecg_alterado_traz_o_achado_e_a_frequencia():
+    p = _avaliar(ECG_ALTERADO, ["ELETROCARDIOGRAMA"])[0]["parametros"][0]
+    assert p["situacao"] == "alterado"
+    assert "repolarização" in p["valor_texto"]
+    assert "FC 46 bpm" in p["detalhe"]
+
+
+def test_laudo_que_nao_esta_no_pdf():
+    p = _avaliar("## GLICOSE DE JEJUM\nResultado: 90 mg/dL", ["AUDIOMETRIA TONAL"])[0]["parametros"][0]
+    assert p["situacao"] == "sem_resultado"
+    assert p["detalhe"] == rl.LAUDO_NAO_ACHADO
+
+
+def test_laboratorio_e_clinico_ficam_de_fora():
+    # Laboratório sai em normalidade_exames (o Romberg também); o exame físico dá "normal" em quase todo documento.
+    assert rl.exames_de_laudo("GLICEMIA DE JEJUM") == []
+    assert rl.exames_de_laudo("ROMBERG") == []
+    assert rl.exames_de_laudo("CLINICO OCUPACIONAL") == []
+    assert rl.exames_de_laudo("AUDIOMETRIA TONAL") == ["audiometria"]
+    assert rl.exames_de_laudo("RX DE TORAX PA OIT") == ["rx_torax"]
+
+
+def test_mesmo_exame_em_dois_nomes_aparece_uma_vez():
+    itens = _avaliar(AUDIOMETRIA_NORMAL, ["AUDIOMETRIA TONAL", "AUDIOMETRIA OCUPACIONAL"])
+    assert [i["exame"] for i in itens] == ["AUDIOMETRIA TONAL"]
+
+
+def test_sem_exame_de_laudo_nao_le_nada():
+    assert _avaliar(AUDIOMETRIA_NORMAL, ["GLICEMIA DE JEJUM"]) == []
+    assert _avaliar("", ["AUDIOMETRIA TONAL"]) == []
+
+
+def test_audiometria_fora_dos_limites_aceitaveis_e_alterada():
+    # "Limites aceitáveis" é a frase do normal na Portaria 19; com "fora dos" é perda (vistoria de 18/12/2026: 12
+    # documentos lidos como normal, perdas de 35 a 60 dB em 4 a 8 kHz).
+    from app.services.conduta import conduta_sugerida  # noqa: F401 — põe leitores/ no sys.path
+    import qual_audiometria
+
+    laudo = """## AUDIOMETRIA
+Audiômetro calibrado
+Orelha direita
+OD: Limiares auditivos fora dos limites aceitáveis nas frequencias de 4000 a 8000Hz
+OE: Limiares auditivos dentro dos limites aceitáveis
+"""
+    assert qual_audiometria.ler(laudo)["audiometria"] == "alterado"
+    assert qual_audiometria.ler(laudo.replace("fora dos", "dentro dos"))["audiometria"] == "normal"
+
+
+def test_audiometria_traz_os_limiares_de_cada_orelha():
+    md = AUDIOMETRIA_NORMAL.replace("V.A. 20 10 0 0 0 0 0 0", "V.A. 20 10 0 0 0 40 55 45")
+    parametros = _avaliar(md, ["AUDIOMETRIA TONAL"])[0]["parametros"]
+    od, oe = (p for p in parametros if p["chave"].startswith("laudo_limiares_"))
+    assert (od["nome"], od["situacao"], od["valor_texto"]) == ("Limiares orelha direita", "normal", "até 25 dB")
+    assert oe["situacao"] == "alterado"
+    assert oe["valor_texto"] == "4 kHz 40, 6 kHz 55, 8 kHz 45 dB"
+    assert oe["detalhe"].startswith("Via aérea: 0,25 kHz 20, 0,5 kHz 10")
+
+
+def _linhas(textos, pagina=2):
+    from app.services.layout_ocr import LinhaPosicionada
+    return [LinhaPosicionada(texto=t, pagina=pagina, caixa=(500, 300 * i, 4000, 120), linha_markdown=i)
+            for i, t in enumerate(textos)]
+
+
+def _no(linha):
+    from app.services import layout_ocr
+    return [{"pagina": linha.pagina, "caixas": [layout_ocr.caixa_json(linha.caixa)]}]
+
+
+def test_conclusao_normal_leva_a_frase_da_conclusao():
+    linhas = _linhas(["ELETROCARDIOGRAMA", "FC: 70 bpm (Normal: 50 a 100 bpm)", "Eixo QRS normal.", "Conclusão:",
+                      "Traçado dentro dos limites da normalidade."])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set())
+    assert trecho == "Traçado dentro dos limites da normalidade."
+    assert loc == _no(linhas[4])[0]
+
+
+def test_conclusao_alterada_longe_do_rotulo_leva_a_linha_sem_trecho():
+    linhas = _linhas(["RAIO X DE TÓRAX", "Ausência de", "nódulos ou outras alterações focais."])
+    loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set())
+    assert trecho is None and loc == _no(linhas[2])[0]
+
+
+def test_conclusao_sem_frase_leva_ao_inicio_do_laudo_e_so_na_lista_nao_leva():
+    linhas = _linhas(["ESPIROMETRIA", "CVF 4,10 L", "VEF1 3,20 L"])
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set()) == (_no(linhas[0])[0], None)
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, {2}) == (None, None)
+
+
+def test_conclusao_normal_vira_o_valor_clicavel():
+    linhas = _linhas(["ELETROCARDIOGRAMA", "Conclusão:", "Traçado dentro dos limites da normalidade."])
+    f = {"ecg__conclusao": "normal"}
+    p = rl._parametros("ecg", f, {}, _no(linhas[0]), linhas, set())[0]
+    assert (p["valor_texto"], p["localizacao"]) == ("Traçado dentro dos limites da normalidade.", _no(linhas[2])[0])
+
+
+def test_folha_oit_ignora_aviso_e_para_no_laudo_seguinte():
+    """Folha OIT da Telecardio (18/12/2026): sem frase no tórax, o aviso "Importante" da espirometria seguinte e o
+    "Eixo lombar normal" do laudo de coluna viravam a conclusão."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "Radiografia normal:", "X", "Sim",
+                      "Observações:", "A \"impressão diagnóstica\" é de probabilidade",
+                      "Laudo de Coluna lombo sacra", "Eixo lombar normal.",
+                      "Laudo de Espirometria", "ESPIROMETRIA DENTRO DOS PADRÕES DA NORMALIDADE.",
+                      "Importante: a análise do médico assistente é soberana e uma espirometria alterado ou normal",
+                      "não exclue diagnósticos"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), inicios=[8], exame="rx_torax")
+    assert trecho == "Radiografia normal: X Sim"
+    assert loc["caixas"][0] == _no(linhas[1])[0]["caixas"][0]
+
+
+def test_aviso_padrao_nao_e_conclusao_e_importante_encerra():
+    linhas = _linhas(["Laudo de Espirometria", "CVF 4,10 L",
+                      "Importante: a análise do médico assistente é soberana e uma espirometria alterado ou normal",
+                      "Exame normal."])
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="espirometria") == (
+        _no(linhas[0])[0], None)
+
+
+def test_sem_frase_na_primeira_ocorrencia_tenta_a_seguinte():
+    """Cabeçalho repetido: a 1ª ocorrência do exame cai no laudo de coluna, a 2ª no de tórax."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "Data da leitura: 11/12/2026", "Laudo de Coluna lombo sacra",
+                      "Eixo lombar normal.", "FOLHA DE LEITURA RADIOLOGICA", "Radiografia normal: X Sim"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]) + _no(linhas[4]), linhas, set(), exame="rx_torax")
+    assert trecho == "Radiografia normal: X Sim"
+
+
+def test_formulario_le_so_a_opcao_marcada():
+    linhas = _linhas(["ACUIDADE VISUAL", "5 DIAGNÓSTICO", "RESULTADO:",
+                      "(X) DENTRO DOS PADRÕES DA NORMALIDADE ( ) ALTERAÇÃO DA VISÃO"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
+    assert trecho == "(X) DENTRO DOS PADRÕES DA NORMALIDADE"
+
+
+def test_nome_no_pe_do_laudo_busca_a_conclusao_acima():
+    """Salud (18/12/2026): o exame é achado no "LOGOAUDIOMETRIA*", abaixo do diagnóstico; o clique caía no "Exame
+    normal" da acuidade da página seguinte."""
+    from app.services.layout_ocr import LinhaPosicionada
+    linhas = _linhas(["Laudo de ECG", "Conclusão: ECG normal.", "Exame Audiométrico", "OUVIDO DIREITO"]
+                     + ["Presença de resposta aérea não mascarada"] * 150
+                     + ["LAUDO", "Diagnóstico audiológico: Limiares auditivos dentro do padrão de normalidade bilateral.",
+                        "LOGOAUDIOMETRIA*", "Equipamento: AVS500"])
+    linhas += [LinhaPosicionada(texto=t, pagina=3, caixa=(500, 300 * i, 4000, 120), linha_markdown=len(linhas) + i)
+               for i, t in enumerate(["ACUIDADE VISUAL", "Conclusão: (X) Exame Normal"])]
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[-4]), linhas, set(), inicios=[0, len(linhas) - 2],
+                                       exame="audiometria")
+    assert trecho.startswith("Diagnóstico audiológico: Limiares auditivos")
+    assert loc == _no(linhas[-5])[0]
+
+
+def test_ocorrencia_seguinte_na_pagina_ganha_com_rotulo_de_conclusao():
+    linhas = _linhas(["AUDIOMETRIA", "OTOSCOPIA", "Obstrução Parcial", "Obstrução Total",
+                      "AUDIOGRAMA ORELHA DIREITA", "DIAGNÓSTICO AUDIOLÓGICO", "Rebaixamento Auditivo"])
+    loc, _ = rl._conclusao_no_pdf("alterado", _no(linhas[0]) + _no(linhas[4]), linhas, set(), inicios=[0, 4],
+                                  exame="audiometria")
+    assert loc == _no(linhas[6])[0]

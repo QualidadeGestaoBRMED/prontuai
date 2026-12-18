@@ -151,6 +151,11 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("ldl", "Colesterol LDL", "mg/dL",
               ("COLESTEROL LDL", "COLESTEROL-LDL", "LDL COLESTEROL", "LDL-COLESTEROL", "LDL"),
               None, (99, 160), unidade_rx=_MG_DL, plausivel=(5, 600), teto_da_tabela=True),
+    # VLDL (18/12/2026): era só fronteira do LDL. Referência quase sempre só o teto ("inferior a 30 mg/dL"); o
+    # "colesterol não-HDL" e o "LDL" não são ele (o "V" precisa estar colado ou separado por hífen/espaço).
+    Parametro("vldl", "Colesterol VLDL", "mg/dL",
+              ("COLESTEROL VLDL", "COLESTEROL-VLDL", "VLDL COLESTEROL", "VLDL-COLESTEROL", "VLDL"),
+              (0, 10), (20, 45), unidade_rx=_MG_DL, plausivel=(2, 400), opcional=True),
     Parametro("triglic", "Triglicerídeos", "mg/dL",
               ("TRIGLICERIDEOS", "TRIGLICERIDES", "TRIGLICERIDIOS", "TRIGLICERIDEO", "TRIGLICERIDOS", "TRIGLICERLDEOS"),
               (0, 100), (100, 200), unidade_rx=_MG_DL, plausivel=(10, 5000)),
@@ -184,6 +189,20 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("plaquetas", "Plaquetas", "/mm³",
               ("PLAQUETAS",),
               (100000, 200000), (300000, 600000), milhar=True, plausivel=(5000, 2000000)),
+    # Reticulócitos (18/12/2026): o percentual e a contagem absoluta. "Resultado percentual/quantitativo" só aparecem no
+    # laudo deles (das 95 ocorrências em out–dez, 2 sem "reticulócitos" nos 600 caracteres antes). A absoluta nem todo
+    # laboratório imprime. "VALOR ABSOLUTO", "QUANTITATIVO" e "ABSOLUTO" soltos ficam de fora: o leucograma usa "valor
+    # absoluto" no cabeçalho do diferencial e há "beta-HCG quantitativo". Medido em out–dez: percentual em 505 dos 548
+    # laudos com "%" (o resto é OCR ilegível, como "0,0 %", ou "/L"), absoluto em 127 dos 268 que o imprimem.
+    Parametro("reticulocitos", "Reticulócitos", "%",
+              ("PERCENTUAL DE RETICULOCITOS", "RESULTADO PERCENTUAL", "RETICULOCITOS CONTAGEM", "RETICULOCITOS",
+               "RETICULOCITOS - CONTAGEM"),
+              (0.1, 1.0), (1.0, 3.0), unidade_rx=r"%", plausivel=(0.05, 15),
+              exclui=("ABSOLUT", "QUANTITATIV", "CORRIGID", "PRODUCAO", "HEMOGLOBINA")),
+    Parametro("reticulocitos_abs", "Reticulócitos (absoluto)", "/mm³",
+              ("RESULTADO QUANTITATIVO", "RESULTADO ABSOLUTO", "RETICULOCITOS ABSOLUTOS", "RETICULOCITOS ABSOLUTO",
+               "CONTAGEM ABSOLUTA DE RETICULOCITOS", "VALOR ABSOLUTO DE RETICULOCITOS", "RETICULOCITOS VALOR ABSOLUTO"),
+              (10000, 60000), (40000, 200000), milhar=True, plausivel=(2000, 500000), opcional=True),
     Parametro("vdrl", "VDRL", "",
               ("VDRL",),
               qualitativo=True, normal_texto="Não reagente"),
@@ -308,7 +327,7 @@ _TOXICOLOGICO = tuple(k for k in PARAMETROS if k.startswith("tox_"))
 _FRONTEIRA_EXTRA = (
     "ERITROCITOS", "HEMACIAS", "HEMATOCRITO", "VCM", "HCM", "CHCM", "RDW", "VPM", "PLAQUETOCRITO",
     "NEUTROFILOS", "SEGMENTADOS", "BASTONETES", "LINFOCITOS", "MONOCITOS", "EOSINOFILOS", "BASOFILOS",
-    "HDL", "LDL", "VLDL", "NAO HDL", "LIPIDEOS TOTAIS", "GLICEMIA ESTIMADA", "GLICOSE MEDIA", "HB A1A", "HB A1B", "HB ALA", "HB ALB",
+    "HDL", "LDL", "NAO HDL", "LIPIDEOS TOTAIS", "GLICEMIA ESTIMADA", "GLICOSE MEDIA", "HB A1A", "HB A1B", "HB ALA", "HB ALB",
     "CONCENTRACAO DE HEMOGLOBINA", "MIELOCITOS", "METAMIELOCITOS", "PROMIELOCITOS", "BLASTOS",
     # Outros analitos que aparecem no mesmo laudo, com mg/dL ou U/L.
     "BILIRRUBINA", "FOSFATASE", "ACIDO URICO", "ACIDO", "SODIO", "POTASSIO", "CALCIO", "MAGNESIO", "FERRO", "FERRITINA",
@@ -324,7 +343,8 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bHEMOGRAMA\b"), _HEMOGRAMA),
     (re.compile(r"\bTOXICOLOG"), _TOXICOLOGICO),
     (re.compile(r"\bLIPIDOGRAMA\b|\bPERFIL LIPIDICO\b|\bCOLESTEROL TOTAL E FRACOES\b"),
-     ("colesterol", "hdl", "ldl", "triglic")),
+     ("colesterol", "hdl", "ldl", "vldl", "triglic")),
+    (re.compile(r"\bVLDL\b"), ("vldl",)),
     (re.compile(r"(?<!NAO )\bHDL\b"), ("hdl",)),
     (re.compile(r"(?<!V)\bLDL\b"), ("ldl",)),
     (re.compile(r"\bCOLESTEROL TOTAL\b"), ("colesterol",)),
@@ -344,6 +364,7 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bFOSFATASE ALCALINA\b"), ("fosfatase_alcalina",)),
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
     (re.compile(r"\bPLAQUETAS\b"), ("plaquetas",)),
+    (re.compile(r"\bRETICULOCIT"), ("reticulocitos", "reticulocitos_abs")),
 )
 
 _DATA = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")

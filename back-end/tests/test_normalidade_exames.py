@@ -57,6 +57,75 @@ Normal
     assert lido(md, "glicemia") == 69
 
 
+def test_reticulocitos_percentual_e_quantitativo():
+    # Como o Textract entrega o laudo de reticulócitos do laboratório (valores fictícios).
+    md = """Reticulócitos
+Data de Coleta
+23/11/2026 07:31
+Material biológico: Sangue total (EDTA)
+Método: Azul de Cresil Brilhante
+Valores Referenciais
+Resultado percentual
+0,6 %
+Percentual : 0,5 a 1,5 %
+Resultado quantitativo
+30.180 /mm³
+Quantitativo: 25.000 a 75.000/mm3
+Glicose em Jejum
+"""
+    leituras = ne.ler_valores(md)
+    assert (leituras["reticulocitos"].valor, leituras["reticulocitos"].faixa.minimo,
+            leituras["reticulocitos"].faixa.maximo) == (0.6, 0.5, 1.5)
+    assert (leituras["reticulocitos_abs"].valor, leituras["reticulocitos_abs"].faixa.minimo,
+            leituras["reticulocitos_abs"].faixa.maximo) == (30180, 25000, 75000)
+    assert ne.parametros_do_exame("RETICULÓCITOS") == ("reticulocitos", "reticulocitos_abs")
+
+
+def test_reticulocitos_contagem_em_linhas_e_nome_no_aso_sem_valor():
+    md = """## ATESTADO DE SAÚDE OCUPACIONAL
+Exames: HEMOGRAMA COMPLETO, RETICULÓCITOS 23/11/2026, GLICOSE
+CONTAGEM DE RETICULOCITOS
+Material: Sangue total
+Método: Azul de cresil brilhante
+Percentual de reticulócitos:
+2,40 %
+Valor de referência percentual:
+0,5 a 2,0 %
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["reticulocitos"].valor == 2.4
+    assert "reticulocitos_abs" not in leituras
+
+
+def test_vldl_com_teto_e_ldl_vizinho_intacto():
+    # Laudo de lipídios como no PDF escaneado do laboratório (valores fictícios).
+    md = """COLESTEROL LDL
+Método: Enzimático (Calculado) Material: Soro
+Resultado: 93,4 mg/dL
+Valores de Referência:
+Inferior a 150 mg/dL
+Nota: Cálculo realizado utilizando a Fórmula de Martin.
+COLESTEROL VLDL
+Método: Enzimático (Calculado) Material: Soro
+Resultado: 52,1 mg/dL
+Valores de Referência:
+Inferior a 30 mg/dL
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["ldl"].valor == 93.4
+    assert (leituras["vldl"].valor, leituras["vldl"].faixa.maximo) == (52.1, 30)
+    assert ne.parametros_do_exame("VLDL") == ("vldl",)
+    assert "vldl" in ne.parametros_do_exame("LIPIDOGRAMA (PERFIL LIPÍDICO)")
+
+
+def test_vldl_sem_referencia_definida():
+    md = """VLDL 17 mg/dL
+Não há valores de referência definidos para este exame.
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["vldl"].valor == 17 and leituras["vldl"].faixa is None
+
+
 def test_data_da_lista_do_aso_nao_e_resultado():
     md = "## Procedimentos realizados\n## GLICEMIA DE JEJUM 15/10/2026\n## HEMOGRAMA COMPLETO COM PLAQUETAS 15/10/2026\n"
     assert ne.ler_valores(md) == {}
@@ -141,12 +210,12 @@ def test_vdrl_qualitativo():
     ("GLICEMIA DE JEJUM", ("glicemia",)),
     ("GLICOSE", ("glicemia",)),
     ("HEMOGLOBINA GLICADA", ("hba1c",)),
-    ("LIPIDOGRAMA (PERFIL LIPÍDICO)", ("colesterol", "hdl", "ldl", "triglic")),
-    ("COLESTEROL TOTAL E FRAÇÕES", ("colesterol", "hdl", "ldl", "triglic")),
+    ("LIPIDOGRAMA (PERFIL LIPÍDICO)", ("colesterol", "hdl", "ldl", "vldl", "triglic")),
+    ("COLESTEROL TOTAL E FRAÇÕES", ("colesterol", "hdl", "ldl", "vldl", "triglic")),
     ("COLESTEROL HDL", ("hdl",)),
     ("COLESTEROL LDL", ("ldl",)),
     ("COLESTEROL NÃO HDL", ()),
-    ("COLESTEROL VLDL", ()),
+    ("COLESTEROL VLDL", ("vldl",)),
     ("COLESTEROL TOTAL", ("colesterol",)),
     ("TRIGLICERÍDEOS", ("triglic",)),
     ("CREATININA SÉRICA", ("creatinina",)),
@@ -720,6 +789,21 @@ def test_normalidade_do_documento(monkeypatch):
     assert resposta.itens[0].parametros[0].situacao == "acima"
     assert resposta.itens[0].parametros[0].referencia == "70 a 99 mg/dL"
     assert resposta.itens[1].parametros[0].situacao == "abaixo"
+
+
+def test_normalidade_do_documento_traz_a_conclusao_dos_laudos_a_parte(monkeypatch):
+    # A audiometria da tabela sai em `laudos`, não em `itens`: a tela do médico e a fila seguem só com o laboratório
+    # (18/12/2026).
+    banco = BancoFalso()
+    banco.documento = types.SimpleNamespace(
+        ocr_markdown=LAUDO + "\n## AUDIOMETRIA\nAudiômetro calibrado\nLimiares auditivos dentro dos padrões de normalidade\n",
+        result_payload={"tabela_comparacao": TABELA})
+    rota = carregar(monkeypatch, banco)
+    resposta = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER))
+    assert "AUDIOMETRIA TONAL" not in [i.exame for i in resposta.itens]
+    assert [i.exame for i in resposta.laudos] == ["AUDIOMETRIA TONAL"]
+    assert resposta.laudos[0].parametros[0].chave == "laudo_audiometria"
+    assert resposta.laudos[0].parametros[0].situacao == "normal"
 
 
 def test_normalidade_do_documento_do_medico_sem_expedicao_em_aberto(monkeypatch):

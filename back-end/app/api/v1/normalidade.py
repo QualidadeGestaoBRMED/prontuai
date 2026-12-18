@@ -22,6 +22,9 @@ Normalidade e alteração de exames.
   a fila da conduta.
 `faltantes_encontrados` lista os faltantes com o laudo no documento (valor lido ou
 parecer do revisor), que a tela do médico mostra como encontrados.
+`laudos` traz a conclusão dos laudos que não são de laboratório (audiometria, ECG,
+RX...), lida como na tela do médico (`resultado_laudos`), para a coluna da Checagem.
+Fica fora de `itens`: a tela do médico e a fila da conduta seguem só com o laboratório.
 O SENDER fica de fora: a leitura é apoio à checagem, não devolutiva à clínica.
 """
 import hashlib
@@ -39,7 +42,7 @@ from app.core.auth import require_roles
 from app.core.database import user_db
 from app.models.normalidade import CorrecaoValor, NormalidadeDocumento, ParametroLeitura
 from app.models.user import User, UserRole
-from app.services import faltantes_encontrados, layout_ocr, normalidade_exames as ne
+from app.services import faltantes_encontrados, layout_ocr, normalidade_exames as ne, resultado_laudos
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +102,35 @@ def _linhas(document, document_id: str) -> list | None:
     except Exception as e:
         logger.warning(f"[NORMALIDADE] Layout indisponível no documento {document_id}: {type(e).__name__}")
         return None
+
+
+def _laudos(document, document_id: str, markdown: str, tabela: list, exames_ocr: list, correcoes: dict,
+            payload: dict, linhas: Optional[list]) -> list:
+    """Conclusão dos laudos que não são de laboratório, para os exames encontrados da Comparação Detalhada ou, sem
+    ela (envio do médico), os exames achados no PDF. A leitura é a da tela do médico (`resultado_laudos`)."""
+    if tabela:
+        exames = [i.get("exame") for i in tabela
+                  if isinstance(i, dict) and i.get("status") in ("encontrado", "parcialmente_encontrado")]
+    else:
+        exames = list(exames_ocr)
+    try:
+        layout = user_db.get_document_layout(document_id)
+    except Exception as e:
+        logger.warning(f"[NORMALIDADE] Layout indisponível para os laudos do documento {document_id}: {type(e).__name__}")
+        layout = None
+    data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
+    # Onde está o laudo de cada exame: o mesmo do clique na linha, para a conclusão levar ao PDF.
+    ocorrencias, paginas_lista = {}, set()
+    if linhas and tabela:
+        from app.api.v1.localizacao import _localizar_exames
+
+        try:
+            exames_pdf, paginas_lista = _localizar_exames(linhas, payload)
+            ocorrencias = {e["exame"]: e["ocorrencias"] for e in exames_pdf}
+        except Exception as e:
+            logger.warning(f"[NORMALIDADE] Laudos sem posição no documento {document_id}: {type(e).__name__}")
+    return resultado_laudos.avaliar(markdown, exames, exames_ocr, getattr(document, "exams_brnet", None) or [], data,
+                                    layout, correcoes, ocorrencias, paginas_lista)
 
 
 @router.get("/normalidade/parametros", response_model=List[ParametroLeitura])
@@ -165,7 +197,16 @@ def normalidade_do_documento(
             completa = False
             logger.warning(f"[NORMALIDADE] Faltantes encontrados não avaliados no documento {document_id}: "
                            f"{type(e).__name__}")
-    resposta = NormalidadeDocumento(habilitada=True, itens=itens, origem=origem, faltantes_encontrados=encontrados)
+    laudos = []
+    if tabela or pelo_pdf:
+        try:
+            laudos = _laudos(document, document_id, markdown, tabela, exames_ocr, correcoes, payload, linhas)
+        except Exception as e:
+            # Como a leitura do laboratório: informativa, não trava a checagem; só o tipo do erro vai para o log.
+            completa = False
+            logger.warning(f"[NORMALIDADE] Conclusão dos laudos não lida no documento {document_id}: {type(e).__name__}")
+    resposta = NormalidadeDocumento(habilitada=True, itens=itens, origem=origem, faltantes_encontrados=encontrados,
+                                    laudos=laudos)
     if completa and linhas is not None:
         # Sem layout pode ser falha passageira do banco: não guarda, para a próxima tentar com a posição no PDF.
         _guardar(chave, resposta)
