@@ -223,24 +223,3 @@ def test_cargo_visualizador_nao_e_mais_atribuido(monkeypatch):
     users = carregar(monkeypatch, banco, "app.api.v1.users")
     assert recusa(criar, users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["VIEWER"]}, ADMIN).status_code == 400
     assert recusa(editar, users, "alvo", {"roles": ["VIEWER"]}, ADMIN).status_code == 400
-
-
-# ── Filial (staging) ─────────────────────────────────────────────────────────
-
-F = UserRole.FILIAL
-
-
-def test_filial_e_um_cargo_de_conta_de_clinica(monkeypatch):
-    """Na staging a Filial é gravada como SENDER + FILIAL; para a regra de cargo único é um cargo só."""
-    banco = BancoFalso()
-    users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "filial@clinica.com.br", "name": "f", "roles": ["SENDER", "FILIAL"], "clinic_id": "c1"}, ADMIN)
-    assert set(banco.criado["roles"]) == {S, F}
-    assert banco.criado["clinic_id"] == "c1"
-
-
-def test_filial_nao_soma_com_outro_cargo(monkeypatch):
-    users = carregar(monkeypatch, BancoFalso(), "app.api.v1.users")
-    erro = recusa(criar, users, {"email": "f@grupobrmed.com.br", "name": "f", "roles": ["SENDER", "FILIAL", "CHECKER"],
-                                 "clinic_id": "c1"}, ADMIN)
-    assert erro.status_code == 400

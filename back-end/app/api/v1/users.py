@@ -71,15 +71,9 @@ def _so_admin_muda_dashboard(actor: User, ver_dashboard: Optional[bool]) -> None
         )
 
 
-# Os cargos de conta de clínica: Enviador, ou Filial (envia e decide o que enviou). A Filial é gravada como
-# SENDER + FILIAL porque FILIAL não está no enum `userrole` do Postgres e é o SENDER que prende à clínica; para a
-# tela e para a regra de cargo único, os dois juntos são UM cargo.
-CARGOS_DE_CLINICA = ([UserRole.SENDER], [UserRole.SENDER, UserRole.FILIAL])
-
-
 def _exigir_um_cargo(papeis: Optional[List[UserRole]]) -> None:
-    """Um cargo por usuário (a Filial conta como um). None é a edição que não mexe no cargo."""
-    if papeis is not None and len(papeis) != 1 and sorted(papeis) != sorted(CARGOS_DE_CLINICA[1]):
+    """Um cargo por usuário. None é a edição que não mexe no cargo."""
+    if papeis is not None and len(papeis) != 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cada usuário tem um único cargo. Selecione um.",
@@ -96,7 +90,7 @@ def _exigir_cargo_do_tipo_de_conta(
     """E-mail de fora da BR MED com cargo interno só com confirmação explícita.
     Vale para o que se grava: renomear ou ativar uma conta antiga sem mexer no
     cargo continua passando."""
-    if papeis is None or eh_conta_interna(email) or sorted(papeis) in [sorted(c) for c in CARGOS_DE_CLINICA]:
+    if papeis is None or eh_conta_interna(email) or papeis == [UserRole.SENDER]:
         return
     if not confirmado:
         raise HTTPException(

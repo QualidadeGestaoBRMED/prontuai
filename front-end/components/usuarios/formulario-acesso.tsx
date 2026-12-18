@@ -9,8 +9,7 @@
  *   - equipe interna: escolhe UM cargo interno. O dashboard é do Administrador
  *     (sempre) e do Gestor, que tem o checkbox "Ver o dashboard" (marcado por
  *     padrão; só o Administrador muda). O cargo Visualizador saiu;
- *   - clínica credenciada: Enviador ou Filial (envia e decide o que enviou), com
- *     a clínica vinculada. A Filial é gravada como SENDER + FILIAL.
+ *   - clínica credenciada: só Enviador, com a clínica vinculada.
  * E-mail BR MED pode ser clínica. E-mail de fora pode ser equipe interna (visita
  * de cliente interessado), mas só com a confirmação explícita, que o servidor
  * também exige (`confirmar_acesso_interno`).
@@ -20,7 +19,7 @@
  * quatro contas de clínica passaram a ler documentos de todas as clínicas sem
  * ninguém ter decidido isso.
  */
-import { Building2, CircleCheck, EyeOff, Info, KeyRound, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Building2, Check, CircleCheck, EyeOff, Info, KeyRound, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -65,7 +64,6 @@ export const ROTULO_CARGO: Record<UserRole, string> = {
   MEDICO: "Médico",
   CHECKER: "Checador",
   SENDER: "Enviador",
-  FILIAL: "Filial",
   VIEWER: "Visualizador",
 };
 
@@ -76,7 +74,6 @@ export const DESCRICAO_CARGO: Record<UserRole, string> = {
   MEDICO: "Conduta médica e critérios de aptidão por empresa",
   CHECKER: "Checagem de documentos",
   SENDER: "Envio de documentos da clínica vinculada",
-  FILIAL: "Envia e aprova os documentos que ela mesma enviou",
   VIEWER: "Dashboard de indicadores",
 };
 
@@ -95,15 +92,10 @@ function acessoDoCargo(cargo: UserRole): string {
       return "checagem de documentos de todas as clínicas";
     case "SENDER":
       return "envio de documentos da clínica vinculada";
-    case "FILIAL":
-      return "envio e aprovação dos próprios documentos da clínica vinculada";
     case "VIEWER":
       return "dashboard de indicadores, sem acesso a documentos";
   }
 }
-
-// Cargos de conta de clínica. A Filial vai ao servidor como SENDER + FILIAL.
-export const CARGOS_DE_CLINICA: UserRole[] = ["SENDER", "FILIAL"];
 
 // Ordem de exibição dos cargos internos (a mesma da tela anterior).
 // O Visualizador saiu (STC-1333): o dashboard é o checkbox abaixo da lista.
@@ -145,7 +137,7 @@ function CartaoTipo({
           {interna ? "Equipe interna BR MED" : "Clínica credenciada"}
         </span>
         <span className={`block text-xs ${selecionado ? "text-gray-600" : ""}`}>
-          {interna ? "Um cargo interno por usuário" : "Enviador ou Filial, vinculado a uma clínica"}
+          {interna ? "Um cargo interno por usuário" : "Apenas Enviador, vinculado a uma clínica"}
         </span>
       </span>
       {sugerido && (
@@ -190,7 +182,6 @@ export function FormularioAcesso({
   verDashboard,
   onVerDashboard,
   podeMudarDashboard,
-  podeFilial,
   clinicId,
   onClinica,
   clinicas,
@@ -214,8 +205,6 @@ export function FormularioAcesso({
   onVerDashboard: (v: boolean) => void;
   /** Só o Administrador muda o checkbox do dashboard. */
   podeMudarDashboard: boolean;
-  /** Só o Administrador atribui a Filial (o Gestor atribui Checador e Enviador). */
-  podeFilial: boolean;
   clinicId: string;
   onClinica: (id: string) => void;
   clinicas: ClinicaOpcao[];
@@ -223,10 +212,7 @@ export function FormularioAcesso({
   /** Cargos gravados hoje (edição): avisa quem ainda tem dois. */
   cargosAtuais?: UserRole[];
 }) {
-  // A Filial é gravada como Enviador + Filial: é um cargo só, não "dois cargos somados".
-  const somados =
-    (cargosAtuais?.length ?? 0) > 1 &&
-    !(cargosAtuais?.length === 2 && cargosAtuais.includes("SENDER") && cargosAtuais.includes("FILIAL"));
+  const somados = (cargosAtuais?.length ?? 0) > 1;
   const externoComoInterno = tipoSugerido === "clinica" && tipo === "interna";
   const internoComoClinica = tipoSugerido === "interna" && tipo === "clinica";
   // O MANAGER só atribui Checador: sem cargo interno possível, o e-mail de fora não vira equipe.
@@ -326,35 +312,17 @@ export function FormularioAcesso({
 
           <div>
             <Label className="text-sm font-semibold">Cargo</Label>
-            <p className="mb-2 text-xs text-gray-500">Selecione um cargo de clínica.</p>
-            <div role="radiogroup" aria-label="Cargo de clínica" className="divide-y rounded-md border bg-white">
-              {CARGOS_DE_CLINICA.filter((c) => c === "SENDER" || podeFilial).map((c) => {
-                const marcado = (cargo === "FILIAL" ? "FILIAL" : "SENDER") === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    role="radio"
-                    aria-checked={marcado}
-                    onClick={() => onCargo(c)}
-                    className={`flex w-full items-start gap-3 px-3 py-2.5 text-left first:rounded-t-md last:rounded-b-md ${
-                      marcado ? "bg-slate-50" : "hover:bg-gray-50"
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                        marcado ? "border-[#0f2a44]" : "border-gray-300"
-                      }`}
-                    >
-                      {marcado && <span className="h-2 w-2 rounded-full bg-[#0f2a44]" />}
-                    </span>
-                    <span>
-                      <span className="block text-sm font-medium">{ROTULO_CARGO[c]}</span>
-                      <span className="block text-xs text-gray-500">{DESCRICAO_CARGO[c]}</span>
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="mt-2 flex items-center gap-3 rounded-md border bg-white px-3 py-2.5">
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] bg-[#0f2a44] text-white">
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">{ROTULO_CARGO.SENDER}</div>
+                <div className="text-xs text-gray-500">{DESCRICAO_CARGO.SENDER}</div>
+              </div>
+              <span className="shrink-0 rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-700">
+                Único cargo de conta de clínica
+              </span>
             </div>
             <div className="mt-3 flex items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5">
               <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />

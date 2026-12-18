@@ -74,14 +74,9 @@ const roleBadges: Record<UserRole, string> = {
 // MANAGER pode atribuir e quem ele pode editar.
 const PAPEIS_DO_GESTOR: UserRole[] = ["CHECKER", "SENDER"];
 
-/** Os papéis que vão ao servidor: a Filial é SENDER + FILIAL (FILIAL não existe sem o SENDER). */
-function papeisDoCargo(cargo: UserRole): UserRole[] {
-  return cargo === "FILIAL" ? ["SENDER", "FILIAL"] : [cargo];
-}
-
-/** O cargo gravado: conta de clínica é Enviador ou Filial; a interna, o escolhido. */
+/** O cargo gravado: conta de clínica é sempre Enviador; a interna, o escolhido. */
 function cargoFinal(tipo: TipoConta | null, cargo: UserRole | null): UserRole | null {
-  if (tipo === "clinica") return cargo === "FILIAL" ? "FILIAL" : "SENDER";
+  if (tipo === "clinica") return "SENDER";
   if (tipo === "interna" && cargo && cargo !== "SENDER") return cargo;
   return null;
 }
@@ -272,7 +267,7 @@ export default function UsersAdminPage() {
       return;
     }
 
-    if ((cargoNovo === "SENDER" || cargoNovo === "FILIAL") && !formClinicId) {
+    if (cargoNovo === "SENDER" && !formClinicId) {
       toast.error("Selecione a clínica vinculada");
       return;
     }
@@ -296,12 +291,12 @@ export default function UsersAdminPage() {
       } = {
         email: formEmail,
         name: formName,
-        roles: papeisDoCargo(cargoNovo),
+        roles: [cargoNovo],
         ...extrasDoCargo(cargoNovo, tipoNovo, sugeridoNovo),
       };
 
       // A clínica vai só para conta de clínica (Enviador)
-      if (cargoNovo === "SENDER" || cargoNovo === "FILIAL") {
+      if (cargoNovo === "SENDER") {
         body.clinic_id = formClinicId;
       }
 
@@ -340,7 +335,7 @@ export default function UsersAdminPage() {
       toast.error("Selecione o cargo do usuário");
       return;
     }
-    if ((cargoEdicao === "SENDER" || cargoEdicao === "FILIAL") && !formClinicId) {
+    if (cargoEdicao === "SENDER" && !formClinicId) {
       toast.error("Selecione a clínica vinculada");
       return;
     }
@@ -353,12 +348,12 @@ export default function UsersAdminPage() {
         },
         body: JSON.stringify({
           name: formName,
-          roles: papeisDoCargo(cargoEdicao),
+          roles: [cargoEdicao],
           ...extrasDoCargo(cargoEdicao, tipoEdicao, sugeridoEdicao),
           is_active: selectedUser.is_active,
           // Sem SENDER a clínica não vai: se ele tinha e perdeu o cargo, o
           // back-end tira a clínica junto.
-          ...(cargoEdicao === "SENDER" || cargoEdicao === "FILIAL" ? { clinic_id: formClinicId } : {}),
+          ...(cargoEdicao === "SENDER" ? { clinic_id: formClinicId } : {}),
         }),
       });
 
@@ -443,9 +438,7 @@ export default function UsersAdminPage() {
     const tipo = tipoInicial(user);
     setFormTipo(tipo);
     setFormCargo(
-      tipo === "clinica"
-        ? papeisDoUsuario(user).includes("FILIAL") ? "FILIAL" : "SENDER"
-        : papeisDoUsuario(user).find((c) => CARGOS_INTERNOS.includes(c)) ?? null,
+      tipo === "clinica" ? "SENDER" : papeisDoUsuario(user).find((c) => CARGOS_INTERNOS.includes(c)) ?? null,
     );
     setFormConfirmado(false);
     setFormVerDashboard(papeisDoUsuario(user).includes("MANAGER") && user.ver_dashboard === false ? false : null);
@@ -660,7 +653,6 @@ export default function UsersAdminPage() {
                 verDashboard={verDashboardEfetivo}
                 onVerDashboard={setFormVerDashboard}
                 podeMudarDashboard={canAssignAdmin}
-                podeFilial={canAssignAdmin}
                 cargo={formCargo}
                 onCargo={escolherCargo}
                 cargosPermitidos={cargosPermitidos}
@@ -691,7 +683,7 @@ export default function UsersAdminPage() {
                   !formName ||
                   !cargoNovo ||
                   faltaConfirmarNovo ||
-                  ((cargoNovo === "SENDER" || cargoNovo === "FILIAL") && !formClinicId)
+                  (cargoNovo === "SENDER" && !formClinicId)
                 }
               >
                 {creating ? "Criando..." : "Criar usuário"}
@@ -733,7 +725,6 @@ export default function UsersAdminPage() {
                 verDashboard={verDashboardEfetivo}
                 onVerDashboard={setFormVerDashboard}
                 podeMudarDashboard={canAssignAdmin}
-                podeFilial={canAssignAdmin}
                 cargo={formCargo}
                 onCargo={escolherCargo}
                 cargosPermitidos={cargosPermitidos}
@@ -751,7 +742,7 @@ export default function UsersAdminPage() {
               </Button>
               <Button
                 onClick={handleUpdateUser}
-                disabled={!cargoEdicao || faltaConfirmarEdicao || ((cargoEdicao === "SENDER" || cargoEdicao === "FILIAL") && !formClinicId)}
+                disabled={!cargoEdicao || faltaConfirmarEdicao || (cargoEdicao === "SENDER" && !formClinicId)}
               >
                 Salvar alterações
               </Button>
