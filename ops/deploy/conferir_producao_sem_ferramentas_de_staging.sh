@@ -22,8 +22,11 @@
 #     | { grep -Ei 'FERRAMENTAS_DE_STAGING|APP_ENV' || true; } && echo CONFERENCIA_OK
 set -euo pipefail
 
-raiz="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null \
-  || cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Agrupado de propósito: sem as chaves, o `&& pwd` valia para o `||` inteiro e,
+# com o git funcionando, a raiz saía duas vezes (duas linhas). O `cat` falhava e a
+# conferência do CI passava sem ler nada (achado em 18/12/2026, STC-1351).
+raiz="$( { git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null; } \
+  || { cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd; } )"
 compose='back-end/docker-compose.aws.yml'
 
 # Linha de variável no compose (lista "- X=..." ou mapa "X: ...") e no
@@ -52,6 +55,11 @@ case "${1:-}" in
     conferir "$(printf '%s\n' "$entrada" | grep -vx 'CONFERENCIA_OK' || true)" "docker compose config"
     ;;
   "")
+    # Falha fechado, como o --config: sem o arquivo não há o que conferir.
+    if [ ! -f "$raiz/$compose" ]; then
+      echo "Compose de producao nao encontrado em $raiz/$compose." >&2
+      exit 1
+    fi
     conferir "$(cat "$raiz/$compose")" "$compose"
     ;;
   *)
