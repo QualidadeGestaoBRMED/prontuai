@@ -82,3 +82,20 @@ def test_mesmo_exame_em_dois_nomes_aparece_uma_vez():
 def test_sem_exame_de_laudo_nao_le_nada():
     assert _avaliar(AUDIOMETRIA_NORMAL, ["GLICEMIA DE JEJUM"]) == []
     assert _avaliar("", ["AUDIOMETRIA TONAL"]) == []
+
+
+def test_audiometria_fora_dos_limites_aceitaveis_e_alterada():
+    # "Limites aceitáveis" é a frase do normal na Portaria 19; com "fora dos" é perda (vistoria de 18/12/2026: 12
+    # documentos lidos como normal, perdas de 35 a 60 dB em 4 a 8 kHz).
+    from app.services.conduta import conduta_sugerida  # noqa: F401 — põe leitores/ no sys.path
+    import qual_audiometria
+
+    laudo = """## AUDIOMETRIA
+Audiômetro calibrado
+Orelha direita
+OD: Limiares auditivos fora dos limites aceitáveis nas frequencias de 4000 a 8000Hz
+OE: Limiares auditivos dentro dos limites aceitáveis
+"""
+    assert qual_audiometria.ler(laudo)["audiometria"] == "alterado"
+    assert qual_audiometria.ler(laudo.replace("fora dos", "dentro dos"))["audiometria"] == "normal"
+
