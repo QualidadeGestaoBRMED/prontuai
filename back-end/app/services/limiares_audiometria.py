@@ -13,12 +13,21 @@ Formatos que o Textract entrega (cada número numa linha):
     ## V.A.                               Aérea
     20 / 20 / 20 / 15 / 15 / 20 / 20 / 15 15 / 10 / 10 / 10 / 10 / 35 / 40 / 50   (8 valores)
 
+    Salud (duas tabelas lado a lado, OD à esquerda e OE à direita, com o rótulo "ÓSSEA AÉREA" girado):
+    kHz / 0,25 / ... / 8 / kHz / 0,25 / ... / 8 / ## ÓSSEA AÉREA / ## dB / 15 / 10 / ... / ## dB / 10 / 5 / ...
+
 Regras:
 1. A coluna de limiares começa num rótulo de via aérea (V.A., VA, VIA AÉREA, AÉREA, OD/OE, DIR/ESQ) e tem de 6 a 11
-   valores em dB, múltiplos de 5, de -10 a 120. Fora disso não é a tabela (a acuidade, por exemplo, é 20/20).
+   valores em dB, múltiplos de 5, de -10 a 120. Fora disso não é a tabela (a acuidade, por exemplo, é 20/20). O rótulo
+   "dB" sozinho vale sob cabeçalho de 6 ou mais frequências; a via óssea tem 5, de 0,5 a 4 kHz (Salud: 86 laudos de
+   01/11 a 14/12 que não eram lidos; o "ÓSSEA AÉREA" girado muda de lugar e o OCR o corrompe; 18/12/2026).
 2. Só vale com o cabeçalho de frequências logo acima (até 40 linhas): sem ele, números soltos não viram limiar.
-3. A orelha vem do rótulo ("V.A. OD") ou do último DIREITA/ESQUERDA/OD/OE/DIR/ESQ acima. Sem lado, a tabela fica
-   sem orelha (não se supõe a ordem).
+3. A orelha vem do rótulo ("V.A. OD") ou do último DIREITA/ESQUERDA/OD/OE/DIR/ESQ acima. Com layout, a posição
+   decide em dois casos: o último título acima tem o da outra orelha ao lado, na mesma altura ("Medição Orelha
+   Direita | Medição Orelha Esquerda"), e vale o dos dois mais perto na horizontal; ou não há título acima, e vale o
+   título "OUVIDO/ORELHA DIREITO(A)/ESQUERDO(A)" da página mais perto, só com o rótulo "dB" (Salud: numa tabela
+   empilhada, os títulos dos gráficos levavam a linha da OD para OE). Sem nada disso, a tabela fica sem
+   orelha (não se supõe a ordem).
 4. Frequência de cada valor: com o mesmo número de valores e de frequências, na ordem. Com menos valores (o SOC omite
    a 0,25 kHz em 28% dos laudos; a tabela de 11 frequências traz 8 valores), pela posição na página, quando há layout:
    o deslocamento que alinha os valores às frequências com a menor variação. Sem layout ou sem alinhamento claro, os
@@ -34,6 +43,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app.services import layout_ocr
+
 LIMITE_NORMAL_DB = 25
 
 _ROTULO_VA = re.compile(
@@ -48,9 +59,15 @@ _KHZ = {".25": 0.25, "25.": 0.25, "0.25": 0.25, ".50": 0.5, ".5": 0.5, "50.": 0.
         "6": 6, "6K": 6, "8": 8, "8K": 8}
 _HZ = {"125": 0.125, "250": 0.25, "500": 0.5, "750": 0.75, "1000": 1, "1500": 1.5, "2000": 2, "3000": 3,
        "4000": 4, "6000": 6, "8000": 8}
+_TITULO_ORELHA = re.compile(r"(?:ORELHA|OUVIDO) (DIREIT[OA]|ESQUERD[OA])")
+# Rótulo girado ao lado da tabela da Salud, que o OCR põe em qualquer ponto do cabeçalho: conta como linha vazia.
+_ROTULO_GIRADO = re.compile(r"^(?:OSSEA|AEREA|OSSEA AEREA|AEREA OSSEA)$")
 _UNIDADE_FREQ = re.compile(r"^(?:K ?HZ|HZ|FREQ\w*(?: \(?K?HZ\)?)?)$")
 _NUMERO_DB = re.compile(r"^-?\d{1,3}$")
 JANELA_CABECALHO = 40
+# Distância horizontal mínima entre os títulos das orelhas, em fração da largura da página, para as tabelas
+# contarem como lado a lado.
+SEPARACAO_TITULOS = 0.2
 
 
 @dataclass
@@ -104,7 +121,8 @@ def _cabecalho(linhas: list[str], fim: int, inicio: int) -> Optional[tuple[list[
             continue
         # Achou o fim de um cabeçalho: volta até o começo dele.
         j = i
-        while j - 1 >= inicio and (_frequencia_da_linha(linhas[j - 1]) is not None or not linhas[j - 1]):
+        while j - 1 >= inicio and (_frequencia_da_linha(linhas[j - 1]) is not None or not linhas[j - 1]
+                                   or _ROTULO_GIRADO.match(linhas[j - 1])):
             j -= 1
         freqs, idx = [], []
         for k in range(j, i + 1):
@@ -149,6 +167,17 @@ def _valores(linhas: list[str], i: int, resto: str) -> tuple[list[int], list[int
     return vals, idx
 
 
+def _anterior(linhas: list[str], i: int) -> str:
+    """A linha não vazia antes de `i`."""
+    return next((linhas[k] for k in range(i - 1, -1, -1) if linhas[k]), "")
+
+
+def _eh_eixo(vals: list[int]) -> bool:
+    """A escala do audiograma lida como valores: começa em -10 e só sobe de 10 em 10, às vezes repetida
+    ("-10 -10 0 0 10 10 20 20 30 30": os eixos dos dois gráficos da Salud, intercalados)."""
+    return vals[0] == -10 and all(b - a in (0, 10) for a, b in zip(vals, vals[1:]))
+
+
 def _centro_x(linha) -> float:
     x, _, w, _ = linha.caixa
     return x + w / 2
@@ -187,6 +216,61 @@ def _alinhar_pela_posicao(freqs: list[float], idx_freqs: list[int], idx_vals: li
     return freqs[k:k + len(xv)]
 
 
+def _lado_pelo_texto(linhas: list[str], i: int, por_indice: dict) -> tuple[Optional[str], Optional[dict[str, int]]]:
+    """(orelha, títulos lado a lado): o último DIREITA/ESQUERDA/OD/OE/DIR/ESQ acima da tabela. Quando a outra orelha
+    está até 2 linhas acima, na mesma altura da página e longe na horizontal, os dois títulos estão lado a lado
+    ("Medição Orelha Direita | Medição Orelha Esquerda") e o último acima da tabela da esquerda é o da direita: volta
+    {orelha: linha} dos dois, para a posição decidir (`_lado_pela_posicao`)."""
+    for k in range(i - 1, max(-1, i - 30), -1):
+        achados = _ORELHA.findall(linhas[k])
+        if not achados:
+            continue
+        lado = _lado(achados[-1])
+        for j in range(k - 1, max(-1, k - 3), -1):
+            outros = [_lado(a) for a in _ORELHA.findall(linhas[j])]
+            if lado is None or not outros or outros[-1] in (None, lado):
+                continue
+            lk, lj = por_indice.get(k), por_indice.get(j)
+            if (lk and lj and lk.pagina == lj.pagina and abs(lk.caixa[1] - lj.caixa[1]) < max(lk.caixa[3], lj.caixa[3])
+                    and abs(_centro_x(lk) - _centro_x(lj)) >= SEPARACAO_TITULOS * layout_ocr.ESCALA):
+                return lado, {lado: k, outros[-1]: j}
+        return lado, None
+    return None, None
+
+
+def _titulos_da_pagina(idx_vals: list[int], linhas: list[str], por_indice: dict) -> Optional[dict[str, int]]:
+    """O primeiro título "OUVIDO/ORELHA DIREITO/ESQUERDO" de cada orelha na página da tabela (Salud: os títulos dos
+    gráficos, longe da tabela)."""
+    l0 = por_indice.get(idx_vals[0])
+    if l0 is None:
+        return None
+    titulos: dict[str, int] = {}
+    for k, l in sorted(por_indice.items()):
+        m = _TITULO_ORELHA.search(linhas[k]) if l.pagina == l0.pagina and k < len(linhas) else None
+        if m:
+            titulos.setdefault(_lado(m.group(1)), k)
+    return titulos if set(titulos) == {"OD", "OE"} else None
+
+
+def _lado_pela_posicao(idx_vals: list[int], titulos: Optional[dict[str, int]], por_indice: dict) -> Optional[str]:
+    """A orelha do título mais perto, na horizontal, do meio da coluna de valores. Só com os dois títulos na página da
+    tabela e separados na horizontal (empilhados, com o mesmo x, não dizem nada).
+
+    Decide quando o texto não diz (Salud) ou tem os títulos lado a lado: aí a OD saía como OE (12 laudos de 01/11 a
+    14/12; 18/12/2026). Na frente do texto em todos os casos, errava 249 laudos em que o texto acertava."""
+    if not titulos:
+        return None
+    lv = [por_indice.get(k) for k in idx_vals]
+    lt = {lado: por_indice.get(k) for lado, k in titulos.items()}
+    if any(l is None for l in lv + list(lt.values())) or len({l.pagina for l in lv + list(lt.values())}) != 1:
+        return None
+    xs = {lado: _centro_x(l) for lado, l in lt.items()}
+    if abs(xs["OD"] - xs["OE"]) < SEPARACAO_TITULOS * layout_ocr.ESCALA:
+        return None
+    meio = statistics.fmean(_centro_x(l) for l in lv)
+    return min(xs, key=lambda lado: abs(xs[lado] - meio))
+
+
 def ler(markdown: str, linhas_layout: Optional[list] = None) -> list[Limiares]:
     """Uma tabela de limiares por orelha (a primeira de cada), na ordem do laudo."""
     brutas = (markdown or "").split("\n")
@@ -198,7 +282,7 @@ def ler(markdown: str, linhas_layout: Optional[list] = None) -> list[Limiares]:
         m = re.match(r"^(V\.? ?A\.?|VIA AEREA|AEREA)\s+(-?\d{1,3}(?:\s+-?\d{1,3}){5,10})$", linha)
         if m:
             rotulo, resto = m.group(1), m.group(2)
-        elif _ROTULO_VA.match(linha):
+        elif _ROTULO_VA.match(linha) or linha == "DB":
             rotulo, resto = linha, ""
         else:
             continue
@@ -211,17 +295,23 @@ def ler(markdown: str, linhas_layout: Optional[list] = None) -> list[Limiares]:
         freqs, idx_freqs = cab
         if len(freqs) < len(vals):
             continue
+        # "dB" sozinho: só sob cabeçalho de 6+ frequências. A via óssea vai de 0,5 a 4 kHz (5 colunas). Dois "dB"
+        # seguidos são os títulos dos eixos dos dois gráficos da Salud, e o que vem depois é o eixo.
+        if rotulo == "DB" and (len(freqs) < 6 or _anterior(linhas, i) == "DB"):
+            continue
+        if _eh_eixo(vals):
+            continue
         if len(freqs) == len(vals):
             mapeadas: Optional[list[float]] = freqs
         else:
             mapeadas = _alinhar_pela_posicao(freqs, idx_freqs, idx_vals, por_indice) if por_indice else None
-        lado = _lado(rotulo)
+        lado = None if rotulo == "DB" else _lado(rotulo)
         if lado is None:
-            for k in range(i - 1, max(-1, i - 30), -1):
-                achados = _ORELHA.findall(linhas[k])
-                if achados:
-                    lado = _lado(achados[-1])
-                    break
+            lado, lado_a_lado = _lado_pelo_texto(linhas, i, por_indice)
+            if lado_a_lado:
+                lado = _lado_pela_posicao(idx_vals, lado_a_lado, por_indice) or lado
+            elif lado is None and rotulo == "DB" and por_indice:
+                lado = _lado_pela_posicao(idx_vals, _titulos_da_pagina(idx_vals, linhas, por_indice), por_indice)
         chave = (lado, tuple(vals))
         if chave in vistos or (lado is not None and any(a.lado == lado for a in achadas)):
             continue

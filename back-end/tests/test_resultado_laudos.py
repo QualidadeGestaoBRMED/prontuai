@@ -108,3 +108,41 @@ def test_audiometria_traz_os_limiares_de_cada_orelha():
     assert oe["situacao"] == "alterado"
     assert oe["valor_texto"] == "4 kHz 40, 6 kHz 55, 8 kHz 45 dB"
     assert oe["detalhe"].startswith("Via aérea: 0,25 kHz 20, 0,5 kHz 10")
+
+
+def _linhas(textos, pagina=2):
+    from app.services.layout_ocr import LinhaPosicionada
+    return [LinhaPosicionada(texto=t, pagina=pagina, caixa=(500, 300 * i, 4000, 120), linha_markdown=i)
+            for i, t in enumerate(textos)]
+
+
+def _no(linha):
+    from app.services import layout_ocr
+    return [{"pagina": linha.pagina, "caixas": [layout_ocr.caixa_json(linha.caixa)]}]
+
+
+def test_conclusao_normal_leva_a_frase_da_conclusao():
+    linhas = _linhas(["ELETROCARDIOGRAMA", "FC: 70 bpm (Normal: 50 a 100 bpm)", "Eixo QRS normal.", "Conclusão:",
+                      "Traçado dentro dos limites da normalidade."])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set())
+    assert trecho == "Traçado dentro dos limites da normalidade."
+    assert loc == _no(linhas[4])[0]
+
+
+def test_conclusao_alterada_longe_do_rotulo_leva_a_linha_sem_trecho():
+    linhas = _linhas(["RAIO X DE TÓRAX", "Ausência de", "nódulos ou outras alterações focais."])
+    loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set())
+    assert trecho is None and loc == _no(linhas[2])[0]
+
+
+def test_conclusao_sem_frase_leva_ao_inicio_do_laudo_e_so_na_lista_nao_leva():
+    linhas = _linhas(["ESPIROMETRIA", "CVF 4,10 L", "VEF1 3,20 L"])
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set()) == (_no(linhas[0])[0], None)
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, {2}) == (None, None)
+
+
+def test_conclusao_normal_vira_o_valor_clicavel():
+    linhas = _linhas(["ELETROCARDIOGRAMA", "Conclusão:", "Traçado dentro dos limites da normalidade."])
+    f = {"ecg__conclusao": "normal"}
+    p = rl._parametros("ecg", f, {}, _no(linhas[0]), linhas, set())[0]
+    assert (p["valor_texto"], p["localizacao"]) == ("Traçado dentro dos limites da normalidade.", _no(linhas[2])[0])
