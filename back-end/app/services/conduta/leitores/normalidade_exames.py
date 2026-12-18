@@ -151,6 +151,11 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("ldl", "Colesterol LDL", "mg/dL",
               ("COLESTEROL LDL", "COLESTEROL-LDL", "LDL COLESTEROL", "LDL-COLESTEROL", "LDL"),
               None, (99, 160), unidade_rx=_MG_DL, plausivel=(5, 600), teto_da_tabela=True),
+    # VLDL (18/12/2026): era só fronteira do LDL. Referência quase sempre só o teto ("inferior a 30 mg/dL"); o
+    # "colesterol não-HDL" e o "LDL" não são ele (o "V" precisa estar colado ou separado por hífen/espaço).
+    Parametro("vldl", "Colesterol VLDL", "mg/dL",
+              ("COLESTEROL VLDL", "COLESTEROL-VLDL", "VLDL COLESTEROL", "VLDL-COLESTEROL", "VLDL"),
+              (0, 10), (20, 45), unidade_rx=_MG_DL, plausivel=(2, 400), opcional=True),
     Parametro("triglic", "Triglicerídeos", "mg/dL",
               ("TRIGLICERIDEOS", "TRIGLICERIDES", "TRIGLICERIDIOS", "TRIGLICERIDEO", "TRIGLICERIDOS", "TRIGLICERLDEOS"),
               (0, 100), (100, 200), unidade_rx=_MG_DL, plausivel=(10, 5000)),
@@ -322,7 +327,7 @@ _TOXICOLOGICO = tuple(k for k in PARAMETROS if k.startswith("tox_"))
 _FRONTEIRA_EXTRA = (
     "ERITROCITOS", "HEMACIAS", "HEMATOCRITO", "VCM", "HCM", "CHCM", "RDW", "VPM", "PLAQUETOCRITO",
     "NEUTROFILOS", "SEGMENTADOS", "BASTONETES", "LINFOCITOS", "MONOCITOS", "EOSINOFILOS", "BASOFILOS",
-    "HDL", "LDL", "VLDL", "NAO HDL", "LIPIDEOS TOTAIS", "GLICEMIA ESTIMADA", "GLICOSE MEDIA", "HB A1A", "HB A1B", "HB ALA", "HB ALB",
+    "HDL", "LDL", "NAO HDL", "LIPIDEOS TOTAIS", "GLICEMIA ESTIMADA", "GLICOSE MEDIA", "HB A1A", "HB A1B", "HB ALA", "HB ALB",
     "CONCENTRACAO DE HEMOGLOBINA", "MIELOCITOS", "METAMIELOCITOS", "PROMIELOCITOS", "BLASTOS",
     # Outros analitos que aparecem no mesmo laudo, com mg/dL ou U/L.
     "BILIRRUBINA", "FOSFATASE", "ACIDO URICO", "ACIDO", "SODIO", "POTASSIO", "CALCIO", "MAGNESIO", "FERRO", "FERRITINA",
@@ -338,7 +343,8 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bHEMOGRAMA\b"), _HEMOGRAMA),
     (re.compile(r"\bTOXICOLOG"), _TOXICOLOGICO),
     (re.compile(r"\bLIPIDOGRAMA\b|\bPERFIL LIPIDICO\b|\bCOLESTEROL TOTAL E FRACOES\b"),
-     ("colesterol", "hdl", "ldl", "triglic")),
+     ("colesterol", "hdl", "ldl", "vldl", "triglic")),
+    (re.compile(r"\bVLDL\b"), ("vldl",)),
     (re.compile(r"(?<!NAO )\bHDL\b"), ("hdl",)),
     (re.compile(r"(?<!V)\bLDL\b"), ("ldl",)),
     (re.compile(r"\bCOLESTEROL TOTAL\b"), ("colesterol",)),
