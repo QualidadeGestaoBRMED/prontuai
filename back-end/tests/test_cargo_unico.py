@@ -223,3 +223,10 @@ def test_cargo_visualizador_nao_e_mais_atribuido(monkeypatch):
     users = carregar(monkeypatch, banco, "app.api.v1.users")
     assert recusa(criar, users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["VIEWER"]}, ADMIN).status_code == 400
     assert recusa(editar, users, "alvo", {"roles": ["VIEWER"]}, ADMIN).status_code == 400
+
+
+def test_usuario_com_filial_gravado_continua_sendo_lido_como_enviador():
+    """A Filial saiu do código (18/12/2026), mas pode seguir gravada em `users.roles` na staging."""
+    usuario = User(id="u1", email="filial@clinica.com.br", name="f", roles=["SENDER", "FILIAL"], clinic_id="c1")
+    assert usuario.roles == [UserRole.SENDER]
+    assert usuario.role == UserRole.SENDER

@@ -1,5 +1,5 @@
 from enum import Enum
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Iterable, List, Optional
 from datetime import datetime
 
@@ -76,6 +76,11 @@ CARGOS_CONTIDOS: dict[UserRole, frozenset[UserRole]] = {
 }
 
 
+# Cargos retirados do código que ainda podem estar gravados no banco. A Filial saiu
+# da staging em 18/12/2026 e está guardada na branch STC-982-filial-guardada.
+CARGOS_EXTINTOS = frozenset({"FILIAL"})
+
+
 def cargo_que_contem(papel: UserRole, papeis: Iterable[UserRole | str]) -> Optional[UserRole]:
     """O cargo da lista que já contém `papel`, ou None."""
     for outro in normalizar_papeis(papeis):
@@ -114,6 +119,17 @@ class User(BaseModel):
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER; NULL nos demais casos
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("roles", mode="before")
+    @classmethod
+    def _descartar_cargos_extintos(cls, valor):
+        # Cargo que saiu do código mas pode continuar gravado em `users.roles`
+        # (varchar[]). Sem isto o usuário inteiro deixa de ser lido do banco: o
+        # login e a lista de usuários quebram para ele. A Filial era sempre
+        # SENDER + FILIAL, então o usuário continua Enviador da mesma clínica.
+        if isinstance(valor, (list, tuple)):
+            return [p for p in valor if str(getattr(p, "value", p)) not in CARGOS_EXTINTOS]
+        return valor
 
     @model_validator(mode="after")
     def _alinhar_papeis(self) -> "User":
