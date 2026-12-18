@@ -101,12 +101,28 @@ LAB_RODAPE_PSICOLOGICO = (
     + "## HEMOGRAMA\nHemácias 5,33 x10⁶/mm³\n"
     "Os resultados de laboratório sofrem influência de estados fisiológicos, psicológicos, uso de medicamentos"
 )
+LAB_RODAPE_TOXICOLOGICO = (
+    "saiba mais\nDB DIAGNÓSTICOS\nPaciente: FULANO\n" + "linha\n" * 10
+    + "Material: SORO\nValores de referência: 70 a 99\nR.T. Unidade Toxicológico Dr. Fulano"
+)
+LAB_SEM_ANALITO_DA_LISTA = (
+    "CLÍNICA EXEMPLO\nPaciente: FULANO\n" + "linha\n" * 10
+    + "HEPATITE C - ANTICORPOS\nMétodo: QUIMIOLUMINESCÊNCIA\nMaterial: SORO\nValores de referência: NÃO REAGENTE"
+)
+TOXICOLOGICO_DE_LABORATORIO = (
+    "LABORATÓRIO EXEMPLO\nPaciente: FULANO\n" + "linha\n" * 10
+    + "EXAME TOXICOLÓGICO - JANELA DE DETECÇÃO 90 DIAS\nCocaína: negativo\nMaconha (THC): negativo\nAnfetaminas: negativo"
+)
 
 
 @pytest.mark.parametrize(
     "texto, esperado",
     [
         (LAB_RODAPE_PSICOLOGICO, "laboratorio"),
+        (LAB_RODAPE_TOXICOLOGICO, "laboratorio"),
+        (LAB_SEM_ANALITO_DA_LISTA, "laboratorio"),
+        (TOXICOLOGICO_DE_LABORATORIO, "toxicologico"),
+        ("## ATESTADO DE SAÚDE OCUPACIONAL\nExames: Toxicológico, Cocaína, Maconha, Anfetamina", "aso"),
     ],
 )
 def test_tipo_dos_casos_de_dezembro(texto, esperado):

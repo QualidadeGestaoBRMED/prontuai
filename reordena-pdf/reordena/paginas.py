@@ -79,7 +79,7 @@ def dividir_markdown(markdown: str, layout: list[list], total_paginas: int) -> l
 # "estados psicológicos" e a DB Diagnósticos lista o "R.T. Unidade
 # Toxicológico", e pela ordem da lista esses rodapés venciam o conteúdo.
 TIPOS: tuple[tuple[str, re.Pattern], ...] = tuple(
-    (nome, re.compile(padrao, re.IGNORECASE))
+    (nome, re.compile(padrao, re.IGNORECASE | re.MULTILINE))
     for nome, padrao in (
         ("voucher", r"\bVOUCHER\b"),
         ("aso", r"ATESTADO DE SA[ÚU]DE OCUPACIONAL|MEDICAL HEALTH CERTIFICATE|\bASO\b"),
@@ -92,7 +92,12 @@ TIPOS: tuple[tuple[str, re.Pattern], ...] = tuple(
         ("imagem", r"RAIO[\s-]?X|RADIOGRAFIA|\bRX\b|ULTRASSONOGRAFIA|TOMOGRAFIA"),
         ("toxicologico", r"TOXICOL[ÓO]GICO"),
         ("psicologico", r"PSICOL[ÓO]GIC|PSICOSSOCIAL"),
-        ("laboratorio", r"HEMOGRAMA|LEUCOGRAMA|GLICOSE|\b(?:[MNPU]?G|MCG)\s*/\s*(?:DL|ML|L)\b|\bU/L\b"),
+        # Além dos analitos, o que todo laudo de laboratório tem: o nome
+        # "Laboratório", a faixa de referência e as linhas de material e método.
+        # Sem isso hepatite, grupo sanguíneo e parasitológico caíam em "outro".
+        ("laboratorio", r"HEMOGRAMA|LEUCOGRAMA|GLICOSE|\b(?:[MNPU]?G|MCG)\s*/\s*(?:DL|ML|L)\b|\bU/L\b"
+                        r"|\bLABORAT[ÓO]RIO\b|VALOR(?:ES)?\s+DE\s+REFER[ÊE]NCIA|AN[ÁA]LISES\s+CL[ÍI]NICAS"
+                        r"|PATOLOGIA\s+CL[ÍI]NICA|^\W*MATERIAL\s*\.*:|^\W*M[ÉE]TODO\s*\.*:"),
         ("encaminhamento", r"GUIA DE ENCAMINHAMENTO|REQUISI[ÇC][ÃA]O"),
     )
 )
@@ -104,13 +109,32 @@ _RE_PAGINACAO = re.compile(
 )
 
 
+# O que prova um laudo toxicológico: o painel de drogas. A palavra "toxicológico"
+# sozinha não prova, porque aparece no rodapé de laboratório (responsável técnico
+# da unidade) e na lista de exames do pedido.
+_DROGAS = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (r"COCA[ÍI]NA", r"MACONHA|CANAB|\bTHC\b", r"ANFETAMINA", r"OPI[ÁA]CEO|MORFINA|CODE[ÍI]NA")
+)
+_RE_CUSTODIA = re.compile(r"JANELA DE DETEC|CADEIA DE CUST[ÓO]DIA", re.IGNORECASE)
+
+
+def _e_toxicologico(texto: str) -> bool:
+    drogas = sum(1 for p in _DROGAS if p.search(texto))
+    return drogas >= 3 or (drogas >= 1 and bool(_RE_CUSTODIA.search(texto)))
+
+
 def tipo_da_pagina(leitura: Leitura) -> str:
     if leitura.palavras < MIN_PALAVRAS:
         return "em_branco"
     topo = "\n".join(leitura.texto.splitlines()[:LINHAS_TOPO])
-    for nome, padrao in TIPOS:
-        if padrao.search(topo):
-            return nome
+    no_topo = next((nome for nome, padrao in TIPOS if padrao.search(topo)), None)
+    if no_topo in ("voucher", "aso"):
+        return no_topo
+    if _e_toxicologico(leitura.texto):
+        return "toxicologico"  # laudo de laboratório: o topo diz "Laboratório", o painel prova o exame
+    if no_topo:
+        return no_topo
     # Fora do topo, o termo mais acima na página; empate fica com a ordem da lista.
     achados = [(m.start(), i, nome) for i, (nome, padrao) in enumerate(TIPOS) if (m := padrao.search(leitura.texto))]
     return min(achados)[2] if achados else "outro"
