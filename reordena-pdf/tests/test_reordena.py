@@ -88,3 +88,32 @@ def test_aso_primeiro_e_voucher_por_ultimo():
     paginas = [Pagina.de_leitura(Leitura(i, texto=t, palavras=50)) for i, t in enumerate(textos, 1)]
     assert [p.tipo for p in paginas] == ["voucher", "audiometria", "aso", "laboratorio"]
     assert estrategias.por_tipo(paginas) == [3, 2, 4, 1]
+
+
+def _tipo(texto: str) -> str:
+    return tipo_da_pagina(Leitura(1, texto=texto, palavras=50))
+
+
+# Casos medidos nos documentos de dezembro/2026 (STC-1347); textos sintéticos.
+LAB_RODAPE_PSICOLOGICO = (
+    "Sistema Nacional de Acreditação\nCentral de Atendimento\nwww.lab.com.br\n## LABORATÓRIO\n"
+    + "linha\n" * 10
+    + "## HEMOGRAMA\nHemácias 5,33 x10⁶/mm³\n"
+    "Os resultados de laboratório sofrem influência de estados fisiológicos, psicológicos, uso de medicamentos"
+)
+
+
+@pytest.mark.parametrize(
+    "texto, esperado",
+    [
+        (LAB_RODAPE_PSICOLOGICO, "laboratorio"),
+    ],
+)
+def test_tipo_dos_casos_de_dezembro(texto, esperado):
+    assert _tipo(texto) == esperado
+
+
+def test_fora_do_topo_vale_o_termo_mais_acima_e_nao_a_ordem_da_lista():
+    # "psicológico" vem antes de "laboratorio" na lista, mas está no rodapé.
+    texto = "Cabeçalho\n" * 12 + "GLICOSE 98 mg/dL\n" + "linha\n" * 30 + "estados psicológicos"
+    assert _tipo(texto) == "laboratorio"

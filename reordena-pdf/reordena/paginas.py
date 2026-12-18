@@ -71,10 +71,13 @@ def dividir_markdown(markdown: str, layout: list[list], total_paginas: int) -> l
 # Pistas para ordenar
 # ---------------------------------------------------------------------------
 
-# Tipo pelo título. A ordem importa: o ASO cita os exames complementares, então
-# é testado antes deles; o voucher costuma citar o próprio ASO, então vem antes
-# do ASO. Cada padrão é procurado primeiro no topo da página
-# (onde fica o título) e só depois no texto inteiro.
+# Tipo pelo título. Cada padrão é procurado primeiro no topo da página (onde
+# fica o título); ali a ordem da lista desempata: o ASO cita os exames
+# complementares, então é testado antes deles; o voucher costuma citar o próprio
+# ASO, então vem antes do ASO. Sem título no topo, vale o termo que aparece
+# PRIMEIRO no texto, não o primeiro da lista: o rodapé do laboratório cita
+# "estados psicológicos" e a DB Diagnósticos lista o "R.T. Unidade
+# Toxicológico", e pela ordem da lista esses rodapés venciam o conteúdo.
 TIPOS: tuple[tuple[str, re.Pattern], ...] = tuple(
     (nome, re.compile(padrao, re.IGNORECASE))
     for nome, padrao in (
@@ -105,11 +108,12 @@ def tipo_da_pagina(leitura: Leitura) -> str:
     if leitura.palavras < MIN_PALAVRAS:
         return "em_branco"
     topo = "\n".join(leitura.texto.splitlines()[:LINHAS_TOPO])
-    for trecho in (topo, leitura.texto):
-        for nome, padrao in TIPOS:
-            if padrao.search(trecho):
-                return nome
-    return "outro"
+    for nome, padrao in TIPOS:
+        if padrao.search(topo):
+            return nome
+    # Fora do topo, o termo mais acima na página; empate fica com a ordem da lista.
+    achados = [(m.start(), i, nome) for i, (nome, padrao) in enumerate(TIPOS) if (m := padrao.search(leitura.texto))]
+    return min(achados)[2] if achados else "outro"
 
 
 def paginacao(leitura: Leitura) -> Optional[tuple[int, int]]:
