@@ -146,3 +146,40 @@ def test_conclusao_normal_vira_o_valor_clicavel():
     f = {"ecg__conclusao": "normal"}
     p = rl._parametros("ecg", f, {}, _no(linhas[0]), linhas, set())[0]
     assert (p["valor_texto"], p["localizacao"]) == ("Traçado dentro dos limites da normalidade.", _no(linhas[2])[0])
+
+
+def test_folha_oit_ignora_aviso_e_para_no_laudo_seguinte():
+    """Folha OIT da Telecardio (18/12/2026): sem frase no tórax, o aviso "Importante" da espirometria seguinte e o
+    "Eixo lombar normal" do laudo de coluna viravam a conclusão."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "Radiografia normal:", "X", "Sim",
+                      "Observações:", "A \"impressão diagnóstica\" é de probabilidade",
+                      "Laudo de Coluna lombo sacra", "Eixo lombar normal.",
+                      "Laudo de Espirometria", "ESPIROMETRIA DENTRO DOS PADRÕES DA NORMALIDADE.",
+                      "Importante: a análise do médico assistente é soberana e uma espirometria alterado ou normal",
+                      "não exclue diagnósticos"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), inicios=[8], exame="rx_torax")
+    assert trecho == "Radiografia normal: X Sim"
+    assert loc["caixas"][0] == _no(linhas[1])[0]["caixas"][0]
+
+
+def test_aviso_padrao_nao_e_conclusao_e_importante_encerra():
+    linhas = _linhas(["Laudo de Espirometria", "CVF 4,10 L",
+                      "Importante: a análise do médico assistente é soberana e uma espirometria alterado ou normal",
+                      "Exame normal."])
+    assert rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="espirometria") == (
+        _no(linhas[0])[0], None)
+
+
+def test_sem_frase_na_primeira_ocorrencia_tenta_a_seguinte():
+    """Cabeçalho repetido: a 1ª ocorrência do exame cai no laudo de coluna, a 2ª no de tórax."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "Data da leitura: 11/12/2026", "Laudo de Coluna lombo sacra",
+                      "Eixo lombar normal.", "FOLHA DE LEITURA RADIOLOGICA", "Radiografia normal: X Sim"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]) + _no(linhas[4]), linhas, set(), exame="rx_torax")
+    assert trecho == "Radiografia normal: X Sim"
+
+
+def test_formulario_le_so_a_opcao_marcada():
+    linhas = _linhas(["ACUIDADE VISUAL", "5 DIAGNÓSTICO", "RESULTADO:",
+                      "(X) DENTRO DOS PADRÕES DA NORMALIDADE ( ) ALTERAÇÃO DA VISÃO"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
+    assert trecho == "(X) DENTRO DOS PADRÕES DA NORMALIDADE"

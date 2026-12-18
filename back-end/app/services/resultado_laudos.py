@@ -168,13 +168,34 @@ _FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REP
                              r"|EXTRASSIST|OSTEOF|DISCOPAT|ESCOLIO|INAPTO|DESFAVOR|RESSALVA|FORA D[OA]S?|SUGESTIV|ISQUEM"
                              r"|\bPAIR\b|DISACUSIA|HIPOACUSIA|ANORMA|OPACIDADE|REBAIXAMENTO|ENTALHE|INSUFICIEN")
 _NAO_CONCLUSAO = re.compile(r"[\(\[]\s*[\)\]]|NORMAL\s*[:=]?\s*(?:DE |ATE |<|>)?\d|\d+ ?(?:A|-|ATE) ?\d+ ?(?:DB|BPM|MS)\b"
-                            r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b")
+                            r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b|MEATO")
 # A frase forte do normal vem antes de "limites aceitáveis" e de "apto"; no alterado, o negado não é achado.
 _NORMAL_FORTE = re.compile(r"DENTRO D|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
 _NEGADO = re.compile(r"\b(?:SEM|NAO|AUSENCIA DE|NEGA)\b[^.;:]{0,40}")
-_ROTULO_CONCLUSAO = re.compile(r"CONCLUS|PARECER|IMPRESS|RESULTADO|DIAGNOST")
+# Rótulo de conclusão abrindo a linha ("Conclusão:", "Descrição:", "1. Parecer"). No meio da frase não vale: o aviso
+# "uma espirometria alterado ou normal não excluem diagnósticos" passava por conclusão (18/12/2026).
+_ROTULO_CONCLUSAO = re.compile(r"^(?:\d+\W*)?(?:CONCLUS|PARECER|IMPRESS|DIAGNOSTICO\b|(DESCRICAO|ANALISE|RESULTADO))")
+# Aviso padrão de fim de laudo ("Importante: o laudo deve ser analisado pelo médico assistente…"): nunca é a
+# conclusão, e o bloco "Importante" encerra a busca.
+_AVISO_PADRAO = re.compile(r"MEDICO ASSISTENTE|DEVE SER ANALISAD|SOBERAN|NAO EXCLU|NEM SEMPRE REFLETE")
+_FIM_DO_LAUDO = re.compile(r"^(?:IMPORTANTE|OBSERVACOES? IMPORTANTES?)\b")
 LINHAS_DO_LAUDO = 120
 MAX_TRECHO = 90
+MAX_TITULO = 60
+# Resposta de formulário embaixo do rótulo ("Radiografia normal:" / "X Sim").
+_RESPOSTA_MARCADA = re.compile(r"^\W*X\W*(?:SIM|NAO)\W*$|^\W*(?:SIM|NAO)\W*X\W*$")
+# Formulário: "(X) DENTRO DOS PADRÕES DA NORMALIDADE ( ) ALTERAÇÃO DA VISÃO". A linha tem opção vazia, mas a marcada
+# com X é a conclusão; só ela é lida (18/12/2026).
+_OPCAO_VAZIA = re.compile(r"[\(\[]\s*[\)\]]")
+_OPCAO_MARCADA = re.compile(r"[\(\[]\s*[Xx]\s*[\)\]]\s*([^\(\[]+)")
+
+
+def _opcao_marcada(texto: str) -> Optional[str]:
+    """Numa linha de opções de formulário, o texto da opção marcada com X; None sem opção vazia ou sem marcada."""
+    if not _OPCAO_VAZIA.search(texto):
+        return None
+    m = _OPCAO_MARCADA.search(texto)
+    return m.group(1).strip() if m else None
 
 
 def _normalizar(t: str) -> str:
@@ -182,58 +203,118 @@ def _normalizar(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-def _inicio(ocorrencias: list[dict], linhas: list, paginas_lista: set[int]) -> Optional[int]:
-    """Índice (em `linhas`) da linha em que o laudo do exame começa: a primeira ocorrência fora das páginas de lista
-    (ASO, voucher). Só na lista, o laudo não está no PDF e a conclusão não tem para onde levar."""
+def _inicios(ocorrencias: list[dict], linhas: list, paginas_lista: set[int]) -> list[int]:
+    """Índices (em `linhas`) das ocorrências do exame fora das páginas de lista (ASO, voucher), na ordem da
+    localização: a primeira é onde o laudo começa. Só na lista, o laudo não está no PDF."""
+    achados = []
     for oc in ocorrencias or []:
         if oc.get("pagina") in paginas_lista:
             continue
         caixa = (oc.get("caixas") or [None])[0]
-        for i, l in enumerate(linhas):
-            if l.pagina == oc.get("pagina") and layout_ocr.caixa_json(l.caixa) == caixa:
-                return i
-    return None
+        i = next((i for i, l in enumerate(linhas)
+                  if l.pagina == oc.get("pagina") and layout_ocr.caixa_json(l.caixa) == caixa), None)
+        if i is not None and i not in achados:
+            achados.append(i)
+    return achados
 
 
-def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list,
-                      paginas_lista: set[int]) -> tuple[Optional[dict], Optional[str]]:
+def _inicio(ocorrencias: list[dict], linhas: list, paginas_lista: set[int]) -> Optional[int]:
+    return next(iter(_inicios(ocorrencias, linhas, paginas_lista)), None)
+
+
+def _titulo_de_outro_exame(texto: str, exame: str) -> bool:
+    """Linha curta que é o título do laudo de outro exame ("Radiografia da coluna lombossacra"): o laudo deste acabou.
+    "Laudo de Coluna lombo sacra" não diz que é RX; vale também lido como "RX de coluna lombo sacra"."""
+    # Pergunta de questionário ("Você já fez audiometria?") não é título.
+    if not 0 < len(texto) <= MAX_TITULO or texto.rstrip().endswith("?"):
+        return False
+    nomes = [texto]
+    m = re.match(r"LAUDO D[AEO]S? (.+)", texto)
+    if m:
+        nomes.append(f"RX {m.group(1)}")
+    return any(e != exame for nome in nomes for e in exames_de_laudo(nome))
+
+
+def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[int]) -> list[tuple]:
+    """As linhas candidatas a conclusão a partir de `i0`: (nível do rótulo, fraca, índice), o menor vence."""
+    frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
+    candidatas = []
+    forte_em = fraco_em = None
+    fim = min((i for i in inicios if i > i0), default=len(linhas))
+    for i in range(i0, min(len(linhas), i0 + LINHAS_DO_LAUDO, fim)):
+        l = linhas[i]
+        if l.pagina > linhas[i0].pagina + 1:
+            break
+        t = _normalizar(l.texto).lstrip("-*#•. ")
+        if _FIM_DO_LAUDO.match(t) or (i > i0 + 1 and _titulo_de_outro_exame(t, exame)):
+            break
+        if _AVISO_PADRAO.search(t):
+            continue
+        m = _ROTULO_CONCLUSAO.match(t)
+        if m and m.group(1):
+            fraco_em = i
+        elif m:
+            forte_em = i
+        # 0: perto de "Conclusão/Parecer/Impressão/Diagnóstico"; 1: perto de "Descrição/Análise/Resultado"; 2: solta.
+        # "5 Diagnóstico" / "Resultado:" / "(X) Dentro dos padrões": o "Resultado" não rebaixa o "Diagnóstico".
+        perto = lambda em: em is not None and i - em <= 3
+        nivel = 0 if perto(forte_em) else (1 if perto(fraco_em) else 2)
+        marcada = _opcao_marcada(t)
+        if marcada is not None:
+            t = marcada
+        alvo = _NEGADO.sub(" ", t) if situacao == "alterado" else t
+        if frase.search(alvo) and not _NAO_CONCLUSAO.search(t):
+            fraca = situacao == "normal" and not _NORMAL_FORTE.search(t)
+            candidatas.append((nivel, fraca, i))
+            if nivel == 0 and not fraca or len(candidatas) >= 8:
+                break
+    return candidatas
+
+
+def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
+                      inicios: Iterable[int] = (), exame: str = "") -> tuple[Optional[dict], Optional[str]]:
     """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
     diz o que a leitura diz. Sem início achado, (None, None).
 
     Vale primeiro a linha com rótulo de conclusão ou até 3 linhas depois dele ("Conclusão:" / "Traçado dentro dos
-    limites da normalidade"); no normal, a frase forte ("dentro da normalidade") antes da fraca ("Apto", "limites
-    aceitáveis"). No alterado, o trecho só volta perto do rótulo: solto, pegava pedaço de frase negada quebrada em duas
-    linhas ("Ausência de" / "nódulos ou outras alterações focais"), e o clique leva só à linha."""
-    i0 = _inicio(ocorrencias, linhas, paginas_lista) if linhas else None
-    if i0 is None:
-        return None, None
-    frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
-    candidatas = []
-    rotulo_em = None
-    for i in range(i0, min(len(linhas), i0 + LINHAS_DO_LAUDO)):
-        l = linhas[i]
-        if l.pagina > linhas[i0].pagina + 1:
-            break
-        t = _normalizar(l.texto)
-        if _ROTULO_CONCLUSAO.search(t):
-            rotulo_em = i
-        perto = rotulo_em is not None and i - rotulo_em <= 3
-        alvo = _NEGADO.sub(" ", t) if situacao == "alterado" else t
-        if situacao in ("normal", "alterado") and frase.search(alvo) and not _NAO_CONCLUSAO.search(t):
-            fraca = situacao == "normal" and not _NORMAL_FORTE.search(t)
-            candidatas.append((not perto, fraca, i))
-            if perto and not fraca:
-                break
-            if len(candidatas) >= 8:
-                break
+    limites da normalidade"), e "Conclusão/Parecer/Impressão/Diagnóstico" antes de "Descrição/Análise/Resultado"; no
+    normal, a frase forte ("dentro da normalidade") antes da fraca ("Apto", "limites aceitáveis"). No alterado, o
+    trecho só volta perto do rótulo: solto, pegava pedaço de frase negada quebrada em duas linhas ("Ausência de" /
+    "nódulos ou outras alterações focais"), e o clique leva só à linha.
+
+    A busca para no início do laudo de outro exame (`inicios`, ou uma linha que é o título dele) e no bloco
+    "Importante". Sem frase a partir da primeira ocorrência do exame, tenta as seguintes. Uma clínica usa o mesmo
+    cabeçalho "Folha de leitura radiológica" na folha OIT e no laudo de coluna, e a localização cai no de coluna: o
+    RX de tórax pegava o "Eixo lombar normal" dele, e a folha OIT sem frase pegava o aviso "Importante" da
+    espirometria seguinte (18/12/2026)."""
+    starts = _inicios(ocorrencias, linhas, paginas_lista) if linhas and situacao in ("normal", "alterado") else []
+    if not starts:
+        i0 = _inicio(ocorrencias, linhas, paginas_lista) if linhas else None
+        return (None, None) if i0 is None else (
+            {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None)
+    candidatas = next((c for c in (_buscar(situacao, exame, i0, linhas, inicios) for i0 in starts) if c), [])
     if not candidatas:
+        i0 = starts[0]
         return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None
-    longe, _, i = min(candidatas)
+    nivel, _, i = min(candidatas)
     escolhida = linhas[i]
     loc = {"pagina": escolhida.pagina, "caixas": [layout_ocr.caixa_json(escolhida.caixa)]}
-    if longe and situacao == "alterado":
+    if nivel == 2 and situacao == "alterado":
         return loc, None
     trecho = re.sub(r"\s+", " ", escolhida.texto).strip().lstrip("#* ").strip()
+    marcada = _opcao_marcada(trecho)
+    if marcada:
+        trecho = f"(X) {marcada}"
+    # Rótulo de formulário ("Radiografia normal:" / "X Sim" na folha OIT): junta a resposta da linha de baixo.
+    # O "X" e o "Sim" podem vir em linhas separadas.
+    if trecho.endswith(":"):
+        for n in (1, 2):
+            resposta = linhas[i + 1:i + 1 + n]
+            texto = " ".join(l.texto.strip().lstrip("#* ") for l in resposta)
+            if len(resposta) == n and _RESPOSTA_MARCADA.match(_normalizar(texto)):
+                trecho = f"{trecho} {texto}"
+                loc["caixas"].extend(layout_ocr.caixa_json(l.caixa) for l in resposta)
+                break
     return loc, (trecho[:MAX_TRECHO].rstrip() + "…") if len(trecho) > MAX_TRECHO else trecho
 
 
@@ -271,7 +352,8 @@ def _limiares(tabelas: list, por_indice: dict) -> list[dict[str, Any]]:
 
 
 def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias: Optional[list[dict]] = None,
-                linhas: Optional[list] = None, paginas_lista: Optional[set[int]] = None) -> list[dict[str, Any]]:
+                linhas: Optional[list] = None, paginas_lista: Optional[set[int]] = None,
+                inicios: Iterable[int] = ()) -> list[dict[str, Any]]:
     situacao, achado = _situacao(exame, f)
     detalhe = _detalhe(exame, f)
     texto = None
@@ -287,7 +369,8 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
     elif situacao == "sem_resultado":
         v = f.get(_COLUNA.get(exame, ""))
         detalhe = [SEM_CONCLUSAO if v in _SEM_CONCLUSAO else LAUDO_NAO_ACHADO]
-    localizacao, trecho = _conclusao_no_pdf(situacao, ocorrencias or [], linhas or [], paginas_lista or set())
+    localizacao, trecho = _conclusao_no_pdf(situacao, ocorrencias or [], linhas or [], paginas_lista or set(), inicios,
+                                            exame)
     if trecho and situacao == "normal":
         # O valor do laudo normal é a frase dele, que leva ao PDF como o número do laboratório.
         texto = trecho
@@ -334,9 +417,13 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     laudo_medico = {a["chave"]: a for a in _cs.alteracoes_laudo(f, exames_ocr, exames_brnet)}
     linhas = layout_ocr.alinhar(markdown, layout) if layout else None
     por_indice = {l.linha_markdown: l for l in linhas or []}
+    # Onde começa o laudo de cada exame do documento (laboratório também): a busca da conclusão para no próximo.
+    inicios = sorted({i for oc in (ocorrencias or {}).values()
+                      if (i := _inicio(oc, linhas or [], paginas_lista or set())) is not None})
     itens: list[dict[str, Any]] = []
     for nome, exame in alvos:
-        parametros = _parametros(exame, f, laudo_medico, (ocorrencias or {}).get(nome), linhas, paginas_lista)
+        parametros = _parametros(exame, f, laudo_medico, (ocorrencias or {}).get(nome), linhas, paginas_lista,
+                                 inicios)
         if exame == "audiometria":
             parametros += _limiares(la.ler(markdown, linhas), por_indice)
         if itens and itens[-1]["exame"] == nome:
