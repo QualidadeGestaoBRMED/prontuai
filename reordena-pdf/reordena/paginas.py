@@ -82,7 +82,11 @@ TIPOS: tuple[tuple[str, re.Pattern], ...] = tuple(
     (nome, re.compile(padrao, re.IGNORECASE | re.MULTILINE))
     for nome, padrao in (
         ("voucher", r"\bVOUCHER\b"),
-        ("aso", r"ATESTADO DE SA[ÚU]DE OCUPACIONAL|MEDICAL HEALTH CERTIFICATE|\bASO\b"),
+        # A sigla sozinha só vale como título da linha ("## ASO", "ASO - Atestado...").
+        # Solta no texto ela é e-mail ("imprimir o KIT (ASO e ficha médica)"),
+        # comprovante de recebimento ou laudo que pede para anexar ao ASO.
+        # "OCUPAC" tolera o OCR que troca o fim da palavra ("OCUPACIOHAL").
+        ("aso", r"ATESTADO DE SA[ÚU]DE OCUPAC|MEDICAL HEALTH CERTIFICATE|^\W*ASO\W*(?:ATESTADO\b.*)?$"),
         ("ficha_clinica", r"FICHA (?:M[ÉE]DICA|CL[ÍI]NICA)|ANAMNESE|EXAME CL[ÍI]NICO"),
         ("audiometria", r"AUDIOMETRIA|AUDIOGRAMA"),
         ("acuidade_visual", r"ACUIDADE VISUAL|SNELLEN"),
@@ -109,6 +113,11 @@ _RE_PAGINACAO = re.compile(
 )
 
 
+# Cabeçalho de e-mail impresso (Outlook, Gmail): "De:", "Para:", "Enviado em:", "Assunto:".
+_RE_CABECALHO_EMAIL = re.compile(
+    r"^\W*(De|Para|Enviado em|Assunto|From|To|Sent|Subject)\s*:", re.IGNORECASE | re.MULTILINE
+)
+
 # O que prova um laudo toxicológico: o painel de drogas. A palavra "toxicológico"
 # sozinha não prova, porque aparece no rodapé de laboratório (responsável técnico
 # da unidade) e na lista de exames do pedido.
@@ -128,6 +137,8 @@ def tipo_da_pagina(leitura: Leitura) -> str:
     if leitura.palavras < MIN_PALAVRAS:
         return "em_branco"
     topo = "\n".join(leitura.texto.splitlines()[:LINHAS_TOPO])
+    if len(set(m.group(1).lower() for m in _RE_CABECALHO_EMAIL.finditer(topo))) >= 2:
+        return "outro"  # e-mail impresso: cita ASO, ficha e exames, mas não é nenhum deles
     no_topo = next((nome for nome, padrao in TIPOS if padrao.search(topo)), None)
     if no_topo in ("voucher", "aso"):
         return no_topo

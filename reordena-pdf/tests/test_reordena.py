@@ -113,6 +113,11 @@ TOXICOLOGICO_DE_LABORATORIO = (
     "LABORATÓRIO EXEMPLO\nPaciente: FULANO\n" + "linha\n" * 10
     + "EXAME TOXICOLÓGICO - JANELA DE DETECÇÃO 90 DIAS\nCocaína: negativo\nMaconha (THC): negativo\nAnfetaminas: negativo"
 )
+EMAIL_QUE_CITA_ASO = (
+    "atendimento@clinica.com\nDe:\nAgendamento <agenda@exemplo.com>\nEnviado em:\n1 de dezembro de 2026\n"
+    "Para:\natendimento@clinica.com\nAssunto: Agendamento\n"
+    "Você deverá imprimir o KIT (ASO e ficha médica) que serão utilizados durante o atendimento. Audiometria."
+)
 
 
 @pytest.mark.parametrize(
@@ -122,6 +127,11 @@ TOXICOLOGICO_DE_LABORATORIO = (
         (LAB_RODAPE_TOXICOLOGICO, "laboratorio"),
         (LAB_SEM_ANALITO_DA_LISTA, "laboratorio"),
         (TOXICOLOGICO_DE_LABORATORIO, "toxicologico"),
+        (EMAIL_QUE_CITA_ASO, "outro"),
+        ("BR MED\nComprovante de Recebimento de ASO\nADMISSIONAL\nRecebi a via do atestado", "outro"),
+        ("ASO - ASSESSORIA EM SAÚDE OCUPACIONAL\nAUDIOMETRIA OCUPACIONAL\nOrelha direita", "audiometria"),
+        ("ital\nASO ATESTADO DE SAÚDE OCUPACIOHAL\nNome: FULANO", "aso"),  # erro de OCR no fim da palavra
+        ("VIX\nCódigo\n## ASO\nFM.COP.MED/001\nApto", "aso"),  # sigla como título da linha
         ("## ATESTADO DE SAÚDE OCUPACIONAL\nExames: Toxicológico, Cocaína, Maconha, Anfetamina", "aso"),
     ],
 )
