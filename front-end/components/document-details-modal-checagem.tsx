@@ -24,6 +24,7 @@ import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
+import { OrdemDasPaginas } from "@/components/ordem-das-paginas"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
 import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { cn } from "@/lib/utils"
@@ -244,6 +245,13 @@ export function DocumentDetailsModalChecagem({
     (Destaque & { alvo: Alvo; indice: number; parametro?: string }) | null
   >(null)
   useEffect(() => setDestaque(null), [result?.id])
+  // Aba "Ordem das páginas" (STC-1347, só staging): aparece quando o envio reordenou o PDF. Ir a um
+  // exame, campo ou página volta para o documento.
+  const [vistaDocumento, setVistaDocumento] = useState<"documento" | "ordem">("documento")
+  useEffect(() => setVistaDocumento("documento"), [result?.id])
+  useEffect(() => {
+    if (destaque) setVistaDocumento("documento")
+  }, [destaque])
 
   // Ao passar de um documento para outro (setas), mostra um esqueleto por um instante: a
   // troca é imediata e, sem sinal, a revisora não percebe que a página mudou. O tempo é
@@ -699,7 +707,30 @@ export function DocumentDetailsModalChecagem({
 
               <div className="flex flex-col gap-3 lg:min-h-0">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-semibold">Documento</h4>
+                  {result.result.reordenacao_paginas ? (
+                    <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist" aria-label="Documento">
+                      {([
+                        { valor: "documento", rotulo: "Documento" },
+                        { valor: "ordem", rotulo: "Ordem das páginas" },
+                      ] as const).map((aba) => (
+                        <button
+                          key={aba.valor}
+                          type="button"
+                          role="tab"
+                          aria-selected={vistaDocumento === aba.valor}
+                          onClick={() => setVistaDocumento(aba.valor)}
+                          className={cn(
+                            "rounded px-3 py-1 font-semibold",
+                            vistaDocumento === aba.valor ? "bg-[#0f2a44] text-white" : "text-gray-600 hover:bg-gray-100",
+                          )}
+                        >
+                          {aba.rotulo}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <h4 className="font-semibold">Documento</h4>
+                  )}
                   {documentUrl && (
                     <Button
                       variant="ghost"
@@ -714,7 +745,21 @@ export function DocumentDetailsModalChecagem({
                   )}
                 </div>
                 <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
-                  {documentUrl ? (
+                  {documentUrl && vistaDocumento === "ordem" && result.result.reordenacao_paginas ? (
+                    <OrdemDasPaginas
+                      arquivo={documentBlob ?? null}
+                      reordenacao={result.result.reordenacao_paginas}
+                      onAbrirPagina={(pagina) =>
+                        setDestaque({
+                          pagina,
+                          caixas: [],
+                          alvo: { tipo: "campo", nome: "ordem-das-paginas" },
+                          indice: -1,
+                          chave: Date.now(),
+                        })
+                      }
+                    />
+                  ) : documentUrl ? (
                     <VisualizadorPdf
                       arquivo={documentBlob ?? null}
                       url={documentUrl}
