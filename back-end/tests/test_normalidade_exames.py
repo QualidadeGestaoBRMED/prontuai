@@ -57,6 +57,46 @@ Normal
     assert lido(md, "glicemia") == 69
 
 
+def test_reticulocitos_percentual_e_quantitativo():
+    # Como o Textract entrega o laudo de reticulócitos do laboratório (valores fictícios).
+    md = """Reticulócitos
+Data de Coleta
+23/11/2026 07:31
+Material biológico: Sangue total (EDTA)
+Método: Azul de Cresil Brilhante
+Valores Referenciais
+Resultado percentual
+0,6 %
+Percentual : 0,5 a 1,5 %
+Resultado quantitativo
+30.180 /mm³
+Quantitativo: 25.000 a 75.000/mm3
+Glicose em Jejum
+"""
+    leituras = ne.ler_valores(md)
+    assert (leituras["reticulocitos"].valor, leituras["reticulocitos"].faixa.minimo,
+            leituras["reticulocitos"].faixa.maximo) == (0.6, 0.5, 1.5)
+    assert (leituras["reticulocitos_abs"].valor, leituras["reticulocitos_abs"].faixa.minimo,
+            leituras["reticulocitos_abs"].faixa.maximo) == (30180, 25000, 75000)
+    assert ne.parametros_do_exame("RETICULÓCITOS") == ("reticulocitos", "reticulocitos_abs")
+
+
+def test_reticulocitos_contagem_em_linhas_e_nome_no_aso_sem_valor():
+    md = """## ATESTADO DE SAÚDE OCUPACIONAL
+Exames: HEMOGRAMA COMPLETO, RETICULÓCITOS 23/11/2026, GLICOSE
+CONTAGEM DE RETICULOCITOS
+Material: Sangue total
+Método: Azul de cresil brilhante
+Percentual de reticulócitos:
+2,40 %
+Valor de referência percentual:
+0,5 a 2,0 %
+"""
+    leituras = ne.ler_valores(md)
+    assert leituras["reticulocitos"].valor == 2.4
+    assert "reticulocitos_abs" not in leituras
+
+
 def test_data_da_lista_do_aso_nao_e_resultado():
     md = "## Procedimentos realizados\n## GLICEMIA DE JEJUM 15/10/2026\n## HEMOGRAMA COMPLETO COM PLAQUETAS 15/10/2026\n"
     assert ne.ler_valores(md) == {}

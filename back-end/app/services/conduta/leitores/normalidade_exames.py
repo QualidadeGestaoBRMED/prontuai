@@ -184,6 +184,20 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("plaquetas", "Plaquetas", "/mm³",
               ("PLAQUETAS",),
               (100000, 200000), (300000, 600000), milhar=True, plausivel=(5000, 2000000)),
+    # Reticulócitos (18/12/2026): o percentual e a contagem absoluta. "Resultado percentual/quantitativo" só aparecem no
+    # laudo deles (das 95 ocorrências em out–dez, 2 sem "reticulócitos" nos 600 caracteres antes). A absoluta nem todo
+    # laboratório imprime. "VALOR ABSOLUTO", "QUANTITATIVO" e "ABSOLUTO" soltos ficam de fora: o leucograma usa "valor
+    # absoluto" no cabeçalho do diferencial e há "beta-HCG quantitativo". Medido em out–dez: percentual em 505 dos 548
+    # laudos com "%" (o resto é OCR ilegível, como "0,0 %", ou "/L"), absoluto em 127 dos 268 que o imprimem.
+    Parametro("reticulocitos", "Reticulócitos", "%",
+              ("PERCENTUAL DE RETICULOCITOS", "RESULTADO PERCENTUAL", "RETICULOCITOS CONTAGEM", "RETICULOCITOS",
+               "RETICULOCITOS - CONTAGEM"),
+              (0.1, 1.0), (1.0, 3.0), unidade_rx=r"%", plausivel=(0.05, 15),
+              exclui=("ABSOLUT", "QUANTITATIV", "CORRIGID", "PRODUCAO", "HEMOGLOBINA")),
+    Parametro("reticulocitos_abs", "Reticulócitos (absoluto)", "/mm³",
+              ("RESULTADO QUANTITATIVO", "RESULTADO ABSOLUTO", "RETICULOCITOS ABSOLUTOS", "RETICULOCITOS ABSOLUTO",
+               "CONTAGEM ABSOLUTA DE RETICULOCITOS", "VALOR ABSOLUTO DE RETICULOCITOS", "RETICULOCITOS VALOR ABSOLUTO"),
+              (10000, 60000), (40000, 200000), milhar=True, plausivel=(2000, 500000), opcional=True),
     Parametro("vdrl", "VDRL", "",
               ("VDRL",),
               qualitativo=True, normal_texto="Não reagente"),
@@ -344,6 +358,7 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bFOSFATASE ALCALINA\b"), ("fosfatase_alcalina",)),
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
     (re.compile(r"\bPLAQUETAS\b"), ("plaquetas",)),
+    (re.compile(r"\bRETICULOCIT"), ("reticulocitos", "reticulocitos_abs")),
 )
 
 _DATA = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
