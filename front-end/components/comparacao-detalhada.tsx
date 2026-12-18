@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import ExamesComparativoTable, {
   CelulaNormalidade,
   ExamesComparativoTableProps,
+  ehLaudo,
   foraDaFaixa,
 } from "@/components/exames-comparativo-table"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -33,6 +34,15 @@ export type EstadoNormalidade =
  * antes do `return null` (os hooks não podem depender de haver documento) e
  * para seguir a ordem da tabela no botão que passa de exame em exame.
  */
+/** Laboratório e conclusão dos laudos por nome do exame: a coluna "Normalidade" mostra os dois (18/12/2026). */
+function juntarLaudos(dados: NormalidadeDocumento): Record<string, ParametroLido[]> {
+  const porExame: Record<string, ParametroLido[]> = Object.fromEntries(
+    dados.itens.map((item) => [item.exame, item.parametros]),
+  )
+  for (const item of dados.laudos ?? []) porExame[item.exame] = [...(porExame[item.exame] ?? []), ...item.parametros]
+  return porExame
+}
+
 export function useNormalidade(documentId?: string | null, versao = 0): EstadoNormalidade {
   const [estado, setEstado] = useState<EstadoNormalidade>({ fase: "carregando" })
   // `versao` muda depois de uma correção do revisor: relê o mesmo documento sem voltar a "Lendo…".
@@ -51,7 +61,7 @@ export function useNormalidade(documentId?: string | null, versao = 0): EstadoNo
         if (!dados.habilitada) return setEstado({ fase: "indisponivel" })
         setEstado({
           fase: "pronta",
-          porExame: Object.fromEntries(dados.itens.map((item) => [item.exame, item.parametros])),
+          porExame: juntarLaudos(dados),
           origem: dados.origem ?? "brnet",
           encontrados: dados.faltantes_encontrados ?? [],
         })
@@ -109,7 +119,8 @@ export function ComparacaoDetalhada({
 
 function SeloForaDaFaixa({ estado }: { estado: EstadoNormalidade }) {
   const alterados =
-    estado.fase === "pronta" ? Object.values(estado.porExame).flat().filter(foraDaFaixa).length : 0
+    // Só laboratório: laudo alterado não tem faixa.
+    estado.fase === "pronta" ? Object.values(estado.porExame).flat().filter((p) => foraDaFaixa(p) && !ehLaudo(p)).length : 0
   if (alterados === 0) return null
   return (
     <span className="rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
