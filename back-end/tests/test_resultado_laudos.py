@@ -183,3 +183,27 @@ def test_formulario_le_so_a_opcao_marcada():
                       "(X) DENTRO DOS PADRÕES DA NORMALIDADE ( ) ALTERAÇÃO DA VISÃO"])
     loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
     assert trecho == "(X) DENTRO DOS PADRÕES DA NORMALIDADE"
+
+
+def test_nome_no_pe_do_laudo_busca_a_conclusao_acima():
+    """Salud (18/12/2026): o exame é achado no "LOGOAUDIOMETRIA*", abaixo do diagnóstico; o clique caía no "Exame
+    normal" da acuidade da página seguinte."""
+    from app.services.layout_ocr import LinhaPosicionada
+    linhas = _linhas(["Laudo de ECG", "Conclusão: ECG normal.", "Exame Audiométrico", "OUVIDO DIREITO"]
+                     + ["Presença de resposta aérea não mascarada"] * 150
+                     + ["LAUDO", "Diagnóstico audiológico: Limiares auditivos dentro do padrão de normalidade bilateral.",
+                        "LOGOAUDIOMETRIA*", "Equipamento: AVS500"])
+    linhas += [LinhaPosicionada(texto=t, pagina=3, caixa=(500, 300 * i, 4000, 120), linha_markdown=len(linhas) + i)
+               for i, t in enumerate(["ACUIDADE VISUAL", "Conclusão: (X) Exame Normal"])]
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[-4]), linhas, set(), inicios=[0, len(linhas) - 2],
+                                       exame="audiometria")
+    assert trecho.startswith("Diagnóstico audiológico: Limiares auditivos")
+    assert loc == _no(linhas[-5])[0]
+
+
+def test_ocorrencia_seguinte_na_pagina_ganha_com_rotulo_de_conclusao():
+    linhas = _linhas(["AUDIOMETRIA", "OTOSCOPIA", "Obstrução Parcial", "Obstrução Total",
+                      "AUDIOGRAMA ORELHA DIREITA", "DIAGNÓSTICO AUDIOLÓGICO", "Rebaixamento Auditivo"])
+    loc, _ = rl._conclusao_no_pdf("alterado", _no(linhas[0]) + _no(linhas[4]), linhas, set(), inicios=[0, 4],
+                                  exame="audiometria")
+    assert loc == _no(linhas[6])[0]

@@ -235,13 +235,14 @@ def _titulo_de_outro_exame(texto: str, exame: str) -> bool:
     return any(e != exame for nome in nomes for e in exames_de_laudo(nome))
 
 
-def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[int]) -> list[tuple]:
+def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[int],
+            limite: int = LINHAS_DO_LAUDO) -> list[tuple]:
     """As linhas candidatas a conclusão a partir de `i0`: (nível do rótulo, fraca, índice), o menor vence."""
     frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
     candidatas = []
     forte_em = fraco_em = None
     fim = min((i for i in inicios if i > i0), default=len(linhas))
-    for i in range(i0, min(len(linhas), i0 + LINHAS_DO_LAUDO, fim)):
+    for i in range(i0, min(len(linhas), i0 + limite, fim)):
         l = linhas[i]
         if l.pagina > linhas[i0].pagina + 1:
             break
@@ -271,6 +272,18 @@ def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[
     return candidatas
 
 
+def _topo_do_laudo(i0: int, exame: str, linhas: list, outros: Iterable[int]) -> int:
+    """A primeira linha da página de `i0` que ainda é do laudo dele: depois do início ou do título de outro exame."""
+    topo = i0
+    while topo > 0 and linhas[topo - 1].pagina == linhas[i0].pagina:
+        topo -= 1
+    outros = set(outros)
+    for j in range(topo, i0):
+        if j in outros or _titulo_de_outro_exame(_normalizar(linhas[j].texto).lstrip("-*#•. "), exame):
+            topo = j + 1
+    return topo
+
+
 def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
                       inicios: Iterable[int] = (), exame: str = "") -> tuple[Optional[dict], Optional[str]]:
     """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
@@ -283,7 +296,9 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
     "nódulos ou outras alterações focais"), e o clique leva só à linha.
 
     A busca para no início do laudo de outro exame (`inicios`, ou uma linha que é o título dele) e no bloco
-    "Importante". Sem frase a partir da primeira ocorrência do exame, tenta as seguintes. Uma clínica usa o mesmo
+    "Importante". Sem frase a partir da primeira ocorrência do exame, tenta as seguintes e, sem nenhuma, o trecho da
+    página acima delas (a Salud tem a conclusão da audiometria acima do "LOGOAUDIOMETRIA", e o clique caía no "Exame
+    normal" da acuidade da página seguinte; 18/12/2026). Uma clínica usa o mesmo
     cabeçalho "Folha de leitura radiológica" na folha OIT e no laudo de coluna, e a localização cai no de coluna: o
     RX de tórax pegava o "Eixo lombar normal" dele, e a folha OIT sem frase pegava o aviso "Importante" da
     espirometria seguinte (18/12/2026)."""
@@ -292,7 +307,30 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
         i0 = _inicio(ocorrencias, linhas, paginas_lista) if linhas else None
         return (None, None) if i0 is None else (
             {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None)
-    candidatas = next((c for c in (_buscar(situacao, exame, i0, linhas, inicios) for i0 in starts) if c), [])
+    # A primeira ocorrência com frase vale. Uma seguinte, na mesma página, só ganha perto de "Conclusão/Diagnóstico"
+    # ("Diagnóstico audiológico" contra a legenda "Obstrução parcial" da otoscopia, quando o laudo tem o nome do
+    # exame em vários pontos); em outra página pode ser outro documento (o ASO, o "Apto para trabalho").
+    candidatas: list[tuple] = []
+    for i0 in starts:
+        achadas = _buscar(situacao, exame, i0, linhas, inicios)
+        if not candidatas:
+            candidatas = achadas
+        elif (achadas and min(achadas)[0] == 0 < min(candidatas)[0]
+              and linhas[min(achadas)[2]].pagina == linhas[min(candidatas)[2]].pagina):
+            candidatas = achadas
+        if candidatas and min(candidatas)[0] == 0:
+            break
+    if not candidatas:
+        # Sem frase daí para baixo: o nome achado pode estar no pé do laudo ("LOGOAUDIOMETRIA*" embaixo do
+        # "Diagnóstico audiológico" da Salud). Busca do topo da página até ele, depois do laudo de outro exame.
+        outros = [i for i in inicios if i not in starts]
+        for i0 in starts:
+            topo = _topo_do_laudo(i0, exame, linhas, outros)
+            # Até o nome, sem o limite de linhas: a página do audiograma tem ~150 linhas de grade antes do laudo.
+            candidatas = [c for c in _buscar(situacao, exame, topo, linhas, outros + [i0 + 1], limite=len(linhas))
+                          if c[2] < i0]
+            if candidatas:
+                break
     if not candidatas:
         i0 = starts[0]
         return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None
