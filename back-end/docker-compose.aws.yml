@@ -31,6 +31,12 @@ services:
       # volta a contar todos como um IP só (não abre nada) — conferir o `ip=`
       # dos eventos recon.path.blocked no Loki.
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12,192.168.16.1/32}
+      # Cópia de cada PDF aprovado para o Drive, desligada (dez/2026): a credencial
+      # do .env apontava para um caminho de notebook, nada subiu desde agosto e
+      # cada aprovação gerava um aviso. Quem leva os PDFs ao Drive é o arquivamento
+      # semanal (ops/deploy/archive_documents_to_drive.sh). Fica aqui, e não só no
+      # .env, porque `environment` vence o env_file.
+      - GOOGLE_DRIVE_ENABLED=false
     depends_on:
       prontuai-redis:
         condition: service_started
