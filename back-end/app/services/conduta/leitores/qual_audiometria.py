@@ -117,6 +117,9 @@ _ALTERADO = re.compile(
     r"|\b(?!PROVA)P\w{1,3}A \w{0,2}AUDIT|SENSORIO ?NEU|NEUROSS?ENSORIAL|SENSORIONEMAL|SENSORIOHURRAL"
     r"|REBAIXAMENTO|ENTALHE|ALTERAD[OA]S?\b|ALTERACA?O|ALTERACOES|ANACUSIA"
     r"|PER[DQO]A ?AUD|CONDUTIV|NEUROSS|\bN.{0,3}[UI].{0,2}S{1,2}.{0,3}SO[IR]"  # OCR: "PERQAAUDITIVA", "NEUESSENSOIIAL"
+    # "Limiares auditivos FORA dos limites aceitáveis nas frequências de 4000 a 8000 Hz" saía normal pelo "limites
+    # aceitáveis" de _NORMAL (vistoria de 18/12/2026: 12 de 16 documentos, perdas de 35 a 60 dB). Vem antes do normal.
+    r"|\bFORA D[OA]S? (?:LIMITES?|PADR\w*|NORMALIDADE|PARAMETROS)"
 )
 # Rodapé/legenda de critério que cita "perda auditiva" sem ser conclusão.
 # Ancorado no começo: "Perda auditiva neurossensorial leve bilateral de acordo com a classificação..." é conclusão.
