@@ -104,7 +104,8 @@ def _linhas(document, document_id: str) -> list | None:
         return None
 
 
-def _laudos(document, document_id: str, markdown: str, tabela: list, exames_ocr: list, correcoes: dict) -> list:
+def _laudos(document, document_id: str, markdown: str, tabela: list, exames_ocr: list, correcoes: dict,
+            payload: dict, linhas: Optional[list]) -> list:
     """Conclusão dos laudos que não são de laboratório, para os exames encontrados da Comparação Detalhada ou, sem
     ela (envio do médico), os exames achados no PDF. A leitura é a da tela do médico (`resultado_laudos`)."""
     if tabela:
@@ -118,8 +119,18 @@ def _laudos(document, document_id: str, markdown: str, tabela: list, exames_ocr:
         logger.warning(f"[NORMALIDADE] Layout indisponível para os laudos do documento {document_id}: {type(e).__name__}")
         layout = None
     data = document.uploaded_at.date().isoformat() if getattr(document, "uploaded_at", None) else None
+    # Onde está o laudo de cada exame: o mesmo do clique na linha, para a conclusão levar ao PDF.
+    ocorrencias, paginas_lista = {}, set()
+    if linhas and tabela:
+        from app.api.v1.localizacao import _localizar_exames
+
+        try:
+            exames_pdf, paginas_lista = _localizar_exames(linhas, payload)
+            ocorrencias = {e["exame"]: e["ocorrencias"] for e in exames_pdf}
+        except Exception as e:
+            logger.warning(f"[NORMALIDADE] Laudos sem posição no documento {document_id}: {type(e).__name__}")
     return resultado_laudos.avaliar(markdown, exames, exames_ocr, getattr(document, "exams_brnet", None) or [], data,
-                                    layout, correcoes)
+                                    layout, correcoes, ocorrencias, paginas_lista)
 
 
 @router.get("/normalidade/parametros", response_model=List[ParametroLeitura])
@@ -189,7 +200,7 @@ def normalidade_do_documento(
     laudos = []
     if tabela or pelo_pdf:
         try:
-            laudos = _laudos(document, document_id, markdown, tabela, exames_ocr, correcoes)
+            laudos = _laudos(document, document_id, markdown, tabela, exames_ocr, correcoes, payload, linhas)
         except Exception as e:
             # Como a leitura do laboratório: informativa, não trava a checagem; só o tipo do erro vai para o log.
             completa = False

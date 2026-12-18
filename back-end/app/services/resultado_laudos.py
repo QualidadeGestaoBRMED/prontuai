@@ -15,12 +15,19 @@ Cada exame de laudo vira um item como o do laboratório (`exame` + `parametros`)
 intervalos do ECG, Snellen por olho, METs...). Esses valores são informativos: não têm faixa e não decidem a situação.
 Não há correção pelo revisor aqui (a rota de correções só aceita parâmetro de laboratório).
 
+A conclusão leva ao PDF como o valor do laboratório: a partir do início do laudo do exame (o mesmo do clique na
+linha, `localizacao._localizar_exames`), a linha que diz o que a conclusão diz (`_conclusao_no_pdf`); sem ela, o
+próprio início do laudo. No normal, a frase achada é o valor ("Limiares auditivos dentro dos padrões da
+normalidade"); no alterado, o valor segue o achado e a frase vai no `detalhe` ("No laudo: ...").
+
 Na audiometria entram também os limiares de via aérea de cada orelha (`limiares_audiometria`), quando o laudo traz a
 tabela: alterado com algum limiar acima de 25 dB, com a posição no PDF para o clique levar até a tabela.
 """
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from typing import Any, Iterable, Optional
 
 from app.services import layout_ocr, limiares_audiometria as la, normalidade_exames as ne
@@ -153,6 +160,82 @@ def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
 
 _ORELHA = {"OD": "Orelha direita", "OE": "Orelha esquerda"}
 
+# Linha da conclusão no laudo, pela situação lida. Opções de formulário ("( ) Normal ( ) Alterado"), faixa de
+# referência ("Normal: 50 a 100 bpm") e legenda de grau ("normal até 25 dB") não são a conclusão.
+_FRASE_NORMAL = re.compile(r"DENTRO D|\bNORMA(?:L|IS)\b|NORMALIDADE|SEM ALTERA|NAO (?:HA|APRESENTA) ALTERA|FAVORAVEL"
+                           r"|\bAPTO\b|RECOMENDAD|RITMO SINUSAL|LIMITES ACEITAVEIS|NADA DIGNO|SEM ACHADOS")
+_FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REPOLARIZ|BRADICARD|TAQUICARD|ARRITM"
+                             r"|EXTRASSIST|OSTEOF|DISCOPAT|ESCOLIO|INAPTO|DESFAVOR|RESSALVA|FORA D[OA]S?|SUGESTIV|ISQUEM"
+                             r"|\bPAIR\b|DISACUSIA|HIPOACUSIA|ANORMA|OPACIDADE|REBAIXAMENTO|ENTALHE|INSUFICIEN")
+_NAO_CONCLUSAO = re.compile(r"[\(\[]\s*[\)\]]|NORMAL\s*[:=]?\s*(?:DE |ATE |<|>)?\d|\d+ ?(?:A|-|ATE) ?\d+ ?(?:DB|BPM|MS)\b"
+                            r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b")
+# A frase forte do normal vem antes de "limites aceitáveis" e de "apto"; no alterado, o negado não é achado.
+_NORMAL_FORTE = re.compile(r"DENTRO D|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
+_NEGADO = re.compile(r"\b(?:SEM|NAO|AUSENCIA DE|NEGA)\b[^.;:]{0,40}")
+_ROTULO_CONCLUSAO = re.compile(r"CONCLUS|PARECER|IMPRESS|RESULTADO|DIAGNOST")
+LINHAS_DO_LAUDO = 120
+MAX_TRECHO = 90
+
+
+def _normalizar(t: str) -> str:
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().upper()
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _inicio(ocorrencias: list[dict], linhas: list, paginas_lista: set[int]) -> Optional[int]:
+    """Índice (em `linhas`) da linha em que o laudo do exame começa: a primeira ocorrência fora das páginas de lista
+    (ASO, voucher). Só na lista, o laudo não está no PDF e a conclusão não tem para onde levar."""
+    for oc in ocorrencias or []:
+        if oc.get("pagina") in paginas_lista:
+            continue
+        caixa = (oc.get("caixas") or [None])[0]
+        for i, l in enumerate(linhas):
+            if l.pagina == oc.get("pagina") and layout_ocr.caixa_json(l.caixa) == caixa:
+                return i
+    return None
+
+
+def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list,
+                      paginas_lista: set[int]) -> tuple[Optional[dict], Optional[str]]:
+    """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
+    diz o que a leitura diz. Sem início achado, (None, None).
+
+    Vale primeiro a linha com rótulo de conclusão ou até 3 linhas depois dele ("Conclusão:" / "Traçado dentro dos
+    limites da normalidade"); no normal, a frase forte ("dentro da normalidade") antes da fraca ("Apto", "limites
+    aceitáveis"). No alterado, o trecho só volta perto do rótulo: solto, pegava pedaço de frase negada quebrada em duas
+    linhas ("Ausência de" / "nódulos ou outras alterações focais"), e o clique leva só à linha."""
+    i0 = _inicio(ocorrencias, linhas, paginas_lista) if linhas else None
+    if i0 is None:
+        return None, None
+    frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
+    candidatas = []
+    rotulo_em = None
+    for i in range(i0, min(len(linhas), i0 + LINHAS_DO_LAUDO)):
+        l = linhas[i]
+        if l.pagina > linhas[i0].pagina + 1:
+            break
+        t = _normalizar(l.texto)
+        if _ROTULO_CONCLUSAO.search(t):
+            rotulo_em = i
+        perto = rotulo_em is not None and i - rotulo_em <= 3
+        alvo = _NEGADO.sub(" ", t) if situacao == "alterado" else t
+        if situacao in ("normal", "alterado") and frase.search(alvo) and not _NAO_CONCLUSAO.search(t):
+            fraca = situacao == "normal" and not _NORMAL_FORTE.search(t)
+            candidatas.append((not perto, fraca, i))
+            if perto and not fraca:
+                break
+            if len(candidatas) >= 8:
+                break
+    if not candidatas:
+        return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None
+    longe, _, i = min(candidatas)
+    escolhida = linhas[i]
+    loc = {"pagina": escolhida.pagina, "caixas": [layout_ocr.caixa_json(escolhida.caixa)]}
+    if longe and situacao == "alterado":
+        return loc, None
+    trecho = re.sub(r"\s+", " ", escolhida.texto).strip().lstrip("#* ").strip()
+    return loc, (trecho[:MAX_TRECHO].rstrip() + "…") if len(trecho) > MAX_TRECHO else trecho
+
 
 def _db(valores: list[tuple[Optional[float], int]]) -> str:
     """[(4, 50), (6, 60)] → "4 kHz 50, 6 kHz 60 dB"; sem frequência, "50, 60 dB"."""
@@ -187,7 +270,8 @@ def _limiares(tabelas: list, por_indice: dict) -> list[dict[str, Any]]:
     return parametros
 
 
-def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict]) -> list[dict[str, Any]]:
+def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias: Optional[list[dict]] = None,
+                linhas: Optional[list] = None, paginas_lista: Optional[set[int]] = None) -> list[dict[str, Any]]:
     situacao, achado = _situacao(exame, f)
     detalhe = _detalhe(exame, f)
     texto = None
@@ -203,9 +287,15 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict]) -> list[dict
     elif situacao == "sem_resultado":
         v = f.get(_COLUNA.get(exame, ""))
         detalhe = [SEM_CONCLUSAO if v in _SEM_CONCLUSAO else LAUDO_NAO_ACHADO]
+    localizacao, trecho = _conclusao_no_pdf(situacao, ocorrencias or [], linhas or [], paginas_lista or set())
+    if trecho and situacao == "normal":
+        # O valor do laudo normal é a frase dele, que leva ao PDF como o número do laboratório.
+        texto = trecho
+    elif trecho and situacao == "alterado":
+        detalhe = [f"No laudo: \u201c{trecho}\u201d", *detalhe]
     parametros = [{
         "chave": f"laudo_{exame}", "nome": "Conclusão do laudo", "unidade": "", "valor": None,
-        "valor_texto": texto, "referencia": "", "situacao": situacao, "localizacao": None,
+        "valor_texto": texto, "referencia": "", "situacao": situacao, "localizacao": localizacao,
         "detalhe": "; ".join(detalhe) if detalhe else CONCLUSAO_ESCRITA,
     }]
     # Ishihara: sai do laudo de acuidade.
@@ -221,9 +311,13 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict]) -> list[dict
 
 def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]] = None,
             exames_brnet: Optional[list[str]] = None, data_documento: Optional[str] = None,
-            layout: Optional[dict] = None, correcoes: Optional[dict] = None) -> list[dict[str, Any]]:
+            layout: Optional[dict] = None, correcoes: Optional[dict] = None,
+            ocorrencias: Optional[dict[str, list[dict]]] = None,
+            paginas_lista: Optional[set[int]] = None) -> list[dict[str, Any]]:
     """Um item por exame de laudo em `exames` (os encontrados da Comparação Detalhada ou, sem ela, os do PDF), na
-    ordem deles. Cada exame de laudo aparece uma vez, no primeiro nome que o traz."""
+    ordem deles. Cada exame de laudo aparece uma vez, no primeiro nome que o traz. `ocorrencias`: onde cada exame
+    aparece no PDF, como o clique na linha (`localizacao._localizar_exames`), e as páginas de lista; sem elas, a
+    conclusão não leva ao PDF."""
     alvos: list[tuple[str, str]] = []
     vistos: set[str] = set()
     for nome in exames or []:
@@ -242,7 +336,7 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     por_indice = {l.linha_markdown: l for l in linhas or []}
     itens: list[dict[str, Any]] = []
     for nome, exame in alvos:
-        parametros = _parametros(exame, f, laudo_medico)
+        parametros = _parametros(exame, f, laudo_medico, (ocorrencias or {}).get(nome), linhas, paginas_lista)
         if exame == "audiometria":
             parametros += _limiares(la.ler(markdown, linhas), por_indice)
         if itens and itens[-1]["exame"] == nome:
