@@ -99,3 +99,12 @@ OE: Limiares auditivos dentro dos limites aceitáveis
     assert qual_audiometria.ler(laudo)["audiometria"] == "alterado"
     assert qual_audiometria.ler(laudo.replace("fora dos", "dentro dos"))["audiometria"] == "normal"
 
+
+def test_audiometria_traz_os_limiares_de_cada_orelha():
+    md = AUDIOMETRIA_NORMAL.replace("V.A. 20 10 0 0 0 0 0 0", "V.A. 20 10 0 0 0 40 55 45")
+    parametros = _avaliar(md, ["AUDIOMETRIA TONAL"])[0]["parametros"]
+    od, oe = (p for p in parametros if p["chave"].startswith("laudo_limiares_"))
+    assert (od["nome"], od["situacao"], od["valor_texto"]) == ("Limiares orelha direita", "normal", "até 25 dB")
+    assert oe["situacao"] == "alterado"
+    assert oe["valor_texto"] == "4 kHz 40, 6 kHz 55, 8 kHz 45 dB"
+    assert oe["detalhe"].startswith("Via aérea: 0,25 kHz 20, 0,5 kHz 10")
