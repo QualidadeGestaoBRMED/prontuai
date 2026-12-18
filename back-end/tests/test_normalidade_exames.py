@@ -722,6 +722,21 @@ def test_normalidade_do_documento(monkeypatch):
     assert resposta.itens[1].parametros[0].situacao == "abaixo"
 
 
+def test_normalidade_do_documento_traz_a_conclusao_dos_laudos_a_parte(monkeypatch):
+    # A audiometria da tabela sai em `laudos`, não em `itens`: a tela do médico e a fila seguem só com o laboratório
+    # (18/12/2026).
+    banco = BancoFalso()
+    banco.documento = types.SimpleNamespace(
+        ocr_markdown=LAUDO + "\n## AUDIOMETRIA\nAudiômetro calibrado\nLimiares auditivos dentro dos padrões de normalidade\n",
+        result_payload={"tabela_comparacao": TABELA})
+    rota = carregar(monkeypatch, banco)
+    resposta = rota.normalidade_do_documento("doc-1", current_user=usuario(UserRole.CHECKER))
+    assert "AUDIOMETRIA TONAL" not in [i.exame for i in resposta.itens]
+    assert [i.exame for i in resposta.laudos] == ["AUDIOMETRIA TONAL"]
+    assert resposta.laudos[0].parametros[0].chave == "laudo_audiometria"
+    assert resposta.laudos[0].parametros[0].situacao == "normal"
+
+
 def test_normalidade_do_documento_do_medico_sem_expedicao_em_aberto(monkeypatch):
     # Enviado pelo médico na Conduta Médica, sem expedição em aberto: tabela vazia, lê pelos exames do PDF.
     banco = BancoFalso()

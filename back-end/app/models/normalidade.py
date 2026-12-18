@@ -51,6 +51,9 @@ class ParametroLido(BaseModel):
     # Onde o valor está no PDF (página e caixas do valor e do nome). None sem
     # valor lido ou em documento sem layout do OCR.
     localizacao: Optional[Localizacao] = None
+    # Laudo que não é de laboratório (`resultado_laudos`): o que a linha de baixo da célula mostra no lugar da
+    # referência ("FC 72 bpm; PR 160 ms", "Laudo não encontrado no PDF"). None no laboratório.
+    detalhe: Optional[str] = None
 
 
 class NormalidadeItem(BaseModel):
@@ -86,3 +89,6 @@ class NormalidadeDocumento(BaseModel):
     itens: List[NormalidadeItem] = []
     origem: OrigemNormalidade = "brnet"
     faltantes_encontrados: List[FaltanteEncontrado] = []
+    # Conclusão dos laudos que não são de laboratório (audiometria, ECG, RX...), à parte de `itens` para a tela do
+    # médico e a fila da conduta seguirem só com o laboratório (18/12/2026).
+    laudos: List[NormalidadeItem] = []
