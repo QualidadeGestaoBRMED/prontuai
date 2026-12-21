@@ -562,6 +562,10 @@ def _marcas_antes_da_limpeza(l: str, regua: bool = False) -> str:
     - régua de opções ("(X) 20/20 ( ) 20/25 ... ( ) 20/200", numa linha ou em coluna): só fica o valor marcado, com a
       marca (0a36072f, c1cb0760, 797b4646); a linha que é só opção vazia ou fim de opção quebrada some;
     - "OD: () 20/20" fora de régua: o valor foi escrito à mão e a caixa é só o formato do campo (41aa9fe1)."""
+    # "( ) ) 20/200": parêntese repetido pelo OCR (Holos, 18/12/2026). Sem virar opção da régua, o 20/200 ficava solto
+    # e era lido como o valor medido do olho; o laudo com 20/30 nos dois olhos saía alterado.
+    # Só "( ) )" com espaço e a opção na mesma linha: "())" colado é a marca "(X)" deformada (7cb511f2, 2eea14b4).
+    l = re.sub(r"([\(\[]\s*[XK]?\s*[\)\]])(?:\s+[\)\]])+(?=\s*[A-Z0-9])", r"\1", l)
     l = re.sub(r"(?:^|\s)X\s+((?:SEM|COM) CORREC)", r" (X) \1", l)
     l = re.sub(r"[\(\[]\s*[\)\]]\s*(COM|SEM) (CORREC\w*)\s*\((?!\s*[\)X])\s*(SEM|COM) (CORREC)",
                r"( ) \1 \2 (X) \3 \4", l)

@@ -233,3 +233,23 @@ def test_dentro_da_empresa_nao_e_frase_de_normal():
                       "III.- Conclusão:", "encontra-se apto psicologicamente para a função"])
     loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="avaliacao_psicologica")
     assert trecho == "encontra-se apto psicologicamente para a função"
+
+
+_REGUA = "\n".join(["( ) 20/20", "( ) 20/25", "(x) 20/30", "( ) 20/40", "( ) 20/50", "( ) 20/70", "( ) 20/100"])
+
+
+def test_acuidade_parentese_repetido_nao_vira_valor_medido():
+    """Holos (18/12/2026): "( ) ) 20/200" na régua do OD era lido como valor medido; 20/30 nos olhos saía alterado."""
+    from app.services.conduta.leitores import qual_acuidade
+    texto = ("ACUIDADE VISUAL\nVISÃO DE LONGE (Teste de Snellen)\nOD:\n" + _REGUA + "\n( ) ) 20/200\nOE:\n" + _REGUA
+             + "\n( ) 20/200\nDentro dos padrões de normalidade: (x)\n")
+    r = qual_acuidade.ler(texto)
+    assert (r["acuidade_visual"], r["acuidade_pior_olho"]) == ("normal", 30)
+
+
+def test_acuidade_marca_deformada_colada_continua_marca():
+    """"())" colado é o "(X)" deformado pelo OCR, não parêntese repetido (formulário da BR MED, 7cb511f2)."""
+    from app.services.conduta.leitores import qual_acuidade
+    texto = ("ACUIDADE VISUAL\nOlho direito: 20/20\nOlho esquerdo: 20/20\nConclusão:\n())\nExame Normal\n"
+             "Necessita de avaliação oftalmológica.\n")
+    assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
