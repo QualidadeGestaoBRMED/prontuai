@@ -539,3 +539,16 @@ def test_acuidade_marcada_na_celula_sem_o_x():
     p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
                    layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
     assert (p["situacao"], p["valor_texto"]) == ("normal", "Exame Normal")
+
+
+@pytest.mark.parametrize("respostas,esperado", [
+    (["SIM (complete 2B e 2C)", "X", "NÃO (passe para a seção 3)"], None),
+    (["( )SIM (complete 2B e 2C) (X)NÃO (passe para a seção 3)"],
+     "ALGUMA ANORMALIDADE DE PARÊNQUIMA CONSISTENTE COM PNEUMOCONIOSE: Não"),
+])
+def test_pergunta_da_oit_em_duas_linhas(respostas, esperado):
+    """Lote da staging (21/12/2026): a célula do RX normal mostrava só "ALGUMA ANORMALIDADE DE PARÊNQUIMA"."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "2A", "ALGUMA ANORMALIDADE DE PARÊNQUIMA",
+                      "CONSISTENTE COM PNEUMOCONIOSE:", *respostas, "2B", "PEQUENAS OPACIDADES:"])
+    i = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="rx_torax")[1]
+    assert i == esperado

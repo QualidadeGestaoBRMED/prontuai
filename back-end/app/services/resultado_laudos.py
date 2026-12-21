@@ -204,6 +204,7 @@ MAX_TITULO = 60
 # Resposta de pergunta de formulário nas linhas de baixo: "X" / "Sim", "(X) SIM (finalizar a leitura) ( ) NÃO (passe
 # p/ a seção 2)", "( )SIM (complete 2B e 2C) (X)NÃO". A instrução entre parênteses e a linha "Comentário:" não contam;
 # outra palavra encerra a resposta.
+_RX_PERGUNTA_OIT = re.compile(r"\bALGUMA ANORMALIDADE\b")
 _INSTRUCAO_DA_OPCAO = re.compile(r"\((?:FINALIZ|PASSE|COMPLETE)[^)]*\)?")
 _LINHA_COMENTARIO = re.compile(r"^\W*COMENTARIOS?\W*$")
 _SO_OPCOES = re.compile(r"^(?:[\W\s]|SIM|NAO|X)*$")
@@ -479,6 +480,13 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
     # na acuidade): junta só a resposta marcada das linhas de baixo ("Radiografia normal: Sim"). Sem resposta legível,
     # a pergunta sozinha não diz nada: a célula fica sem trecho e o clique continua na linha (lote da staging,
     # 21/12/2026).
+    # A pergunta 2A/3A da OIT quebrada em duas linhas ("ALGUMA ANORMALIDADE DE PARÊNQUIMA" / "CONSISTENTE COM
+    # PNEUMOCONIOSE:"): a primeira sozinha virava o texto da célula de um RX normal.
+    if (_RX_PERGUNTA_OIT.search(_normalizar(trecho)) and not trecho.endswith(":") and i + 1 < len(linhas)
+            and linhas[i + 1].texto.strip().endswith(":")):
+        i += 1
+        trecho = f"{trecho} {linhas[i].texto.strip().lstrip('#* ').strip()}"
+        loc["caixas"].append(layout_ocr.caixa_json(linhas[i].caixa))
     if trecho.endswith(":"):
         resposta_lida, usadas = _resposta_do_formulario(linhas, i)
         if resposta_lida is None:
