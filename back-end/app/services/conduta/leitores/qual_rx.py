@@ -161,6 +161,12 @@ _OIT_CAIXA_DEPOIS = re.compile(r"^[\s#:]*SIM\s*[(\[]\s*X\s*[)\]]\s*NAO\s*[(\[]\s
 # A instrução logo depois prende a caixa à opção; sem ela ("( ) SIM (X) NAO") a caixa pode ser a da opção seguinte.
 _OIT_SIM_CAIXA = re.compile(r"\bSIM\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*FINALIZ")
 _OIT_NAO_CAIXA = re.compile(r"\bNAO\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*PASSE")
+# Formulário OIT 2022 sem a 1B (21/12/2026): a resposta vem nas seções 2A, 3A e 4A, cada uma "SIM (COMPLETE 2B E 2C)
+# X NAO (PASSE PARA A SECAO 3)", e o OCR guarda o X, solto entre as duas opções. É do NAO: a caixa vem antes da
+# opção, como a da instrução do SIM mostra. NAO nas três é radiografia normal; X antes do SIM de uma delas, alterada.
+_OIT_SECAO_NAO = {n: re.compile(rf"SIM \(COMPLETE {n}B[^)]{{0,20}}\)\W{{0,4}}X\W{{0,4}}NAO \((?:PASSE|FINALIZ)")
+                  for n in "234"}
+_OIT_SECAO_SIM = re.compile(r"(?:PNEUMOCONIOSE|ANORMALIDADES|\b[234]A)\W{0,6}X\W{0,4}SIM \(COMPLETE [234]B")
 _OIT_2A = re.compile(r"\b2A\W{0,3}ALGUMA ANORMALIDADE DE PARENQUIM\w*\s+CONSISTENTE COM PNEUMOCONIOSE\W{0,5}(SIM\W+NAO\W+X|SIM\W+X\W+NAO)\b")
 _OIT_CONCLUSAO_NORMAL = re.compile(
     r"\bCONCLUSAO\W{0,6}(?:RADIOGRAFIA (?:DE TORAX )?)?(?:DENTRO DA NORMALIDADE|NORMAL\b|SEM ALTERACO\w*|NADA DIGNO)")
@@ -208,6 +214,10 @@ def _oit(texto: str) -> Optional[str]:
     for m in _OIT_COMENTARIO.finditer(texto):
         if _achados_afirmados(m.group(1)):
             return "alterado"
+    if _OIT_SECAO_SIM.search(texto):
+        return "alterado"
+    if all(rx.search(texto) for rx in _OIT_SECAO_NAO.values()):
+        return "normal"
     for secao in _OIT_SECAO_4.finditer(texto):
         if _OIT_CONCLUSAO_NORMAL.search(texto, secao.start(), secao.start() + 900):
             return "normal"

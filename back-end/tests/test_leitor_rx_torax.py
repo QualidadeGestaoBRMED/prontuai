@@ -104,3 +104,25 @@ def test_laudo_da_coluna_na_mesma_linha_nao_entra_no_torax():
 def test_marca_da_1b_em_outros_formatos(b1, esperado):
     assert _rx(b1 + "\n2A ALGUMA ANORMALIDADE DE PARENQUIMA CONSISTENTE COM PNEUMOCONIOSE:")["oit"] == esperado
 
+
+OIT_2022 = (
+    "FOLHA DE LEITURA RADIOLOGICA - CLASSIFICACAO INTERNACIONAL DE RADIOGRAFIAS DE PNEUMOCONIOSE - OIT 2022\n"
+    "1 QUALIDADE TECNICA:\n## X\n1 2 3 4\n"
+    "## 2A\n## ALGUMA ANORMALIDADE DE PARENQUIMA\n## CONSISTENTE COM PNEUMOCONIOSE:\n"
+    "SIM (complete 2B e 2C)\n## X\nNÃO (passe para a seção 3)\n## 2B\n## PEQUENAS OPACIDADES:\n"
+    "## 3A\n## ALGUMA ANORMALIDADE PLEURAL\n## CONSISTENTE COM PNEUMOCONIOSE:\n"
+    "SIM (complete 3B, 3C e 3D)\n## X\nNÃO (passe para a seção 4)\n## 3B\n## PLACAS PLEURAIS:\n"
+    "## 4A\n## OUTRAS ANORMALIDADES:\n{r4a}\n## 4B\nSÍMBOLOS (VIDE LEGENDA NO VERSO):\naa at ax bu ca\n"
+)
+
+
+@pytest.mark.parametrize("r4a, esperado", [
+    ("SIM (complete 4B)\n## X\nNÃO (finalizar a leitura)", "normal"),
+    ("## X\nSIM (complete 4B)\nNÃO (finalizar a leitura)", "alterado"),
+    # 4A sem marca: não decide
+    ("SIM (complete 4B)\nNÃO (finalizar a leitura)", "ilegivel"),
+])
+def test_oit_2022_sem_a_1b_decide_pelas_secoes(r4a, esperado):
+    """O modelo OIT 2022 não tem a 1B; o X do NAO das seções 2A, 3A e 4A vem no OCR."""
+    r = qual_rx.ler(OIT_2022.format(r4a=r4a))
+    assert r["rx_torax_oit"] == esperado
