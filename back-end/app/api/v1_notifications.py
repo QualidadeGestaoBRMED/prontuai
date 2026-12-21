@@ -27,7 +27,7 @@ def _link_interno(url: str) -> bool:
 router = APIRouter(prefix="/notifications", tags=["Notificações"])
 
 @router.get("", response_model=list[Notification])
-async def list_notifications(
+def list_notifications(
     include_read: bool = Query(True),
     limit: int = Query(100, ge=1, le=500),
     current_user: User = Depends(get_current_user),

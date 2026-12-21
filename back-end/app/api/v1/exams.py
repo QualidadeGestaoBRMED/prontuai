@@ -107,7 +107,7 @@ async def _pos_escrita(termos: list[tuple[str, str, bool]]) -> dict:
 
 
 @router.get("/stats", response_model=ExamCatalogStats)
-async def get_catalog_stats(current_user: User = Depends(require_exam_catalog)):
+def get_catalog_stats(current_user: User = Depends(require_exam_catalog)):
     """Resumo do catálogo para o cabeçalho do painel."""
     try:
         # As pendências vêm do cache compartilhado com `/pendencies`: é a mesma
@@ -126,7 +126,7 @@ async def get_catalog_stats(current_user: User = Depends(require_exam_catalog)):
 
 
 @router.get("/pendencies", response_model=List[ExamPendency])
-async def list_pendencies(
+def list_pendencies(
     limit: int = Query(200, ge=1, le=1000),
     current_user: User = Depends(require_exam_catalog),
 ):

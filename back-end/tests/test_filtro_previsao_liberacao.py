@@ -76,14 +76,12 @@ def carregar(monkeypatch, banco):
 def listar(mod, previsao_from=None, previsao_to=None):
     checador = User(id="u1", email="u1@grupobrmed.com.br", name="u1",
                     role=UserRole.CHECKER, is_active=True)
-    return asyncio.run(
-        mod.list_documents_paged(
+    return mod.list_documents_paged(
             current_user=checador, queue=None, compact=True, page=1, page_size=10,
             search=None, status_filter=None, sort_by="uploaded_at", sort_dir="desc",
             filter_clinic_id=None, uploaded_from=None, uploaded_to=None,
             previsao_from=previsao_from, previsao_to=previsao_to,
         )
-    )
 
 
 def test_datas_chegam_ao_banco_sem_conversao(monkeypatch):

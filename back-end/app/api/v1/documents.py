@@ -381,7 +381,7 @@ def _attach_clinic_names(documents: list[Document]) -> None:
 
 
 @router.get("/paged", response_model=PaginatedDocumentsResponse)
-async def list_documents_paged(
+def list_documents_paged(
     current_user: User = Depends(require_document_reader),
     queue: DocumentQueue | None = Query(None, description="Fila para otimizar a consulta"),
     compact: bool = Query(True, description="Remove campos pesados do payload para melhorar performance"),
@@ -792,7 +792,7 @@ async def reenvios_por_clinica(
 
 
 @router.get("/{document_id}/envios")
-async def envios_do_colaborador(document_id: str, current_user: User = Depends(require_document_reader)):
+def envios_do_colaborador(document_id: str, current_user: User = Depends(require_document_reader)):
     """
     Os envios do mesmo colaborador ligados a este documento — o original de que
     ele é reenvio, os reenvios, os complementos e os outros envios do mesmo
