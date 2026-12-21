@@ -138,6 +138,9 @@ class Parametro:
 _MG_DL = r"M\s?[GN9]{0,2}\s?(?:/|I)\s?D(?:\s?[L1I]|(?![A-Z]))|M\s?[GN9]{1,2}D[L1](?![A-Z])"
 _U_L = r"U\s?I?\s?/\s?(?:L|1(?!\d)|I\b)|UI?L\b"
 
+# Indicador biológico sem número que é normal: abaixo do que o método detecta.
+_NORMAL_SEM_NUMERO_IBE = ("Indetectável", "Não detectado", "Abaixo do limite", "Inferior a")
+
 PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("glicemia", "Glicose em jejum", "mg/dL",
               ("GLICEMIA DE JEJUM", "GLICEMIA EM JEJUM", "GLICOSE DE JEJUM", "GLICOSE EM JEJUM", "GLICEMIA", "GLICOSE"),
@@ -267,6 +270,41 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("acido_urico", "Ácido úrico", "mg/dL",
               ("ACIDO URICO",),
               (1.5, 4.5), (5, 9), unidade_rx=_MG_DL, plausivel=(0.5, 25), exclui=("NA URINA", "URINARIO", "URINARIA")),
+    # --- Indicadores biológicos da NR-7 (21/12/2026). Resultado e referência (o IBE/EE) com a unidade que o laboratório
+    # imprime: g, mg, µg por g de creatinina, por L, por dL, ou %. Lidos por `_ler_ibe`. ---
+    *(Parametro(chave, nome, "", nomes, leitor="ibe", normal_sem_numero=_NORMAL_SEM_NUMERO_IBE) for chave, nome, nomes in (
+        ("ibe_ttma", "Ácido trans,trans-mucônico",
+         ("ACIDO TRANS-TRANS MUCONICO", "ACIDO TRANS-TRANSMUCONICO", "ACIDO TRANS TRANS MUCONICO", "ACIDO TRANS TRANSMUCONICO",
+          "ACIDO TRANS,TRANS-MUCONICO", "ACIDO TRANS, TRANS-MUCONICO", "ACIDO TRANS,TRANS MUCONICO", "ACIDO TRANS-MUCONICO",
+          "ACIDO TRANSMUCONICO", "ACIDO TT-MUCONICO", "ACIDO T,T-MUCONICO", "ACIDO TRANS TRANS-MUCONICO")),
+        ("ibe_metil_hipurico", "Ácido metil-hipúrico",
+         ("ACIDO METIL HIPURICO", "ACIDO METILHIPURICO", "ACIDO METIL-HIPURICO", "ACIDOS METIL HIPURICOS",
+          "ACIDOS METILHIPURICOS", "ACIDOS METIL-HIPURICOS")),
+        ("ibe_hipurico", "Ácido hipúrico", ("ACIDO HIPURICO",)),
+        ("ibe_hexanodiona", "2,5-hexanodiona",
+         ("2,5 HEXANODIONA", "2.5 HEXANODIONA", "2,5-HEXANODIONA", "2.5-HEXANODIONA", "2-5 HEXANODIONA", "HEXANODIONA")),
+        ("ibe_mandelico", "Ácido mandélico", ("ACIDO MANDELICO",)),
+        ("ibe_fenilglioxilico", "Ácido fenilglioxílico",
+         ("ACIDO FENILGLIOXILICO", "ACIDO FENIL-GLIOXILICO", "ACIDO FENIL GLIOXILICO")),
+        ("ibe_etanol", "Etanol", ("ETANOL URINARIO", "ETANOL NA URINA", "ETANOL", "ALCOOL ETILICO", "DOSAGEM DE ALCOOL")),
+        ("ibe_orto_cresol", "Orto-cresol", ("ORTO-CRESOL", "ORTO CRESOL", "ORTOCRESOL", "O-CRESOL")),
+        ("ibe_tolueno", "Tolueno", ("TOLUENO URINARIO", "TOLUENO NA URINA", "TOLUENO")),
+        ("ibe_spma", "Ácido S-fenilmercaptúrico",
+         ("ACIDO S-FENILMERCAPTURICO", "ACIDO S-FENIL MERCAPTURICO", "ACIDO S FENILMERCAPTURICO", "ACIDO FENILMERCAPTURICO",
+          "ACIDO FENIL-MERCAPTURICO", "ACIDO FENIL MERCAPTURICO", "SPMA")),
+        ("ibe_cromo", "Cromo", ("CROMO URINARIO", "CROMO NA URINA", "CROMO")),
+        ("ibe_cadmio", "Cádmio", ("CADMIO URINARIO", "CADMIO NA URINA", "CADMIO")),
+        ("ibe_ala", "Ácido delta-aminolevulínico",
+         ("ACIDO DELTA AMINOLEVULINICO", "ACIDO DELTA-AMINOLEVULINICO", "ACIDO DELTAMINOLEVULINICO", "ALA-U", "ALA U")),
+        ("ibe_chumbo", "Chumbo", ("CHUMBO SANGUINEO", "CHUMBO NO SANGUE", "CHUMBO SERICO", "CHUMBO")),
+        ("ibe_tricloroacetico", "Ácido tricloroacético", ("ACIDO TRICLOROACETICO", "ACIDO TRICLORO-ACETICO")),
+        ("ibe_carboxi_hb", "Carboxi-hemoglobina",
+         ("CARBOXIHEMOGLOBINA", "CARBOXI-HEMOGLOBINA", "CARBOXI HEMOGLOBINA", "CARBOXIEMOGLOBINA")),
+        ("ibe_acetona", "Acetona", ("ACETONA URINARIA", "ACETONA NA URINA", "ACETONA")),
+        ("ibe_metanol", "Metanol", ("METANOL URINARIO", "METANOL NA URINA", "METANOL")),
+        ("ibe_manganes", "Manganês", ("MANGANES",)),
+        ("ibe_aluminio", "Alumínio", ("ALUMINIO",)),
+    )),
     # --- Resto do hemograma. Opcionais: só entram na tela quando lidos. ---
     Parametro("eritrocitos", "Eritrócitos", "milhões/mm³",
               ("ERITROCITOS", "HEMACIAS", "GLOBULOS VERMELHOS"),
@@ -375,7 +413,28 @@ _FRONTEIRA_EXTRA = (
 # Exame do BRNET → parâmetros. Casa contra o nome normalizado; a ordem importa
 # (hemoglobina glicada antes de hemograma, carboxi-hemoglobina fora de tudo).
 _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
-    (re.compile(r"CARBOXI"), ()),
+    (re.compile(r"CARBOXI"), ("ibe_carboxi_hb",)),
+    # Indicadores biológicos da NR-7 (21/12/2026), antes da creatinina e do álcool do toxicológico.
+    (re.compile(r"MUCONIC"), ("ibe_ttma",)),
+    (re.compile(r"\bMETIL ?HIPURIC"), ("ibe_metil_hipurico",)),
+    (re.compile(r"\bHIPURIC"), ("ibe_hipurico",)),
+    (re.compile(r"HEXANODIONA"), ("ibe_hexanodiona",)),
+    (re.compile(r"\bMANDELIC.*GLIOXIL|GLIOXIL.*MANDELIC"), ("ibe_mandelico", "ibe_fenilglioxilico")),
+    (re.compile(r"\bMANDELIC"), ("ibe_mandelico",)),
+    (re.compile(r"GLIOXIL"), ("ibe_fenilglioxilico",)),
+    (re.compile(r"\bETANOL\b|\bALCOOL ETILICO\b|\bALCOOLEMIA\b"), ("ibe_etanol",)),
+    (re.compile(r"\bCRESOL"), ("ibe_orto_cresol",)),
+    (re.compile(r"\bTOLUENO\b"), ("ibe_tolueno",)),
+    (re.compile(r"MERCAPTUR"), ("ibe_spma",)),
+    (re.compile(r"\bCROMO\b"), ("ibe_cromo",)),
+    (re.compile(r"\bCADMIO\b"), ("ibe_cadmio",)),
+    (re.compile(r"AMINOLEVUL"), ("ibe_ala",)),
+    (re.compile(r"\bCHUMBO\b"), ("ibe_chumbo",)),
+    (re.compile(r"TRICLORO ?ACET"), ("ibe_tricloroacetico",)),
+    (re.compile(r"\bACETONA\b"), ("ibe_acetona",)),
+    (re.compile(r"\bMETANOL\b"), ("ibe_metanol",)),
+    (re.compile(r"\bMANGANES\b"), ("ibe_manganes",)),
+    (re.compile(r"\bALUMINIO\b"), ("ibe_aluminio",)),
     (re.compile(r"\bACIDO URICO\b"), ("acido_urico",)),
     (re.compile(r"\bHEMOGLOBINA GLICADA\b|\bHBA1C\b"), ("hba1c",)),
     (re.compile(r"\bHEMOGRAMA\b"), _HEMOGRAMA),
@@ -2292,7 +2351,186 @@ def _ler_fezes(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitu
     return negativo
 
 
-_LEITORES = {"anti_hbs": _ler_anti_hbs, "fezes": _ler_fezes}
+# ---------------------------------------------------------------------------
+# Indicadores biológicos da NR-7 (21/12/2026)
+# ---------------------------------------------------------------------------
+# A unidade como o laboratório imprime: g, mg, µg por g de creatinina, por L, por dL (ou 100 mL); a carboxi-hemoglobina
+# em %. O "µ" some na normalização ("100 G/G" é µg) e a barra some no OCR ("MG G DE CREATININA").
+_RX_UNIDADE_IBE = r"(?:(MC|M|U|N)?\s?G\s?/?\s?(G\b|L\b|DL\b|100\s?ML\b)(\s?(?:DE\s)?CREAT\w*)?|(%))"
+_PREFIXO_IBE = {"": 1.0, "M": 1e-3, "U": 1e-6, "MC": 1e-6, "N": 1e-9}
+_NOME_PREFIXO_IBE = {"": "g", "M": "mg", "U": "µg", "MC": "µg", "N": "ng"}
+# Indicadores medidos em µg: "G" sem prefixo neles é o µg que a normalização tirou.
+_IBE_EM_MICROGRAMA = {"ibe_ttma", "ibe_spma", "ibe_cromo", "ibe_cadmio", "ibe_chumbo", "ibe_manganes", "ibe_aluminio"}
+_RX_IBE_VALOR = re.compile(rf"(?:{_RX_SINAL}\s*)?{_NUMERO}\s*{_RX_UNIDADE_IBE}")
+_RX_IBE_SEM_NUMERO = re.compile(r"\bINDETECTAVE\w*|\bNAO DETECTA\w*|\b(?:INFERIOR|ABAIXO) (?:AO|DO) LIMITE DE (?:DETECCAO|QUANTIFICACAO)")
+# O número logo depois destas palavras é a referência, não o resultado. "Cromo urinário pós-jornada 0,39 µg/L" é o
+# resultado: só o "final de jornada (FJ)" da referência conta.
+_RX_IBE_ANTES_DA_REFERENCIA = re.compile(r"(?:REFERENCI\w*|IBE\W{0,3}[ES][EC]|\bATE|EXPOSI\w*O\b[^:]{0,40}|FINAL D[AE] JORNADA[^:]{0,20}"
+                                         r"|\(FJ\)|\(AJ\)|LIMITE[^:]{0,40}|NAO EXPOSTOS?|EPNE|MAXIMO|PERMITIDO|IBMP"
+                                         r"|\bVALOR(?:ES)?(?: DE)?|INFERIOR OU IGUAL A|A PARTIR DE|\bINF\.? A)\W*$"
+                                         # "ATE 1,5 5 G/G": o OCR repetiu o algarismo da referência.
+                                         r"|(?:\bATE|INFERIOR A|<)\s*[\d.,]+\s*$")
+# Resultado sem unidade logo depois do nome ("ACIDO HIPURICO PRE-JORNADA INFERIOR A 0,05 METODO HPLC"): a unidade é a
+# da referência.
+_RX_IBE_VALOR_SEM_UNIDADE = re.compile(rf"^\W{{0,3}}(?:(?:PRE|POS)\W?JORNADA|URINARIO|NA URINA|RESULTADO)?\W{{0,3}}"
+                                       rf"(?:{_RX_SINAL}\s*)?{_NUMERO}(?!\s*(?:[\d/%]|(?:MC|[MUN])?\s?G(?:\b|\s?/|G\b|L\b|DL\b)))")
+# Cabeçalho das colunas ("RESULTADO VALORES DE REFERENCIA 0,56 G/G"): o número logo depois é o resultado.
+_RX_IBE_CABECALHO = re.compile(r"RESULTADOS?\W+(?:VALOR(?:ES)?\W+DE\W+)?REFERENCI\w*\W*$")
+_TETO_IBE = r"(ATE|INFERIOR OU IGUAL A|INFERIOR A|INF\.? A|MENOR (?:OU IGUAL )?(?:A|QUE)|<=?|MAXIMO DE)"
+# "NR-7 0,30" e "NR-7, 2020" no caminho até o número da referência.
+# O limite de detecção do método ("sensibilidade analítica 0,12 g/L") nunca é a referência.
+_LACUNA_IBE = r"(?:NR\W?7(?:\W{1,3}\d{4})?|(?!RESULTADO|LIMITE|SENSIBILIDADE|DETEC)[^0-9<])"
+# A referência rotulada: o IBE/EE ("Valor do IBE/EE: até 1,5 g/g de creatinina", "Exposição ao xileno: até 1,5",
+# "IBE/EE, final de jornada (FJ) 1,50 g/g"), ou o "valor de referência"/"negativo"/"não expostos". O número depois de
+# "RESULTADO" nunca é a referência (layout em colunas: "VALOR DE REFERENCIA RESULTADO 5,2 MG/L NEGATIVO INFERIOR A 10").
+_RX_IBE_REFERENCIA = re.compile(
+    rf"(IBE\W{{0,3}}EE|EXPOSICAO\W+(?:A|AO|AOS|AS)\W+[A-Z-]+|EXPOSICAO OCUPACIONAL|FINAL DE JORNADA"
+    rf"|VALOR(?:\(?ES\)?)? DE REFERENCIA|REFERENCIA|NAO EXPOSTOS?|\bNEGATIVO)"
+    rf"{_LACUNA_IBE}{{0,60}}?{_TETO_IBE}?\W{{0,3}}{_NUM_REF}\s*{_RX_UNIDADE_IBE}")
+_IBE_PREFERIDA = ("IBE", "EXPOSICAO", "FINAL")
+# A referência logo depois do resultado, sem rótulo e às vezes sem unidade ("839 G/G DE CREATININA ATE 750 G/G",
+# "0,56 G/G DE CREATININA ATE 1,50 EXPOSICAO AO TOLUENO", "< 0,10 G/G IBE/EE 1,50"): a unidade é a do resultado.
+_RX_IBE_TETO_LOGO_DEPOIS = re.compile(rf"^{_LACUNA_IBE}{{0,40}}?(?:{_TETO_IBE}|(IBE\W{{0,3}}[ES][EC]))\W{{0,4}}{_NUM_REF}"
+                                      rf"(?:\s*{_RX_UNIDADE_IBE})?")
+_RX_IBE_SEM_REFERENCIA = re.compile(r"NAO ESTABELECE\w* (?:VALOR|IBE)")
+
+
+def _unidade_ibe(m: re.Match, g: int, chave: str) -> tuple[str, str, bool]:
+    """(prefixo, denominador, por creatinina) dos grupos da unidade a partir de `g`; % = ("%", "%", False)."""
+    if m.group(g + 3):
+        return "%", "%", False
+    den = re.sub(r"\s", "", m.group(g + 1))
+    pre = m.group(g) or ("U" if chave in _IBE_EM_MICROGRAMA else "")
+    return pre, "DL" if den == "100ML" else den, bool(m.group(g + 2)) or den == "G"
+
+
+def _texto_unidade_ibe(pre: str, den: str, creat: bool) -> str:
+    if pre == "%":
+        return "%"
+    return f"{_NOME_PREFIXO_IBE[pre]}/{'g de creatinina' if creat or den == 'G' else den.lower()}"
+
+
+def _fator_ibe(un: tuple, un_ref: tuple) -> Optional[float]:
+    """Quanto multiplicar o resultado para ficar na unidade da referência; None quando não se comparam (g/L contra g/g
+    de creatinina). Sem prefixo num lado e µ no outro é o "µ" que a normalização tirou; contra mg, o sem prefixo é g."""
+    (pre, den, _), (pre_ref, den_ref, _) = un, un_ref
+    if den != den_ref:
+        return None
+    if pre == pre_ref or "%" in (pre, pre_ref) or ("" in (pre, pre_ref) and {pre, pre_ref} & {"U", "MC"}):
+        return 1.0
+    return _PREFIXO_IBE[pre] / _PREFIXO_IBE[pre_ref]
+
+
+def _referencia_ibe(p: Parametro, bloco: str, depois: int, un: tuple) -> Optional[tuple[float, bool, tuple, bool]]:
+    """(limite, teto exclusivo, unidade, é o IBE/EE): o IBE/EE rotulado, senão o teto logo depois do resultado, senão
+    o valor de referência rotulado."""
+    def da(m: re.Match, g_teto: int, g_num: int, g_un: int, ibe: bool) -> Optional[tuple]:
+        limite = _numero(m.group(g_num))
+        if not limite > 0:
+            return None
+        teto = m.group(g_teto) or ""
+        exclusivo = bool(teto) and teto != "ATE" and "IGUAL" not in teto
+        unidade = _unidade_ibe(m, g_un, p.chave) if m.group(g_un + 1) or m.group(g_un + 3) else un
+        return limite, exclusivo, unidade, ibe
+    rotuladas = list(_RX_IBE_REFERENCIA.finditer(bloco))
+    for r in rotuladas:
+        if r.group(1).startswith(_IBE_PREFERIDA) and (achada := da(r, 2, 3, 4, True)):
+            return achada
+    if (t := _RX_IBE_TETO_LOGO_DEPOIS.search(bloco[depois:])) and (achada := da(t, 1, 3, 4, bool(t.group(2)))):
+        return achada
+    for r in rotuladas:
+        if r.start(3) >= depois - 1 or r.end() < depois - 40:
+            if (achada := da(r, 2, 3, 4, False)):
+                return achada
+    return None
+
+
+def _fim_do_bloco_ibe(p: Parametro, norm: str, ini: int, fronteiras: list[int]) -> int:
+    """O próximo exame depois do nome. A "CREATININA" da unidade ("g/g de creatinina") não encerra o bloco."""
+    rx = _RX_NOME[p.chave]
+    for f in fronteiras:
+        if f >= ini and not rx.match(norm, f) and not norm.startswith("CREATIN", f):
+            return min(f, ini + 900)
+    return min(len(norm), ini + 900)
+
+
+def _ler_ibe(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura]:
+    """O resultado (número, "Inferior a 0,10", "Indetectável") e a referência impressa (o IBE/EE), na unidade da
+    referência. Fica a primeira ocorrência com referência."""
+    melhor: Optional[Leitura] = None
+    for m in _nomes_no_texto(p.chave, norm):
+        ini = m.end()
+        bloco = norm[ini:_fim_do_bloco_ibe(p, norm, ini, fronteiras)]
+        leitura = None
+        sem_numero = _RX_IBE_SEM_NUMERO.search(bloco[:250])
+        if (s := _RX_IBE_VALOR_SEM_UNIDADE.match(bloco)) and (ref := _referencia_ibe(p, bloco, s.end(), ("", "", False))) \
+                and ref[2][1]:
+            limite, exclusivo, un_ref, ibe = ref
+            valor, texto = _sinalizado(s.group(1), s.group(2)) if s.group(1) else (_numero(s.group(2)), s.group(2))
+            ref_texto = f"{'IBE/EE: ' if ibe else ''}{'abaixo de' if exclusivo else 'até'} {_fmt(limite)} {_texto_unidade_ibe(*un_ref)}"
+            return Leitura(p.chave, p.nome, "", valor, f"{texto} {_texto_unidade_ibe(*un_ref)}", m.span(),
+                           (ini + s.start(2), ini + s.end(2)), FaixaLaudo(None, limite, teto_exclusivo=exclusivo),
+                           referencia_texto=ref_texto)
+        for v in _RX_IBE_VALOR.finditer(bloco):
+            if sem_numero and sem_numero.start() < v.start():
+                break  # "INDETECTAVEL G/G ... EXPOSICAO A XILENOS INFERIOR A 1,50": o número é a referência
+            antes = bloco[max(0, v.start() - 45):v.start()]
+            if _RX_IBE_ANTES_DA_REFERENCIA.search(antes) and not _RX_IBE_CABECALHO.search(antes):
+                continue
+            un = _unidade_ibe(v, 3, p.chave)
+            if v.group(1):
+                valor, texto = _sinalizado(v.group(1), v.group(2))
+            else:
+                valor, texto = _numero(v.group(2)), v.group(2)
+            abaixo = bool(v.group(1)) and v.group(1).startswith(_ABAIXO_DE)
+            faixa, ref_texto = None, None
+            ref = _referencia_ibe(p, bloco, v.end(), un)
+            if ref:
+                limite, exclusivo, un_ref, ibe = ref
+                ref_texto = (f"{'IBE/EE: ' if ibe else ''}{'abaixo de' if exclusivo else 'até'} {_fmt(limite)} "
+                             f"{_texto_unidade_ibe(*un_ref)}")
+                fator = _fator_ibe(un, un_ref)
+                if fator is None:
+                    # Unidades que não se comparam: o abaixo do limite do método segue normal; o número fica sem faixa.
+                    if abaixo:
+                        texto = f"Inferior a {texto[2:]}"
+                    else:
+                        ref_texto += " (unidade diferente da do resultado)"
+                        valor = valor
+                    leitura = Leitura(p.chave, p.nome, "", None if abaixo else valor,
+                                      f"{texto} {_texto_unidade_ibe(*un)}", m.span(), (ini + v.start(), ini + v.end(2)),
+                                      None, referencia_texto=ref_texto)
+                    break
+                if fator != 1.0:
+                    valor *= fator
+                    texto = f"{texto[:2] if v.group(1) else ''}{_fmt(_numero(v.group(2)) * fator)}"
+                un = un_ref
+                faixa = FaixaLaudo(None, limite, teto_exclusivo=exclusivo)
+                if abaixo and valor >= limite:
+                    # "< 1,0 g/g" contra 240 mg/g: abaixo de um número maior que o limite não diz de que lado está.
+                    faixa, ref_texto = None, f"{ref_texto} (o resultado só diz que é menor que {texto[2:]})"
+            elif _RX_IBE_SEM_REFERENCIA.search(bloco):
+                ref_texto = "A NR-7 não estabelece IBE/EE para esta amostra"
+            leitura = Leitura(p.chave, p.nome, "", valor, f"{texto} {_texto_unidade_ibe(*un)}", m.span(),
+                              (ini + v.start(), ini + v.end(2)), faixa, referencia_texto=ref_texto)
+            break
+        if leitura is None and (n := sem_numero):
+            texto = ("Indetectável" if "DETECTAVE" in n.group(0) else "Não detectado" if "NAO" in n.group(0)
+                     else "Abaixo do limite do método")
+            ref = _referencia_ibe(p, bloco, n.end(), ("", "", False))
+            ref_texto = (f"{'IBE/EE: ' if ref[3] else ''}{'abaixo de' if ref[1] else 'até'} {_fmt(ref[0])} "
+                         f"{_texto_unidade_ibe(*ref[2])}") if ref and ref[2][1] else None
+            leitura = Leitura(p.chave, p.nome, "", None, texto, m.span(), (ini + n.start(), ini + n.end()), None,
+                              referencia_texto=ref_texto)
+        if leitura is None:
+            continue
+        if leitura.faixa is not None or leitura.valor is None:
+            return leitura
+        melhor = melhor or leitura
+    return melhor
+
+
+_LEITORES = {"anti_hbs": _ler_anti_hbs, "fezes": _ler_fezes, "ibe": _ler_ibe}
 
 
 # Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
@@ -2723,7 +2961,8 @@ def texto_referencia(leitura: Optional[Leitura], chave: str) -> str:
     if leitura is not None and leitura.faixas_por_sexo and leitura.faixa is not None:
         homem, mulher = leitura.faixas_por_sexo
         return f"Homens: {texto_faixa(chave, homem)} · Mulheres: {texto_faixa(chave, mulher)}"
-    if leitura is not None and leitura.referencia_texto and (PARAMETROS[chave].qualitativo or leitura.faixa is None):
+    if leitura is not None and leitura.referencia_texto and (PARAMETROS[chave].qualitativo or leitura.faixa is None
+                                                              or PARAMETROS[chave].leitor == "ibe"):
         # Também o LDL com a meta por risco no lugar da faixa (`_metas_ldl_por_risco`).
         return leitura.referencia_texto
     return texto_faixa(chave, leitura.faixa if leitura else None)

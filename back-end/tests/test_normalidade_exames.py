@@ -224,7 +224,7 @@ def test_vdrl_qualitativo():
     ("TGP (ALT)", ("tgp",)),
     ("GGT (GAMA-GT)", ("ggt",)),
     ("VDRL", ("vdrl",)),
-    ("CARBOXI-HEMOGLOBINA", ()),
+    ("CARBOXI-HEMOGLOBINA", ("ibe_carboxi_hb",)),
     ("AUDIOMETRIA TONAL", ()),
     ("CLÍNICO OCUPACIONAL", ()),
 ])
@@ -1482,3 +1482,59 @@ def test_acido_urico_com_faixa_por_sexo():
     l = ne.ler_valores(texto, sexo_paciente="M")["acido_urico"]
     assert (l.valor, ne.classificar(l)) == (8.8, ne.ACIMA)
     assert "acido_urico" not in ne.ler_valores("ÁCIDO ÚRICO NA URINA\nResultado: 600 mg/24h\n")
+
+
+@pytest.mark.parametrize("exame, chaves", [
+    ("ÁCIDO ÚRICO", ("acido_urico",)), ("ÁCIDO TRANS-TRANS-MUCÔNICO", ("ibe_ttma",)),
+    ("ÁCIDO METIL-HIPÚRICO", ("ibe_metil_hipurico",)), ("ÁCIDO HIPÚRICO", ("ibe_hipurico",)),
+    ("ÁCIDO MANDÉLICO + ÁCIDO FENILGLIOXÍLICO", ("ibe_mandelico", "ibe_fenilglioxilico")),
+    ("2,5 HEXANODIONA", ("ibe_hexanodiona",)), ("DOSAGEM DE ÁLCOOL ETÍLICO", ("ibe_etanol",)),
+    ("CARBOXIHEMOGLOBINA", ("ibe_carboxi_hb",)), ("CHUMBO NO SANGUE", ("ibe_chumbo",)),
+])
+def test_indicadores_biologicos_do_brnet(exame, chaves):
+    assert ne.parametros_do_exame(exame) == chaves
+
+
+@pytest.mark.parametrize("texto, chave, valor_texto, referencia, situacao", [
+    # O IBE/EE rotulado, depois do resultado.
+    ("ÁCIDO METIL HIPÚRICO\nMaterial: Urina\nResultado: < 0,03 g/g de creatinina\n"
+     "Valor do IBE/EE: até 1,5 g/g de creatinina\n",
+     "ibe_metil_hipurico", "< 0,03 g/g de creatinina", "IBE/EE: até 1,5 g/g de creatinina", ne.NORMAL),
+    # O µ some na normalização: "135 G/G" é µg/g.
+    ("ÁCIDO TRANS, TRANS-MUCÔNICO\nResultado: 135 µg/g de creatinina\nIBE/EE: até 750 µg/g de creatinina\n",
+     "ibe_ttma", "135 µg/g de creatinina", "IBE/EE: até 750 µg/g de creatinina", ne.NORMAL),
+    # Layout em colunas: o número depois de "RESULTADO" é o resultado, não a referência.
+    ("ORTO-CRESOL EM URINA\nVALOR DE REFERÊNCIA RESULTADO 0,40 MG/G DE CREATININA IBE/EE 0,30 MG/G CREATININA\n",
+     "ibe_orto_cresol", "0,40 mg/g de creatinina", "IBE/EE: até 0,3 mg/g de creatinina", ne.ACIMA),
+    # Teto logo depois do resultado, sem rótulo.
+    ("ÁCIDO HIPÚRICO 0,73 G/G DE CREATININA ATÉ 1,5 G/G DE CREATININA IBMP ATÉ 2,5 G/G DE CREATININA\n",
+     "ibe_hipurico", "0,73 g/g de creatinina", "até 1,5 g/g de creatinina", ne.NORMAL),
+    # Indetectável antes do número da referência.
+    ("ÁCIDO METIL HIPÚRICO INDETECTÁVEL G/G CREATININA EXPOSIÇÃO A XILENOS INFERIOR A 1,50 G/G CREATININA\n",
+     "ibe_metil_hipurico", "Indetectável", "IBE/EE: abaixo de 1,5 g/g de creatinina", ne.NORMAL),
+    # Etanol: "negativo inferior a 10" é a referência.
+    ("ETANOL URINA RECENTE\nRESULTADO 220,0 MG/L\nVALOR DE REFERÊNCIA NEGATIVO INFERIOR A 10,0 MG/L\n",
+     "ibe_etanol", "220,0 mg/l", "abaixo de 10 mg/l", ne.ACIMA),
+    ("CARBOXIHEMOGLOBINA\nResultado: 5,0 %\nIBE/EE: inferior a 3,5 %\n",
+     "ibe_carboxi_hb", "5,0 %", "IBE/EE: abaixo de 3,5 %", ne.ACIMA),
+])
+def test_indicador_biologico(texto, chave, valor_texto, referencia, situacao):
+    l = ne.ler_valores(texto)[chave]
+    assert (l.valor_texto, ne.texto_referencia(l, l.chave), ne.classificar(l)) == (valor_texto, referencia, situacao)
+
+
+def test_indicador_biologico_prefixos_diferentes():
+    """"< 1,0 g/g" contra o IBE de 240 mg/g: menor que um número acima do limite não diz de que lado está."""
+    l = ne.ler_valores("ÁCIDO FENILGLIOXÍLICO\nResultado: < 1,0 g/g de creatinina\n"
+                       "IBE/EE: até 240 mg/g de creatinina\n")["ibe_fenilglioxilico"]
+    assert l.faixa is None and "só diz que é menor que" in ne.texto_referencia(l, l.chave)
+    l = ne.ler_valores("ÁCIDO HIPÚRICO\nResultado: 450 mg/g de creatinina\n"
+                       "IBE/EE: até 1,5 g/g de creatinina\n")["ibe_hipurico"]
+    assert (l.valor, ne.classificar(l)) == (0.45, ne.NORMAL)
+
+
+def test_indicador_biologico_sem_ibe_na_nr7():
+    l = ne.ler_valores("ÁCIDO HIPÚRICO\nResultado: 0,14 g/g de creatinina\n"
+                       "A NR-7 não estabelece IBE/EE para esta amostra.\n")["ibe_hipurico"]
+    assert (ne.texto_referencia(l, l.chave), ne.classificar(l)) == ("A NR-7 não estabelece IBE/EE para esta amostra",
+                                                          ne.SEM_REFERENCIA)
