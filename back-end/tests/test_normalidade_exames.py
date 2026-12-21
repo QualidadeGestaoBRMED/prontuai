@@ -1377,3 +1377,52 @@ def test_psa_abaixo_do_limite_de_deteccao():
     assert ne.classificar(l) == ne.NORMAL
 
 
+_MED_BRETAS_SOROLOGIAS = """HBsAg Antigeno Australia Hepatite "B"
+Material biológico: Soro TB Amar
+Método: Enzima Imunoensaio.
+Valores de Referência
+Resultado:
+Não Reagente
+Não Reagente: Ausência de antígeno
+Reagente: Presença do antígeno
+HCV Hepatite "C", Anti
+Material biológico: Soro TB Amar
+Valores de Referência
+Resultado:
+Não Reagente
+Não reagente.: ausência de anticorpos
+Biologia Molecular (HCV - RNA).
+HBs Hepatite "B" (Anti HBS)
+Material biológico: Soro
+Valores de Referência
+Resultado:
+Superior a 1000,0
+## mUI/mL
+Inferior a 10 mUI/mIL: Indica ausência de proteção
+Superior ou Igual 10 mUI/mL: Indica proteção
+"""
+
+
+def test_sorologias_de_hepatite_med_bretas():
+    l = ne.ler_valores(_MED_BRETAS_SOROLOGIAS)
+    assert (l["hbsag"].valor_texto, l["anti_hcv"].valor_texto) == ("Não reagente", "Não reagente")
+    hbs = l["anti_hbs"]
+    assert (hbs.valor_texto, hbs.faixa.minimo, ne.classificar(hbs)) == ("> 1000,0", 10.0, ne.NORMAL)
+
+
+@pytest.mark.parametrize("texto, esperado, situacao", [
+    ("ANTICORPOS ANTI-HBS\nMÉTODO ELETROQUIMIOLUMINESCÊNCIA\nRESULTADO < 2,00 UI/L NÃO REAGENTE\nVALOR DE REFERÊNCIA\n"
+     "NÃO REAGENTE MENOR QUE 10,00 UI/L\nREAGENTE MAIOR OU IGUAL A 10,00 UI/L\n", "< 2,00", ne.ABAIXO),
+    ("HEPATITE B - ANTI-HBS\nVALOR DE REFERENCIA\nLEITURA 602,66 MUI/ML\nNAO REAGENTE INFERIOR A 10,00 MUI/ML\n"
+     "REAGENTE SUPERIOR OU IGUAL A 10,00 MUI/ML\nRESULTADO REAGENTE\n", "602,66", ne.NORMAL),
+    ("HEPATITE B - ANTI HBS\nVALORES REFERENCIAIS\nRESULTADO: REAGENTE\n", "Reagente", ne.NORMAL),
+    ("HEPATITE B - ANTI HBS\nRESULTADO: NÃO REAGENTE\n", "Não reagente", ne.ALTERADO),
+    ("ANTI-HBS\nMATERIAL SORO\nRESULTADO 46,40 UI/L\nVALORES DE REFERENCIA\nNAO REAGENTE INFERIOR A 10,0 UI/L\n", "46,40",
+     ne.NORMAL),
+    ("ANTI-HBS RESULTADO 101.1 MUI ML VALOR DE REFERENCIA NAO REAGENTE INFERIOR A 10,00 MUI/ML\n", "101.1", ne.NORMAL),
+])
+def test_anti_hbs_numero_ou_reagente(texto, esperado, situacao):
+    l = ne.ler_valores(texto)["anti_hbs"]
+    assert (l.valor_texto, ne.classificar(l)) == (esperado, situacao)
+
+

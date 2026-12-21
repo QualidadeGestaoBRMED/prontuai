@@ -123,6 +123,11 @@ class Parametro:
     # Resultado descrito na linha do laudo, mostrado como está escrito (Romberg: "Negativo", "Negativo em
     # acompanhamento externo para HAS"; 15/12/2026). Lido por `_ler_linha`, não pela janela depois do nome.
     linha: bool = False
+    # Leitor próprio do parâmetro (`_LEITORES`), fora da janela depois do nome: Anti-HBs (número ou reagente) e fezes
+    # (o achado escrito no laudo); 21/12/2026.
+    leitor: str = ""
+    # Sem número lido, o resultado em texto que é normal (Anti-HBs "Reagente" = protegido).
+    normal_sem_numero: tuple[str, ...] = ()
     # O resultado pode vir com sinal ("<0.02 ng/mL", "Superior a 1000,0"): lido logo depois do nome (21/12/2026).
     sinal: bool = False
 
@@ -235,6 +240,21 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("sangue_oculto", "Sangue oculto nas fezes", "",
               ("PESQUISA DE SANGUE OCULTO NAS FEZES", "SANGUE OCULTO NAS FEZES", "PESQUISA DE SANGUE OCULTO", "SANGUE OCULTO"),
               qualitativo=True, normal_texto="Negativo", alcance=12),
+    # --- 21/12/2026 (Checagem): sorologias de hepatite e exames de fezes, que não eram lidos. ---
+    Parametro("hbsag", "HBsAg", "",
+              ("HBSAG", "HBS AG", "ANTIGENO AUSTRALIA", "ANTIGENO DE SUPERFICIE DO VIRUS DA HEPATITE B",
+               "ANTIGENO DE SUPERFICIE DA HEPATITE B"),
+              qualitativo=True, normal_texto="Não reagente"),
+    # "HCV Hepatite "C", Anti" (Med Bretas). "HCV - RNA" da nota é a biologia molecular, outro exame.
+    Parametro("anti_hcv", "Anti-HCV", "",
+              ("ANTICORPOS ANTI-HCV", "ANTICORPOS ANTI HCV", "ANTI-HCV", "ANTI HCV", "HCV HEPATITE C",
+               "ANTICORPOS CONTRA O VIRUS DA HEPATITE C"),
+              qualitativo=True, normal_texto="Não reagente", exclui=("- RNA", "RNA")),
+    # Número em mUI/mL (= UI/L) com a proteção a partir de 10, ou só "Reagente" (protegido) / "Não reagente".
+    Parametro("anti_hbs", "Anti-HBs", "mUI/mL",
+              ("ANTICORPOS ANTI-HBS", "ANTICORPOS ANTI HBS", "ANTI-HBS", "ANTI HBS",
+               "ANTICORPO CONTRA ANTIGENO DE SUPERFICIE"),
+              leitor="anti_hbs", normal_sem_numero=("Reagente",), plausivel=(0, 100000)),
     # --- Resto do hemograma. Opcionais: só entram na tela quando lidos. ---
     Parametro("eritrocitos", "Eritrócitos", "milhões/mm³",
               ("ERITROCITOS", "HEMACIAS", "GLOBULOS VERMELHOS"),
@@ -371,6 +391,9 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
     (re.compile(r"\bPLAQUETAS\b"), ("plaquetas",)),
     (re.compile(r"\bRETICULOCIT"), ("reticulocitos", "reticulocitos_abs")),
+    (re.compile(r"\bANTI ?HBS\b|ANTICORPO\w* CONTRA (?:O )?ANTIGENO DE SUPERFICIE"), ("anti_hbs",)),
+    (re.compile(r"\bHBS ?AG\b|ANTIGENO DE SUPERFICIE|ANTIGENO AUSTRALIA"), ("hbsag",)),
+    (re.compile(r"\bANTI ?HCV\b|\bHEPATITE C\b"), ("anti_hcv",)),
 )
 
 _DATA = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
@@ -1909,7 +1932,7 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     donos = {f: {k for k in PARAMETROS if _RX_NOME[k].match(norm, f)} for f in fronteiras}
     leituras: dict[str, Leitura] = {}
     for chave, p in PARAMETROS.items():
-        if p.linha:
+        if p.linha or p.leitor:
             continue
         anterior_fim: Optional[int] = None
         for m in _nomes_no_texto(chave, norm):
@@ -2077,6 +2100,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     for chave, p in PARAMETROS.items():
         if p.linha and (lida := _ler_linha(p, markdown, inicios)) is not None:
             leituras[chave] = lida
+        if p.leitor and (lida := _LEITORES[p.leitor](p, norm, fronteiras)) is not None:
+            leituras[chave] = lida
     # O leucograma em tabela lido pela posição vale mais que o lido pelo texto (só quando a tabela fecha).
     for chave, pela_posicao in _diferencial_pelo_layout(linhas or [], norm, inicios).items():
         pelo_texto = leituras.get(chave)
@@ -2132,6 +2157,61 @@ def _valor_com_sinal(p: Parametro, jan: str) -> Optional[tuple[float, str, int, 
     return (valor, texto, m.start(1), m.end(2)) if lo <= valor <= hi else None
 
 
+def _bloco(p: Parametro, norm: str, ini: int, fronteiras: list[int], tamanho: int) -> str:
+    """Do fim do nome até o próximo exame de outro nome (ou `tamanho` caracteres)."""
+    rx = _RX_NOME[p.chave]
+    fim = next((f for f in fronteiras if f >= ini and not rx.match(norm, f)), len(norm))
+    return norm[ini:min(fim, ini + tamanho)]
+
+
+_UI_POR_ML = r"M?\s?U\s?[IL1]\s?/?\s?(?:M\s?[IL1]{1,2}\b|L\b)"  # "MUI ML": a barra some no OCR
+_RX_ANTI_HBS_VALOR = re.compile(rf"(?:{_RX_SINAL}\s*)?{_NUMERO}\W{{0,4}}(?:{_UI_POR_ML})")
+# O que vem antes do número da referência ("NAO REAGENTE INFERIOR A 10", "IGUAIS OU SUPERIORES A 10 UI/L").
+_RX_ANTES_DA_REFERENCIA = re.compile(r"(?:REAGENTE|REFERENCI\w*|IGUA(?:L|IS)(?: A)?|SUPERIORES A|PARTIR DE|\bDE|\bATE|ENTRE"
+                                     r"|PROTECAO|INDICA\w*)\W*$")
+# Só o corte do "Não reagente" também vale ("NAO REAGENTE INFERIOR A 10,0 UI/L": de 10 para cima é reagente).
+_RX_ANTI_HBS_PISO = re.compile(rf"(?:(?:SUPERIOR|MAIOR)(?:ES)? OU IGUA(?:L|IS)(?: A)?|IGUA(?:L|IS) OU SUPERIOR(?:ES)? A"
+                               rf"|A PARTIR DE|>=|NAO REAGENTE\W*(?:INFERIOR A|MENOR QUE|<))\s*{_NUM_REF}")
+
+
+def _ler_anti_hbs(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura]:
+    """O título em mUI/mL (ou UI/L, a mesma escala) e a proteção a partir de 10 escrita no laudo; sem número, o
+    "Reagente" / "Não reagente" depois do "RESULTADO". Fica a primeira ocorrência com número e faixa."""
+    melhor: Optional[Leitura] = None
+    for m in _nomes_no_texto(p.chave, norm):
+        ini = m.end()
+        bloco = _bloco(p, norm, ini, fronteiras, 700)
+        piso = _RX_ANTI_HBS_PISO.search(bloco)
+        faixa = None
+        if piso and 1 <= _numero(piso.group(1)) <= 100:
+            faixa = FaixaLaudo(_numero(piso.group(1)), None)
+        leitura = None
+        for v in _RX_ANTI_HBS_VALOR.finditer(bloco):
+            antes = bloco[max(0, v.start() - 30):v.start()]
+            if _RX_ANTES_DA_REFERENCIA.search(antes) or (v.group(1) and _RX_ANTES_DA_REFERENCIA.search(antes.rstrip())):
+                continue
+            if v.group(1):
+                valor, texto = _sinalizado(v.group(1), v.group(2))
+            else:
+                valor, texto = _numero(v.group(2)), v.group(2)
+            leitura = Leitura(p.chave, p.nome, p.unidade, valor, texto, m.span(), (ini + v.start(), ini + v.end(2)), faixa)
+            break
+        if leitura is None:
+            r = _RX_RESULTADO.search(bloco)
+            q = _QUALITATIVO.match(bloco, r.end() + len(re.match(r"\W*", bloco[r.end():]).group(0))) if r else None
+            if q:
+                texto = _TEXTO_QUALITATIVO[q.group(1).replace("-", " ")]
+                leitura = Leitura(p.chave, p.nome, p.unidade, None, texto, m.span(), (ini + q.start(1), ini + q.end(1)),
+                                  faixa)
+        if leitura is None:
+            continue
+        if leitura.valor is not None and faixa is not None:
+            return leitura
+        melhor = melhor or leitura
+    return melhor
+
+
+_LEITORES = {"anti_hbs": _ler_anti_hbs}
 
 
 # Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
@@ -2590,6 +2670,8 @@ def classificar(leitura: Leitura) -> str:
         return _situacao_da_linha(leitura.valor_texto)
     if p.qualitativo:
         return NORMAL if leitura.valor_texto.startswith(_QUALITATIVO_NORMAL) else ALTERADO
+    if leitura.valor is None and p.normal_sem_numero:
+        return NORMAL if leitura.valor_texto.startswith(p.normal_sem_numero) else ALTERADO
     if leitura.faixas_por_sexo:
         homem, mulher = (classificar(replace(leitura, faixa=f, faixas_por_sexo=None)) for f in leitura.faixas_por_sexo)
         return homem if homem == mulher else DEPENDE_SEXO
