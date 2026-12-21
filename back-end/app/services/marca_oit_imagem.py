@@ -38,6 +38,11 @@ _LIMIAR_TINTA = 160
 # (21/12/2026): marcadas 0,23–0,40, vazias 0,04–0,14.
 _DIFERENCA_MINIMA = 0.05
 _RAZAO_MINIMA = 1.8
+# E a marcada precisa ter tinta de caixa pintada: no lote da staging (21/12/2026) uma folha escaneada com as duas
+# caixas vazias deu SIM 0,14 × NÃO 0,07, só porque a borda do SIM saiu mais escura, e passava pela razão. Vazias vão
+# até 0,14 e marcadas começam em 0,23. `extrair_caso._TINTA_MINIMA_OIT` repete este valor (o leitor roda fora do
+# back-end no treino).
+TINTA_MINIMA_MARCADA = 0.18
 
 _RX_1B = re.compile(r"RADIO(?:GRAFIA|LOGIA) NORMAL")
 _RX_FIM_1B = re.compile(r"\b2A\b|ALGUMA ANORMALIDADE")
@@ -93,7 +98,8 @@ def _tinta(img: np.ndarray, x0: float, x1: float, y0: float, y1: float) -> float
 def decidir(tinta_sim: float, tinta_nao: float) -> Optional[str]:
     """normal (SIM marcado), alterado (NÃO marcado) ou None (sem diferença clara)."""
     for marcada, vazia, resultado in ((tinta_sim, tinta_nao, "normal"), (tinta_nao, tinta_sim, "alterado")):
-        if marcada - vazia >= _DIFERENCA_MINIMA and marcada >= _RAZAO_MINIMA * vazia:
+        if (marcada >= TINTA_MINIMA_MARCADA and marcada - vazia >= _DIFERENCA_MINIMA
+                and marcada >= _RAZAO_MINIMA * vazia):
             return resultado
     return None
 
@@ -134,8 +140,14 @@ def anotar_layout(layout: Optional[dict], pdf: Optional[str], markdown: str) -> 
 
 
 def resultado(layout: Any) -> Optional[str]:
-    """A marca da 1B gravada no layout: normal, alterado ou None."""
+    """A marca da 1B gravada no layout: normal, alterado ou None. Com a tinta gravada, decide de novo pela regra
+    atual: a marca gravada antes do piso de tinta não precisa ser refeita."""
     marcas = layout.get("marcas") if isinstance(layout, dict) else None
     marca = marcas.get("oit_1b") if isinstance(marcas, dict) else None
-    v = marca.get("resultado") if isinstance(marca, dict) else None
+    if not isinstance(marca, dict):
+        return None
+    sim, nao = marca.get("tinta_sim"), marca.get("tinta_nao")
+    if isinstance(sim, (int, float)) and isinstance(nao, (int, float)):
+        return decidir(float(sim), float(nao))
+    v = marca.get("resultado")
     return v if v in ("normal", "alterado") else None
