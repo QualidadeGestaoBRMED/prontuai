@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, UserXIcon, ChevronLeftIcon, ChevronRightIcon, XIcon, Download, Loader2, MessageSquareIcon } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -19,14 +19,23 @@ import { BotaoCopiarLink } from "@/components/botao-copiar-link"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
-import type { DivergenciaPagina } from "@/types/localizacao"
+import type { ConferenciaDivergencia, DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { OrdemDasPaginas } from "@/components/ordem-das-paginas"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
-import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
+import {
+  AvisoDivergencia,
+  divergenciasAusentes,
+  divergenciasDoCampo,
+  nomesLidos,
+  paginasDeOutraPessoa,
+  rotuloPaginas,
+  SeloOutraPessoa,
+} from "@/components/divergencias-pagina"
+import { Checkbox } from "@/components/ui/checkbox"
 import { cn } from "@/lib/utils"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
@@ -49,12 +58,22 @@ function ItemChecklist({
   localizavel,
   selecionado,
   onLocalizar,
+  tom,
+  extra,
 }: {
   children: ReactNode
   localizavel: boolean
   selecionado: boolean
   onLocalizar: () => void
+  /**
+   * Fica à direita, fora do atalho do item: o selo de outra pessoa, que tem botões próprios (os números das
+   * páginas) e não pode morar dentro de outro botão.
+   */
+  extra?: ReactNode
+  /** Página de outra pessoa ainda não conferida: âmbar (nome) ou vermelho (CPF). */
+  tom?: "ambar" | "vermelho"
 }) {
+  const corDoTom = tom === "vermelho" ? "border-red-300 bg-red-50/70" : tom === "ambar" ? "border-amber-300 bg-amber-50/70" : ""
   // Como a lista de exames: ao passar de campo em campo pelo botão do PDF, a
   // checklist rola até o campo em foco; o clique no próprio campo não rola.
   const botao = useRef<HTMLButtonElement>(null)
@@ -66,7 +85,38 @@ function ItemChecklist({
     centralizarDepoisDoPdf(() => botao.current)
   }, [selecionado])
   if (!localizavel) {
-    return <div className="flex items-center justify-between gap-2 rounded border px-3 py-2">{children}</div>
+    return (
+      <div className={cn("flex items-center justify-between gap-2 rounded border px-3 py-2", corDoTom)}>
+        {children}
+        {extra}
+      </div>
+    )
+  }
+  if (extra) {
+    return (
+      <div
+        className={cn(
+          "flex items-center gap-2 rounded border pr-3 transition-colors",
+          corDoTom,
+          selecionado && "bg-cyan-50/70 text-primary shadow-[inset_2px_0_0_0_var(--primary)]",
+        )}
+      >
+        <button
+          ref={botao}
+          type="button"
+          onClick={() => {
+            clicado.current = true
+            onLocalizar()
+          }}
+          aria-pressed={selecionado}
+          title="Ver no documento"
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 self-stretch rounded px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        >
+          {children}
+        </button>
+        {extra}
+      </div>
+    )
   }
   return (
     <button
@@ -80,6 +130,7 @@ function ItemChecklist({
       title="Ver no documento"
       className={cn(
         "flex items-center justify-between gap-2 rounded border px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+        corDoTom,
         selecionado && "bg-cyan-50/70 text-primary shadow-[inset_2px_0_0_0_var(--primary)] hover:bg-cyan-50/70",
       )}
     >
@@ -88,16 +139,32 @@ function ItemChecklist({
   )
 }
 
-function ConteudoCampo({ item, aviso }: { item: FieldCheck; aviso?: ReactNode }) {
+function ConteudoCampo({
+  item,
+  aviso,
+  selo,
+  detalhe,
+}: {
+  item: FieldCheck
+  aviso?: ReactNode
+  /** false: sem selo aqui (o item o mostra fora do botão, em `extra`). */
+  selo?: ReactNode | false
+  /** Segunda linha, embaixo do rótulo (o nome lido da outra pessoa). */
+  detalhe?: ReactNode
+}) {
   // ASO não encontrado é aviso (âmbar), não só um campo vazio: sem o ASO a conduta não se lê do documento.
   // Não muda o status nem a decisão; quem decide é o revisor.
   const avisoAso = item.field === "aso" && !item.found
   return (
     <>
-      <span className={cn("flex items-center gap-1.5 text-sm", avisoAso && "font-medium text-amber-800")}>
-        {item.label}
-        {aviso}
+      <span className="flex min-w-0 flex-col">
+        <span className={cn("flex items-center gap-1.5 text-sm", avisoAso && "font-medium text-amber-800")}>
+          {item.label}
+          {aviso}
+        </span>
+        {detalhe}
       </span>
+      {selo === false ? null : selo ?? (
       <Badge
         variant="secondary"
         title={avisoAso ? "O título do ASO (Atestado de Saúde Ocupacional) não foi encontrado no documento" : undefined}
@@ -111,6 +178,7 @@ function ConteudoCampo({ item, aviso }: { item: FieldCheck; aviso?: ReactNode })
       >
         {item.found ? "Encontrado" : "Não encontrado"}
       </Badge>
+      )}
     </>
   )
 }
@@ -166,7 +234,11 @@ interface DocumentDetailsModalChecagemProps {
    * sobre a IA) mora lá: o parecer precisa aparecer ANTES da aprovação, e
    * empilhar mais um diálogo em cima deste daria três telas em sequência.
    */
-  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado") => void
+  /**
+   * `conferencia`: as páginas de outra pessoa que o revisor conferiu antes de aprovar (21/12/2026). Só vem na
+   * aprovação de documento com página de outra pessoa; vai para a trilha, não muda a decisão.
+   */
+  onSolicitarDecisao?: (decisao: "aprovado" | "rejeitado", conferencia?: ConferenciaDivergencia[]) => void
   onViewDocument?: () => void
   /**
    * Anterior e próximo na ordem da lista. Sem isto (documento aberto por link, fora
@@ -215,6 +287,13 @@ export function DocumentDetailsModalChecagem({
   const localizacoes = useLocalizacoes(open ? result?.id : null)
   // Em que página o CPF ou o nome não bate (11/12/2026): embaixo do campo, na Checklist.
   const divergencias = useDivergenciasPagina(open ? result?.id : null)
+  // Conferência antes de aprovar (21/12/2026): com página de CPF ou nome de outra pessoa, o "Aprovar" abre um
+  // cartão que pede para o revisor abrir a página e confirmar que é o mesmo paciente. Continua aviso: a IA não
+  // decide, e rejeitar não pede nada. A conferência vale para o documento aberto e vai para a trilha na aprovação.
+  const outraPessoa = paginasDeOutraPessoa(divergencias)
+  const [conferindo, setConferindo] = useState(false)
+  const [marcado, setMarcado] = useState(false)
+  const [conferidoEm, setConferidoEm] = useState<string | null>(null)
   // Sobe a cada correção do revisor: a coluna Normalidade relê o documento com o valor corrigido.
   const [versaoNormalidade, setVersaoNormalidade] = useState(0)
   const normalidade = useNormalidade(open ? result?.id : null, versaoNormalidade)
@@ -244,7 +323,11 @@ export function DocumentDetailsModalChecagem({
   const [destaque, setDestaque] = useState<
     (Destaque & { alvo: Alvo; indice: number; parametro?: string }) | null
   >(null)
-  useEffect(() => setDestaque(null), [result?.id])
+  useEffect(() => {
+    setDestaque(null)
+    setConferindo(false)
+    setMarcado(false)
+  }, [result?.id])
   // Aba "Ordem das páginas" (STC-1347, só staging): aparece quando o envio reordenou o PDF. Ir a um
   // exame, campo ou página volta para o documento.
   const [vistaDocumento, setVistaDocumento] = useState<"documento" | "ordem">("documento")
@@ -321,19 +404,58 @@ export function DocumentDetailsModalChecagem({
     setDestaque({ pagina: d.pagina, caixas: d.caixas, alvo: { tipo: "campo", nome: `divergencia:${d.campo}` }, indice: -1, chave: Date.now() })
     if (!documentUrl && !documentLoading) onViewDocument?.()
   }
-  const itemDoCampo = (item: FieldCheck) => (
-    <ItemChecklist
-      key={item.field}
-      localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
-      selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
-      onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
-    >
-      <ConteudoCampo
-        item={item}
-        aviso={<AvisoDivergencia grupos={divergenciasDoCampo(divergencias, item.field)} onPagina={irParaDivergencia} />}
-      />
-    </ItemChecklist>
-  )
+  // Outra pessoa tem um alerta só, no "Nome do paciente" (21/12/2026): o CPF da outra pessoa entra nele também.
+  // O ícone dos campos fica para o laudo sem nome (ausente).
+  const itemDoCampo = (item: FieldCheck) => {
+    const daPessoa = item.field === "nome_paciente" ? outraPessoa : []
+    return (
+      <ItemChecklist
+        key={item.field}
+        localizavel={Boolean(localizacoes.porCampo[item.field]?.length)}
+        selecionado={ehOAlvo({ tipo: "campo", nome: item.field })}
+        onLocalizar={() => irPara({ tipo: "campo", nome: item.field })}
+        extra={
+          daPessoa.length ? (
+            <SeloOutraPessoa divergencias={daPessoa} conferido={conferido} onPagina={irParaDivergencia} />
+          ) : undefined
+        }
+        tom={
+          daPessoa.length && !conferido
+            ? daPessoa.some((d) => d.campo === "cpf")
+              ? "vermelho"
+              : "ambar"
+            : undefined
+        }
+      >
+        <ConteudoCampo
+          item={item}
+          aviso={
+            <AvisoDivergencia
+              grupos={divergenciasDoCampo(divergenciasAusentes(divergencias), item.field)}
+              onPagina={irParaDivergencia}
+            />
+          }
+          selo={daPessoa.length ? false : undefined}
+          detalhe={
+            daPessoa.length ? (
+              <>
+                {!conferido && (
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      daPessoa.some((d) => d.campo === "cpf") ? "text-red-700" : "text-amber-700",
+                    )}
+                  >
+                    Clique no número destacado para ir à página.
+                  </span>
+                )}
+              </>
+            ) : undefined
+          }
+        />
+      </ItemChecklist>
+    )
+  }
   // O valor lido na coluna Normalidade: leva ao número no laudo, com o nome do
   // parâmetro marcado junto.
   const irParaValor = (exame: string, parametro: ParametroLido) => {
@@ -359,8 +481,13 @@ export function DocumentDetailsModalChecagem({
   // Também a que está num exame e aparece em outra página, e, sem tabela de
   // exames (a consulta ao BRNET falhou), todas.
   const comTabela = Array.isArray(result.result.tabela_comparacao) && result.result.tabela_comparacao.length > 0
+  // A pessoa que a divergência por página já aponta fica só no alerta do "Nome do paciente" (21/12/2026). A linha
+  // própria continua só sem a divergência (documento sem layout), para o aviso não sumir.
+  const nomesNoAlerta = new Set(nomesLidos(outraPessoa).map((n) => n.toLocaleUpperCase("pt-BR")))
   const pessoasSemExame = (result.result.analysis_details?.outra_pessoa ?? []).filter(
-    (p) => !comTabela || !p.exames?.length || paginasForaDeExame(p).length > 0 || p.paginas_sem_exame?.includes(null),
+    (p) =>
+      (!comTabela || !p.exames?.length || paginasForaDeExame(p).length > 0 || p.paginas_sem_exame?.includes(null)) &&
+      !(p.nome && nomesNoAlerta.has(p.nome.trim().toLocaleUpperCase("pt-BR"))),
   )
   const sequencia = (tipo: Alvo["tipo"]) =>
     tipo === "exame"
@@ -483,8 +610,25 @@ export function DocumentDetailsModalChecagem({
   // quando o parecer pergunta "em quais exames?".
   //
   // Quem fecha os dois é a página, e só depois da decisão gravada.
+  const conferido = Boolean(result.id) && conferidoEm === result.id
+  const conferencia: ConferenciaDivergencia[] = outraPessoa.map((d) => ({ campo: d.campo, pagina: d.pagina }))
   const pedirDecisao = (decisao: "aprovado" | "rejeitado") => {
+    if (decisao === "aprovado" && outraPessoa.length) {
+      if (!conferido) {
+        setConferindo(true)
+        return
+      }
+      onSolicitarDecisao?.(decisao, conferencia)
+      return
+    }
+    setConferindo(false)
     onSolicitarDecisao?.(decisao)
+  }
+  const confirmarConferencia = () => {
+    if (!marcado) return
+    setConferidoEm(result.id)
+    setConferindo(false)
+    onSolicitarDecisao?.("aprovado", conferencia)
   }
   return (
     <>
@@ -950,6 +1094,21 @@ export function DocumentDetailsModalChecagem({
             </ScrollArea>
           )}
 
+          {conferindo && isPending && !somenteLeitura && outraPessoa.length > 0 && (
+            <CartaoConferencia
+              paciente={result.patientName}
+              paginas={outraPessoa}
+              marcado={marcado}
+              onMarcar={setMarcado}
+              onVerPagina={irParaDivergencia}
+              onVoltar={() => {
+                setConferindo(false)
+                setMarcado(false)
+              }}
+              onConfirmar={confirmarConferencia}
+            />
+          )}
+
           {/* Footer Actions */}
           <div className="flex shrink-0 items-center justify-between pt-4 border-t">
             {onViewDocument && (
@@ -1092,6 +1251,93 @@ function EvidenciasExames({ tabela }: { tabela?: TabelaComparacaoItem[] }) {
         )}
       </ul>
     </div>
+  )
+}
+
+/**
+ * Conferência antes de aprovar (21/12/2026): o nome do pedido ao lado do que foi lido em cada página de outra
+ * pessoa, com o atalho para a página. "Confirmar aprovação" só libera com a caixa marcada e segue para o diálogo
+ * de decisão de sempre.
+ */
+function CartaoConferencia({
+  paciente,
+  paginas,
+  marcado,
+  onMarcar,
+  onVerPagina,
+  onVoltar,
+  onConfirmar,
+}: {
+  paciente?: string
+  paginas: DivergenciaPagina[]
+  marcado: boolean
+  onMarcar: (marcado: boolean) => void
+  onVerPagina: (d: DivergenciaPagina) => void
+  onVoltar: () => void
+  onConfirmar: () => void
+}) {
+  // Sem o PDF aberto o modal rola, e o cartão nasceria abaixo da dobra: leva-o (e o rodapé logo abaixo) à vista.
+  const cartao = useRef<HTMLElement>(null)
+  useEffect(() => {
+    cartao.current?.scrollIntoView({ block: "start" })
+  }, [])
+  const cpf = paginas.some((d) => d.campo === "cpf")
+  const rotulo = rotuloPaginas(paginas.map((d) => d.pagina))
+  const varias = new Set(paginas.map((d) => d.pagina)).size > 1
+  return (
+    <section
+      ref={cartao}
+      aria-label="Conferência antes de aprovar"
+      className={cn(
+        "mt-3 shrink-0 rounded-lg border p-4",
+        cpf ? "border-red-300 bg-red-50 text-red-950" : "border-amber-300 bg-amber-50 text-amber-950",
+      )}
+    >
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <UserXIcon className={cn("size-4 shrink-0", cpf ? "text-red-700" : "text-amber-700")} aria-hidden />
+        Antes de aprovar: {varias ? `as ${rotulo} têm` : `a ${rotulo} tem`} {cpf ? "dados" : "o nome"} de outra pessoa
+      </p>
+      <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 text-sm">
+        <dt className="opacity-80">Paciente do pedido</dt>
+        <dd className="col-span-2 font-semibold">{paciente || "—"}</dd>
+        {paginas.map((d) => (
+          <div key={`${d.campo}-${d.pagina}`} className="contents">
+            <dt className="opacity-80">
+              Lido na pág. {d.pagina}
+            </dt>
+            <dd className={cn("font-semibold", cpf ? "text-red-800" : "text-amber-800")}>
+              {d.nome || (d.campo === "cpf" ? "CPF de outra pessoa" : "nome diferente do paciente")}
+            </dd>
+            <dd>
+              <Button type="button" variant="outline" size="sm" className="h-7 bg-white" onClick={() => onVerPagina(d)}>
+                Ver pág. {d.pagina}
+              </Button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <Checkbox checked={marcado} onCheckedChange={(v) => onMarcar(v === true)} />
+          Abri {varias ? "as páginas" : "a página"} e é o mesmo paciente
+        </label>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" size="sm" className="bg-white" onClick={onVoltar}>
+            Voltar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!marcado}
+            onClick={onConfirmar}
+            className="bg-green-600 hover:bg-green-700"
+          >
+            <CheckIcon className="size-4 mr-1.5" />
+            Confirmar aprovação
+          </Button>
+        </div>
+      </div>
+    </section>
   )
 }
 
