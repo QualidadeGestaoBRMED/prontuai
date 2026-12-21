@@ -1472,3 +1472,13 @@ def test_exames_novos_do_brnet(exame, chaves):
 ])
 def test_coprocultura_negativa_por_extenso(texto):
     assert ne.ler_valores(texto)["coprocultura"].valor_texto == "Negativo"
+
+
+# --- Ácido úrico e indicadores biológicos da NR-7 (21/12/2026) ------------------------------------------------------
+
+def test_acido_urico_com_faixa_por_sexo():
+    texto = ("ÁCIDO ÚRICO\nMaterial: Soro\nResultado: 8,8 mg/dL\nValores de referência:\n"
+             "Masculino: 3,7 a 7,8 mg/dL\nFeminino: 2,8 a 6,5 mg/dL\n")
+    l = ne.ler_valores(texto, sexo_paciente="M")["acido_urico"]
+    assert (l.valor, ne.classificar(l)) == (8.8, ne.ACIMA)
+    assert "acido_urico" not in ne.ler_valores("ÁCIDO ÚRICO NA URINA\nResultado: 600 mg/24h\n")

@@ -263,6 +263,10 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("PARASITOLOGICO DE FEZES", "PROTOPARASITOLOGICO DE FEZES", "EXAME PARASITOLOGICO", "PROTOPARASITOLOGICO",
                "PARASITOLOGICO"),
               qualitativo=True, normal_texto="Negativo", leitor="fezes"),
+    # Ácido úrico (21/12/2026): número em mg/dL, como a creatinina. "Cristais de ácido úrico" da urina não tem unidade.
+    Parametro("acido_urico", "Ácido úrico", "mg/dL",
+              ("ACIDO URICO",),
+              (1.5, 4.5), (5, 9), unidade_rx=_MG_DL, plausivel=(0.5, 25), exclui=("NA URINA", "URINARIO", "URINARIA")),
     # --- Resto do hemograma. Opcionais: só entram na tela quando lidos. ---
     Parametro("eritrocitos", "Eritrócitos", "milhões/mm³",
               ("ERITROCITOS", "HEMACIAS", "GLOBULOS VERMELHOS"),
@@ -372,6 +376,7 @@ _FRONTEIRA_EXTRA = (
 # (hemoglobina glicada antes de hemograma, carboxi-hemoglobina fora de tudo).
 _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"CARBOXI"), ()),
+    (re.compile(r"\bACIDO URICO\b"), ("acido_urico",)),
     (re.compile(r"\bHEMOGLOBINA GLICADA\b|\bHBA1C\b"), ("hba1c",)),
     (re.compile(r"\bHEMOGRAMA\b"), _HEMOGRAMA),
     # "AVALIAÇÃO LABORATORIAL" é a triagem toxicológica do kit (45 de 47 documentos de out–dez; 21/12/2026).
