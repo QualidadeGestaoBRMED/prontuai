@@ -255,6 +255,24 @@ def test_acuidade_marca_deformada_colada_continua_marca():
     assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
 
 
+_ACUIDADE_PERGUNTAS = ("## TESTE DE ACUIDADE VISUAL\n## SEM CORREÇÃO\n## OLHO DIREITO: 20/20\n## OLHO ESQUERDO 20/20\n"
+                       "## TESTE DE VISÃO CROMÁTICA\n## NORMAL (X)\n## ALTERADO ()\n## CONCLUSÃO:\nAvaliação normal:\n"
+                       "{normal}\nNecessita de avaliação\nOftalmológica:\n{necessita}\n## OBSERVAÇÃO\n")
+
+
+@pytest.mark.parametrize("normal,necessita,esperado", [
+    ("(X ) SIM () NÃO", "() SIM ( X) NÃO", "normal"),
+    ("() SIM (X ) NÃO", "() SIM ( X) NÃO", "alterado"),
+    ("(X ) SIM () NÃO", "(X) SIM () NÃO", "alterado"),
+])
+def test_acuidade_pergunta_vale_pela_resposta_marcada(normal, necessita, esperado):
+    """Vitalab (21/12/2026): "Necessita de avaliação oftalmológica: (X) NÃO" saía alterado pela pergunta, num laudo
+    20/20 com "Avaliação normal: (X) SIM"."""
+    from app.services.conduta.leitores import qual_acuidade
+    texto = _ACUIDADE_PERGUNTAS.format(normal=normal, necessita=necessita)
+    assert qual_acuidade.ler(texto)["acuidade_visual"] == esperado
+
+
 def test_eeg_sem_titulo_so_na_conclusao():
     """Laudo de EEG com o cabeçalho em imagem (21/12/2026): o "EEG" só aparece na conclusão, a descrição vem acima."""
     from app.services.conduta.leitores import qual_eeg

@@ -301,8 +301,50 @@ def _separar_cor(linhas: list[str]) -> tuple[list[str], list[str]]:
 _OUTRO_ACHADO = re.compile(r"FUNDOSCOP|BIOMICROSCOP|TONOMETR|TONO \d|DECRETO|DETALHES DO EXAME")
 
 
+# Pergunta do formulário com a resposta marcada na mesma linha ou logo abaixo: "AVALIACAO NORMAL: / (X) SIM" e
+# "NECESSITA DE AVALIACAO / OFTALMOLOGICA: / (X) NAO" (Vitalab, 21/12/2026). A pergunta não é a conclusão: o
+# "NECESSITA DE AVALIACAO" com o "NÃO" marcado dava alterado num laudo 20/20 nos dois olhos.
+_PERGUNTA_NORMAL = re.compile(r"\b(?:AVALIACAO|EXAME|ACUIDADE(?: VISUAL)?|VISAO) NORMAL\b")
+_RESPOSTA = re.compile(r"[\(\[]\s*[XK]\s*[\)\]]\s*(SIM|NAO)\b")
+_MARCA_NO_INICIO = re.compile(r"^\W*(?:[\(\[]\s*[XK]\s*[\)\]]|X\b)")
+
+
+def _perguntas_respondidas(linhas: list[str]) -> tuple[list[str], list[str]]:
+    """(as linhas sem as perguntas respondidas, a conclusão de cada uma: "normal" ou "alterado"). "Necessita de
+    avaliação?" com SIM é alterado e com NÃO não diz nada; "Avaliação normal?" com SIM é normal e com NÃO, alterado."""
+    resto: list[str] = []
+    conclusoes: list[str] = []
+    i = 0
+    while i < len(linhas):
+        l = linhas[i]
+        normal, alt = _PERGUNTA_NORMAL.search(l), _AV_ALT.search(l)
+        resposta = None
+        if (normal or alt) and not _MARCA_NO_INICIO.match(l):
+            # A resposta na mesma linha ou até duas linhas abaixo (a pergunta quebrada: "NECESSITA DE AVALIACAO" /
+            # "OFTALMOLOGICA:"), sem outra pergunta no meio.
+            for j in range(i, min(i + 3, len(linhas))):
+                r = _RESPOSTA.search(linhas[j], (normal or alt).end() if j == i else 0)
+                if r:
+                    resposta = (j, r.group(1))
+                    break
+                if j > i and (_PERGUNTA_NORMAL.search(linhas[j]) or _AV_ALT.search(linhas[j]) or len(linhas[j]) > 40):
+                    break
+        if resposta is None:
+            resto.append(l)
+            i += 1
+            continue
+        j, sim_nao = resposta
+        if normal:
+            conclusoes.append("normal" if sim_nao == "SIM" else "alterado")
+        elif sim_nao == "SIM":
+            conclusoes.append("alterado")
+        i = j + 1
+    return resto, conclusoes
+
+
 def _conclusao_av(linhas: list[str]) -> Optional[str]:
-    alt = norm = False
+    linhas, respondidas = _perguntas_respondidas(linhas)
+    alt, norm = "alterado" in respondidas, "normal" in respondidas
     for l in linhas:
         if _OUTRO_ACHADO.search(l):  # fundo de olho, pressão ocular, texto legal: não é a acuidade
             continue
