@@ -1583,3 +1583,43 @@ def test_faixa_antes_do_nome_sem_o_cabecalho_nao_vale():
     # A faixa solta antes do nome é a do exame anterior.
     md = "GLICOSE 90 mg/dL\n70 a 99 mg/dL\nGama GT 18 U/L\n"
     assert ne.ler_valores(md)["ggt"].faixa is None
+
+
+# ---------------------------------------------------------------------------
+# Tipagem sanguínea (21/12/2026): grupo ABO e fator Rh do laudo do laboratório, sempre normal.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("markdown,esperado", [
+    ("## GRUPO SANGUÍNEO (ABO)\n## RESULTADO:\n## A\n## Metodo: AGLUTINACAO\n## Material: SANGUE EDTA\n"
+     "## FATOR RH\n## FATOR RH:\n## POSITIVO\n## Metodo: AGLUTINAÇÃO", "A Positivo"),
+    ("GRUPO SANGUÍNEO ABO E FATOR RH\nRESULTADO\nGRUPO ABO: TIPO O\nFATOR RH: POSITIVO\nMATERIAL: SANGUE TOTAL",
+     "O Positivo"),
+    ("TIPO SANGUÍNEO: 0\nFATOR RH: NEGATIVO\nPESQUISA DE D FRACO: NEGATIVO\nMétodo: Aglutinação",
+     "O Negativo (D fraco negativo)"),
+    ("GRUPO SANGUÍNEO E FATOR RH\nMaterial: Sangue EDTA\nMétodo: Aglutinação\nGRUPO SANGUÍNEO E FATOR RH: B- NEGATIVO",
+     "B Negativo"),
+    ("GRUPO SANGUINEO E FATOR RH MATERIAL SANGUE TOTAL EDTA GRUPO SANGUINEO B FATOR RHOD NEGATIVO\nD FRACO: POSITIVO",
+     "B Negativo (D fraco positivo)"),
+    ("Método Sistema O Aglutinação ABO Fator Positivo RH", "O Positivo"),
+    ("Material: Sangue Método: Aglutinação em coluna\nResultado: AB\nFATOR RH (D)\nResultado: POSITIVO", "AB Positivo"),
+])
+def test_tipagem_do_laboratorio(markdown, esperado):
+    lida = ne.ler_valores(markdown)["tipagem"]
+    assert (lida.valor_texto, ne.classificar(lida), ne.texto_referencia(lida, "tipagem")) == (
+        esperado, ne.NORMAL, "Sem faixa de normalidade")
+
+
+@pytest.mark.parametrize("markdown", [
+    # A ficha do ASO não é o laudo.
+    "Tipagem Sanguínea / Blood Typing: A\nFator RH / RH Factor: Positivo\n2. TIPO DE EXAME / EXAM TYPE",
+    # Opções do formulário, sem a marcada.
+    "TIPAGEM SANGUÍNEA ( ) A ( ) B ( ) AB ( ) O FATOR RH ( ) POSITIVO ( ) NEGATIVO",
+    # A letra é o artigo da frase seguinte.
+    "GRUPO SANGUÍNEO ABO E FATOR RH\nA interpretação dos resultados deste exame é ato médico. Material: sangue",
+])
+def test_tipagem_fora_do_laudo_nao_e_lida(markdown):
+    assert "tipagem" not in ne.ler_valores(markdown)
+
+
+def test_exame_do_brnet_da_tipagem():
+    assert ne.parametros_do_exame("TIPAGEM SANGUÍNEA / FATOR RH") == ("tipagem",)

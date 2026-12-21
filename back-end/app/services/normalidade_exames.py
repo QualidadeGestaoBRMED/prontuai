@@ -130,6 +130,8 @@ class Parametro:
     normal_sem_numero: tuple[str, ...] = ()
     # O resultado pode vir com sinal ("<0.02 ng/mL", "Superior a 1000,0"): lido logo depois do nome (21/12/2026).
     sinal: bool = False
+    # Resultado sem normal e alterado (tipagem sanguínea): lido, é sempre normal (21/12/2026).
+    sempre_normal: bool = False
 
 
 # v35: unidade deformada pelo OCR ao lado do valor (auditoria de 02/12, ~430 valores não lidos): "MGID.", "MGIDL",
@@ -266,6 +268,11 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("PARASITOLOGICO DE FEZES", "PROTOPARASITOLOGICO DE FEZES", "EXAME PARASITOLOGICO", "PROTOPARASITOLOGICO",
                "PARASITOLOGICO"),
               qualitativo=True, normal_texto="Negativo", leitor="fezes"),
+    # Tipagem sanguínea (21/12/2026): o grupo ABO e o fator Rh do laudo do laboratório, lidos por `_ler_tipagem`. A ficha
+    # do ASO também os traz ("Tipagem Sanguínea / Blood Typing: A"), mas não vale como laudo.
+    Parametro("tipagem", "Tipagem sanguínea", "",
+              ("GRUPO SANGUINEO", "TIPO SANGUINEO", "TIPAGEM SANGUINEA", "FATOR RH"),
+              leitor="tipagem", sempre_normal=True),
     # Ácido úrico (21/12/2026): número em mg/dL, como a creatinina. "Cristais de ácido úrico" da urina não tem unidade.
     Parametro("acido_urico", "Ácido úrico", "mg/dL",
               ("ACIDO URICO",),
@@ -461,6 +468,7 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bBILIRRUBINA"), ("bilirrubina",)),
     (re.compile(r"\bFOSFATASE ALCALINA\b"), ("fosfatase_alcalina",)),
     (re.compile(r"\bSANGUE OCULTO\b"), ("sangue_oculto",)),
+    (re.compile(r"\bTIPAGEM SANGUINEA\b|\bGRUPO SANGUINEO\b|\bTIPO SANGUINEO\b|\bFATOR RH\b"), ("tipagem",)),
     (re.compile(r"\bPLAQUETAS\b"), ("plaquetas",)),
     (re.compile(r"\bRETICULOCIT"), ("reticulocitos", "reticulocitos_abs")),
     (re.compile(r"\bANTI ?HBS\b|ANTICORPO\w* CONTRA (?:O )?ANTIGENO DE SUPERFICIE"), ("anti_hbs",)),
@@ -2552,7 +2560,89 @@ def _ler_ibe(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura
     return melhor
 
 
-_LEITORES = {"anti_hbs": _ler_anti_hbs, "fezes": _ler_fezes, "ibe": _ler_ibe}
+# Tipagem sanguínea no laudo do laboratório: "GRUPO SANGUINEO ABO TIPO A FATOR RH POSITIVO", "GRUPO ABO O FATOR RH
+# POSITIVO", "TIPO SANGUINEO 0 FATOR RH POSITIVO", "GRUPO SANGUINEO B FATOR RHOD POSITIVO", "FATOR RH ANTI-D POSITIVO".
+# A letra do grupo não é o artigo da frase seguinte ("TIPO SANGUINEO A INTERPRETACAO DOS RESULTADOS").
+_PALAVRA_DEPOIS_DO_GRUPO = (r"(?!\s+(?:INTERPRETACAO|DE|DO|DA|DOS|DAS|E|QUE|PARA|SER|SEU|SUA|AMOSTRA|PACIENTE|CONCLUSAO"
+                            r"|ANALISE|EXAME)\b)")
+_RX_TIPAGEM_GRUPO = re.compile(
+    r"(?:\b(?:GRUPO|TIPO) SANGUINEO(?:\W+ABO)?|\b(?:GRUPO|SISTEMA)\W+ABO)\W+(?:(?:RESULTADO|TIPO)\W+){0,2}(AB|A|B|O|0)(?![A-Z0-9])"
+    + _PALAVRA_DEPOIS_DO_GRUPO)
+_RX_TIPAGEM_RH = re.compile(
+    r"\bFATOR\W+(?:RH ?(?:O ?D|D)?|D)\W+(?:\(?D\)?\W+)?(?:ANTI\W?D\W+)?(?:RESULTADO\W+)?(POSITIVO|NEGATIVO)\b"
+    r"|\bRH\W*(?:\(D\)|D\b)?\W*(POSITIVO|NEGATIVO)\b")
+# Opções do formulário impressas lado a lado ("FATOR RH POSITIVO NEGATIVO"): não é resultado.
+_RX_TIPAGEM_OPCOES = re.compile(r"\W+(?:POSITIVO|NEGATIVO)\b")
+_RX_TIPAGEM_D_FRACO = re.compile(r"\b(?:D FRACO|DU)\W+(?:RESULTADO\W+)?(POSITIVO|NEGATIVO)\b")
+# O laudo do laboratório (a ficha do ASO não diz nada disso).
+_RX_TIPAGEM_LAB = re.compile(r"AGLUTINA|\bMETODO\b|\bMATERIAL\b|\bEDTA\b|SANGUE TOTAL|HEMATOLOG|IMUNO ?HEMATO|\bANTI\W?D\b"
+                             r"|MONOCLONA|\bGEL\b")
+
+
+# Grupo e fator juntos depois do título ("GRUPO SANGUINEO E FATOR RH B- NEGATIVO", "... RH 0 POSITIVO").
+_RX_TIPAGEM_JUNTOS = re.compile(r"\b(?:GRUPO|TIPAGEM) SANGUINE[OA]\W+(?:ABO\W+)?E\W+(?:FATOR\W+)?RH\W+(AB|A|B|O|0)\W{0,3}"
+                                r"(POSITIVO|NEGATIVO)\b"
+                                # Colunas trocadas pelo OCR: "METODO SISTEMA O AGLUTINACAO ABO FATOR POSITIVO RH".
+                                r"|\bSISTEMA\W+(AB|A|B|O|0)\W+AGLUTINACAO\W+ABO\W+FATOR\W+(POSITIVO|NEGATIVO)\W+RH\b")
+# A letra logo antes do fator: "RESULTADO O FATOR RH D RESULTADO POSITIVO", "RESULTADO ABO A FATOR RH", "GRUPO O FATOR RH".
+_RX_TIPAGEM_GRUPO_ANTES_DO_RH = re.compile(r"(?:\bRESULTADO(?:\W+ABO)?|\bGRUPO)\W+(AB|A|B|O|0)(?=\W+FATOR\W+RH\b)")
+# Título e, mais adiante na mesma seção, "RESULTADO A" / "RESULTADO POSITIVO" (método e material no meio).
+_RX_TIPAGEM_TITULO_GRUPO = re.compile(r"\b(?:GRUPO|TIPO) SANGUINEO\b|\b(?:GRUPO|SISTEMA)\W+ABO\b")
+_RX_TIPAGEM_TITULO_RH = re.compile(r"\bFATOR\W+RH\b")
+_RX_RESULTADO_GRUPO = re.compile(r"\bRESULTADO\W+(AB|A|B|O|0)(?![A-Z0-9])" + _PALAVRA_DEPOIS_DO_GRUPO)
+_RX_RESULTADO_RH = re.compile(r"\bRESULTADO\W+(POSITIVO|NEGATIVO)\b")
+
+
+def _ler_tipagem(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura]:
+    """O grupo ABO e o fator Rh do laudo do laboratório ("A Positivo"). O fator vem até 250 caracteres depois do grupo
+    (ou 150 antes); Rh negativo leva junto o D fraco, quando o laudo traz o resultado dele."""
+    def do_laboratorio(a: int, b: int) -> bool:
+        return bool(_RX_TIPAGEM_LAB.search(norm, max(0, a - 250), min(len(norm), b + 250)))
+
+    def depois_do_titulo(titulo: re.Pattern, resultado: re.Pattern) -> list[tuple[int, int, str]]:
+        achados = []
+        for t in titulo.finditer(norm):
+            r = resultado.search(norm, t.end(), min(len(norm), t.end() + 180))
+            if r and not _RX_TIPAGEM_OPCOES.match(norm, r.end()):
+                achados.append((r.start(1), r.end(1), r.group(1)))
+        return achados
+
+    def leitura(inicio: int, valor_em: tuple[int, int], texto: str) -> Leitura:
+        return Leitura(p.chave, p.nome, p.unidade, None, texto, (inicio, inicio + 1), valor_em,
+                       referencia_texto="Sem faixa de normalidade")
+
+    def com_d_fraco(rh: str, fim: int) -> str:
+        rh = rh.capitalize()
+        if rh == "Negativo" and (d := _RX_TIPAGEM_D_FRACO.search(norm[fim:fim + 150])):
+            rh += f" (D fraco {d.group(1).lower()})"
+        return rh
+
+    for j in _RX_TIPAGEM_JUNTOS.finditer(norm):
+        if do_laboratorio(j.start(), j.end()):
+            letra, rh = (j.group(1), j.group(2)) if j.group(1) else (j.group(3), j.group(4))
+            return leitura(j.start(), (j.start(), j.end()), f"{letra.replace('0', 'O')} {com_d_fraco(rh, j.end())}")
+    grupos = [(g.start(1), g.end(1), g.group(1))
+              for rx in (_RX_TIPAGEM_GRUPO, _RX_TIPAGEM_GRUPO_ANTES_DO_RH) for g in rx.finditer(norm)]
+    grupos = sorted(set(grupos + depois_do_titulo(_RX_TIPAGEM_TITULO_GRUPO, _RX_RESULTADO_GRUPO)))
+    grupos = [g for g in grupos if do_laboratorio(g[0], g[1])]
+    fatores = [(r.start(1) if r.group(1) else r.start(2), r.end(), r.group(1) or r.group(2))
+               for r in _RX_TIPAGEM_RH.finditer(norm) if not _RX_TIPAGEM_OPCOES.match(norm, r.end())]
+    fatores = sorted(set(fatores + depois_do_titulo(_RX_TIPAGEM_TITULO_RH, _RX_RESULTADO_RH)))
+    for a, b, rh in fatores:
+        if not do_laboratorio(a, b):
+            continue
+        grupo = next((g for g in reversed(grupos) if a - 250 <= g[1] <= a), None) or next(
+            (g for g in grupos if b <= g[0] <= b + 150), None)
+        rh = com_d_fraco(rh, b)
+        texto = f"{grupo[2].replace('0', 'O')} {rh}" if grupo else f"Rh {rh.lower()}"
+        return leitura(min(a, grupo[0]) if grupo else a, (a, b), texto)
+    if grupos:
+        a, b, letra = grupos[0]
+        return leitura(a, (a, b), f"Grupo {letra.replace('0', 'O')}")
+    return None
+
+
+_LEITORES = {"anti_hbs": _ler_anti_hbs, "fezes": _ler_fezes, "ibe": _ler_ibe, "tipagem": _ler_tipagem}
 
 
 # Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
@@ -3008,6 +3098,8 @@ def classificar(leitura: Leitura) -> str:
     if leitura.situacao_corrigida:
         return leitura.situacao_corrigida
     p = PARAMETROS[leitura.chave]
+    if p.sempre_normal:
+        return NORMAL
     if p.linha:
         return _situacao_da_linha(leitura.valor_texto)
     if p.qualitativo:
