@@ -420,3 +420,17 @@ def test_eeg_formatos_sem_leitura(texto):
     janela antes do corpo): 200 de 234 EEGs pedidos e sem resultado passam a ser lidos."""
     from app.services.conduta.leitores import qual_eeg
     assert qual_eeg.ler(texto)["eeg"] == "normal"
+
+
+@pytest.mark.parametrize("frase, esperado", [
+    ("Limiares auditivos dentro dos padrões de normalidade em A.O.", "normal"),
+    ("Exame compatível com os padrões de normalidade", "normal"),
+    ("Limiares auditivos normais bilateralmente", "normal"),
+    ("Queda nas frequências de 6K e 8KHz na orelha esquerda", "alterado"),
+    ("Perda isolada em 4 kHz à direita", "alterado"),
+    ("Audiometria com aIteração em 4K", "alterado"),
+])
+def test_audiometria_frases_da_conclusao(frase, esperado):
+    from app.services.conduta.leitores import qual_audiometria
+    texto = "\n".join(["## AUDIOMETRIA TONAL OCUPACIONAL", "Meatoscopia: sem obstrução", "Conclusão", frase])
+    assert qual_audiometria.ler(texto)["audiometria"] == esperado
