@@ -341,7 +341,8 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"CARBOXI"), ()),
     (re.compile(r"\bHEMOGLOBINA GLICADA\b|\bHBA1C\b"), ("hba1c",)),
     (re.compile(r"\bHEMOGRAMA\b"), _HEMOGRAMA),
-    (re.compile(r"\bTOXICOLOG"), _TOXICOLOGICO),
+    # "AVALIAÇÃO LABORATORIAL" é a triagem toxicológica do kit (45 de 47 documentos de out–dez; 21/12/2026).
+    (re.compile(r"\bTOXICOLOG|\bAVALIACAO LABORATORIAL\b"), _TOXICOLOGICO),
     (re.compile(r"\bLIPIDOGRAMA\b|\bPERFIL LIPIDICO\b|\bCOLESTEROL TOTAL E FRACOES\b"),
      ("colesterol", "hdl", "ldl", "vldl", "triglic")),
     (re.compile(r"\bVLDL\b"), ("vldl",)),
