@@ -161,3 +161,13 @@ def test_ausente_aponta_o_campo_de_identificacao_do_laudo():
     assert caixas[("nome_paciente", 2)]["y"] == 0.10
     assert caixas[("cpf", 2)]["y"] == 0.10  # sem rótulo de CPF, o campo do nome
     assert caixas[("nome_paciente", 3)]["y"] == 0.05
+
+
+def test_outra_pessoa_traz_o_nome_dela(monkeypatch):
+    """O nome da outra pessoa vai junto, para a conferência antes de aprovar pô-lo ao lado do paciente."""
+    rota = carregar(monkeypatch, BancoFalso(_documento(), LAYOUT))
+    resposta = rota.divergencias_do_documento("doc-1", current_user=_usuario())
+    nomes = {(d.campo, d.tipo, d.pagina): d.nome for d in resposta.divergencias}
+    assert nomes[("nome_paciente", "diferente", 5)]
+    assert "CICRANO" in nomes[("nome_paciente", "diferente", 5)].upper()
+    assert nomes[("nome_paciente", "ausente", 3)] is None

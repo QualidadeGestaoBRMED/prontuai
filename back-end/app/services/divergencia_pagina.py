@@ -158,7 +158,9 @@ def _diferentes(linhas: list[layout_ocr.LinhaPosicionada], outras_pessoas: Itera
             campo = CAMPO_CPF if trecho else CAMPO_NOME
             trecho = trecho or identidade_laudo.trecho_salvo(pessoa, linha.texto)
             caixa = layout_ocr.caixa_json(layout_ocr.caixa_do_trecho(linha, *trecho) if trecho else linha.caixa)
-            achados.append({"campo": campo, "tipo": DIFERENTE, "pagina": linha.pagina, "caixa": caixa})
+            achados.append(
+                {"campo": campo, "tipo": DIFERENTE, "pagina": linha.pagina, "caixa": caixa, "nome": pessoa.get("nome")}
+            )
     return achados
 
 
@@ -254,7 +256,9 @@ def divergencias(
     outras_pessoas: Optional[Iterable[dict]] = None,
 ) -> list[dict]:
     """
-    Cada página em que o CPF ou o nome não bate: {campo, tipo, pagina, caixas}.
+    Cada página em que o CPF ou o nome não bate: {campo, tipo, pagina, caixas, nome}.
+    `nome` é o da outra pessoa (só em diferente), para a Checagem pôr lado a lado
+    com o do pedido na conferência antes de aprovar.
 
     `inicios_laudo` é a página em que começa o laudo de cada exame da tabela,
     com a caixa (já em fração da página, `layout_ocr.caixa_json`) da linha que
@@ -279,6 +283,7 @@ def divergencias(
             "tipo": tipo,
             "pagina": pagina,
             "caixas": [achado["caixa"]],
+            "nome": achado.get("nome") or None,
         }
         for (campo, tipo, pagina), achado in sorted(
             vistos.items(), key=lambda item: (ordem_campo[item[0][0]], ordem_tipo[item[0][1]], item[0][2])
