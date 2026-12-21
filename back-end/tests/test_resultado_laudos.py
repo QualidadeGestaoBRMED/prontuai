@@ -6,6 +6,8 @@ Os textos imitam o markdown do OCR dos laudos reais; nomes e valores são fictí
 """
 import os
 
+import pytest
+
 os.environ.setdefault("CONDUTA_FICHA_LLM", "false")
 
 from app.services import resultado_laudos as rl
@@ -207,3 +209,20 @@ def test_ocorrencia_seguinte_na_pagina_ganha_com_rotulo_de_conclusao():
     loc, _ = rl._conclusao_no_pdf("alterado", _no(linhas[0]) + _no(linhas[4]), linhas, set(), inicios=[0, 4],
                                   exame="audiometria")
     assert loc == _no(linhas[6])[0]
+
+
+_HOLOS_PSICO = """AVALIAÇÃO PSICOLÓGICA
+III.- Conclusão:
+De acordo com a avaliação realizada, conclui-se que o candidato encontra-se, no momento apto
+{}
+03 de Dezembro de 2026"""
+
+
+@pytest.mark.parametrize("linha, esperado", [
+    ("(x) inapto () a exercer a função.", "favoravel"),
+    ("( ) inapto (x) a exercer a função.", "desfavoravel"),
+])
+def test_psicologica_holos_caixa_depois_da_opcao(linha, esperado):
+    """Holos (18/12/2026): "apto (x) inapto ( )" — a marca é do "apto"; lido como "(x) inapto", saía desfavorável."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(_HOLOS_PSICO.format(linha))["psicologica"] == esperado

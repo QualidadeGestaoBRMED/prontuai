@@ -147,7 +147,25 @@ _DESFAV_FRASE = re.compile(r"(?:ENCONTRA-SE|ESTA|CONSIDERAD[OA]|CONCLUI-SE QUE|S
                            r"(?:INAPTO|NAO APTO|NAO RECOMENDAD|CONTRA-?INDICAD|DESFAVORAV)")
 
 
+# Caixa depois da opção (Holos, 18/12/2026): "ENCONTRA-SE, NO MOMENTO APTO / (X) INAPTO ( ) A EXERCER A FUNCAO". A
+# marca é do "APTO" de antes; lido como "(X) INAPTO", todo laudo da Holos saía desfavorável. Só quando a primeira
+# opção não tem caixa antes dela (senão é "( ) APTO (X) INAPTO ( ) ...", caixa antes da opção).
+_CAIXA_DEPOIS = re.compile(r"(?:^|[^\)\]\}\s])\s*\b(?P<o1>(?:IN)?APTO)\s*[\(\[\{]\s*(?P<m1>X?)\s*[\)\]\}]"
+                           r"\s*(?P<o2>(?:IN)?APTO)\s*[\(\[\{]\s*(?P<m2>X?)\s*[\)\]\}]")
+
+
+def _caixa_depois_da_opcao(jan: list[str]) -> Optional[str]:
+    m = _CAIXA_DEPOIS.search(" ".join(jan[1:]))
+    if not m or m.group("o1") == m.group("o2") or bool(m.group("m1")) == bool(m.group("m2")):
+        return None
+    marcada = m.group("o1") if m.group("m1") else m.group("o2")
+    return "desfavoravel" if marcada == "INAPTO" else "favoravel"
+
+
 def _resultados_janela(jan: list[str]) -> list[str]:
+    depois = _caixa_depois_da_opcao(jan)
+    if depois:
+        return [depois]
     marcadas = [(k, l) for k, l in enumerate(jan) if k > 0 and _MARCADA.match(l)]
     if marcadas:
         out = []
