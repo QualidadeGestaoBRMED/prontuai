@@ -311,8 +311,40 @@ def test_audiometria_conclusao_depois_da_grade():
 
 # --- Lote de 21/12/2026: conclusões que a investigação de 15/11 a 15/12 achou sem leitura ---------------------------
 
+_PSICO_PARAGRAFO = """## LAUDO PSICOLÓGICO
+Nome: PACIENTE FICTICIO
+Finalidade: Admissional
+III - PROCEDIMENTOS
+Entrevista e testes psicológicos.
+IV - CONCLUSÃO
+Com base nos resultados obtidos nos instrumentos aplicados, o
+avaliado apresenta perfil psicológico adequado
+ao cargo pretendido.
+Psicóloga Fictícia CRP 05/00000
+"""
+
+
+def test_psicologica_conclusao_em_paragrafo():
+    """A frase da conclusão quebrada em várias linhas (132 psicológicas e 33 psicossociais sem leitura)."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(_PSICO_PARAGRAFO)["psicologica"] == "favoravel"
+    desfavoravel = _PSICO_PARAGRAFO.replace("apresenta perfil psicológico adequado\nao cargo pretendido.",
+                                            "no momento, não está apto\npara o cargo pretendido.")
+    assert qual_psico.ler(desfavoravel)["psicologica"] == "desfavoravel"
+
+
 @pytest.mark.parametrize("linha", ["No momento, não está apto", "O avaliado não se encontra apto"])
 def test_psicologica_nao_esta_apto_e_desfavoravel(linha):
     """O "APTO" de "não está apto" dava favorável no leitor por linha."""
     from app.services.conduta.leitores import qual_psico
     assert qual_psico.ler(f"## LAUDO PSICOLÓGICO\nIV - CONCLUSÃO\n{linha}\n")["psicologica"] == "desfavoravel"
+
+
+@pytest.mark.parametrize("paragrafo", [
+    "PARECER: [X] APTO [ ] INAPTO ASSINO O PRESENTE",
+    "CONCLUSAO: ( ) APTO ( ) INAPTO",
+    "CONCLUSAO O AVALIADO ESTA APTO E INAPTO",
+])
+def test_paragrafo_de_formulario_nao_decide(paragrafo):
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico._resultado_paragrafo(paragrafo) is None

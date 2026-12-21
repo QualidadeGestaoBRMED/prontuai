@@ -200,11 +200,67 @@ def _resultados_janela(jan: list[str]) -> list[str]:
     return out
 
 
+# Conclusão em frase corrida, quebrada em várias linhas (21/12/2026): "...mostrando-se, neste" / "momento, APTO,
+# conforme a finalidade do exame", "o examinado apresenta perfil psicológico adequado para o" / "cargo". Só quando
+# nenhuma linha decidiu: o parágrafo que começa no rótulo da conclusão (ou numa abertura de conclusão) é lido junto.
+_ABRE_PARAGRAFO = re.compile(r"^(?:[IVX]+|\d+)?\W*(?:CONCLUS\w*|PARECER\b|SINTESE\b|ANALISE:|COM BASE NOS RESULTADOS"
+                             r"|DIANTE D[OA]S? (?:EXPOSTO|RESULTADOS|DADOS)|CONCLUI-SE|DESSA FORMA|PORTANTO)")
+# Assinatura, data e outro bloco do laudo encerram o parágrafo.
+_FECHA_PARAGRAFO = re.compile(r"\bCRP\b|\bCRM\b|PSICOLOG[OA]\b|ASSINATURA|ASSINO|^\d{1,2}\W+\d{1,2}\W+\d{2,4}|^(?:[IVX]+|\d+)\W+[A-Z]"
+                              r"|^(?:OBSERVAC|RECOMENDACOES|ENCAMINHAMENTO)")
+_PARAGRAFO_FAV = re.compile(
+    r"(?<!IN)\bAPT[OA]\b|PERFIL (?:PSICOLOGICO |PSICOSSOCIAL )?ADEQUADO|ADEQUAD[OA] (?:AO|PARA|A) (?:O |A )?"
+    r"(?:CARGO|FUNCAO|PERFIL|ATIVIDADE|EXERCICIO)|\bINDICAD[OA] PARA (?:EXERCER|O DESEMPENHO|A FUNCAO|O CARGO)"
+    r"|NAO APRESENTA (?:NENHUM|QUALQUER) (?:TRANSTORNO|INDICATIVO|ALTERAC)|NAO FORAM (?:OBSERVAD|IDENTIFICAD|EVIDENCIAD)\w* "
+    r"(?:INDICATIVOS|INDICIOS|SINAIS|ALTERAC)|NAO REVELA TRACOS PATOLOGICOS|POSSUI CONDICOES PSICO\w* (?:DE|PARA)"
+    r"|SATISFATORIAS CONDICOES DE SAUDE MENTAL|CONDICOES (?:PSICOLOGICAS |EMOCIONAIS )?FAVORAVEIS"
+    r"|(?<!DES)FAVORAVEL\b|(?<!NAO )\bRECOMENDAD[OA]\b")
+_PARAGRAFO_DESFAV = re.compile(r"\bINAPT[OA]\b|NAO (?:ESTA )?APT[OA]\b|NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD"
+                               r"|NAO (?:ESTA )?INDICAD[OA] PARA")
+LINHAS_PARAGRAFO = 8
+
+
+def _paragrafos(jan: list[str]) -> list[str]:
+    out = []
+    for k in range(1, len(jan)):
+        if not _ABRE_PARAGRAFO.match(jan[k]) or _PERGUNTA.search(jan[k]):
+            continue
+        partes = [jan[k]]
+        for l in jan[k + 1:k + 1 + LINHAS_PARAGRAFO]:
+            if _FECHA_PARAGRAFO.search(l) or _ABRE_PARAGRAFO.match(l) or _FIM.search(l):
+                break
+            partes.append(l)
+        out.append(" ".join(partes))
+    return out
+
+
+def _resultado_paragrafo(p: str) -> Optional[str]:
+    # Formulário ("PARECER: [ ] APTO [ ] INAPTO", "( ) INAPTO a exercer a função"): a marca é lida por
+    # `_resultados_janela`; aqui, opção impressa não decide nada.
+    if (_PERGUNTA.search(p) or _AMBAS.search(p) or _FORM_BILINGUE.search(p)
+            or re.search(r"[\(\[\{][^\)\]\}A-Z]{0,3}[A-Z]?\s*[\)\]\}]|\[\s*(?:IN)?APTO", p)):
+        return None
+    desfav, fav = _PARAGRAFO_DESFAV.search(p), _PARAGRAFO_FAV.search(_PARAGRAFO_DESFAV.sub(" ", p))
+    if desfav and fav:
+        return None
+    if desfav:
+        return "desfavoravel"
+    if fav:
+        return "favoravel_com_ressalva" if _RESSALVA.search(p) else "favoravel"
+    return None
+
+
 def _ler(linhas: list[str], chave: str) -> Optional[str]:
     vistos = set()
-    for jan in _janelas(linhas, chave):
+    janelas = _janelas(linhas, chave)
+    for jan in janelas:
         for r in _resultados_janela(jan):
             vistos.add(r)
+    if not vistos:
+        for jan in janelas:
+            for p in _paragrafos(jan):
+                if (r := _resultado_paragrafo(p)):
+                    vistos.add(r)
     # Favorável e desfavorável explícitos no mesmo laudo: marca de formulário perdida/deslocada no OCR
     # ("APTO(A) para a ocupação" / "INAPTO(A) para o risco"; "RECOMENDADO" + "(X) INAPTO"). Não decide.
     if "desfavoravel" in vistos and vistos & {"favoravel", "favoravel_com_ressalva"}:
