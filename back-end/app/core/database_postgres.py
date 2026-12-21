@@ -2454,11 +2454,19 @@ class PostgresUserDatabase:
             if original:
                 ligados.add(original)
             condicoes = [DocumentModel.id.in_(ligados), DocumentModel.reenvio_de.in_(ligados)]
-            # Devolvido como complemento: perdeu o `reenvio_de`, mas o payload
-            # guarda de quem era reenvio (`reenvio_desfeito.documento_id`).
-            for alvo in ligados:
-                condicoes.append(DocumentModel.result_payload_compact.like(f'%"reenvio_desfeito"%"{alvo}"%'))
             cpf = re.sub(r"\D", "", doc.cpf or "")
+            # Devolvido como complemento: perdeu o `reenvio_de`, mas o payload
+            # guarda de quem era reenvio (`reenvio_desfeito.documento_id`). O LIKE
+            # no payload só entre os envios do mesmo CPF (ou, sem CPF, da mesma
+            # clínica): solto, ele varria o payload de todos os documentos, 1,3 s
+            # por abertura do histórico na cópia de 14/12 (STC-1368). Os 10
+            # complementos da produção têm o CPF do original.
+            complemento = or_(*(DocumentModel.result_payload_compact.like(f'%"reenvio_desfeito"%"{alvo}"%')
+                                for alvo in ligados))
+            if len(cpf) == 11:
+                condicoes.append(and_(DocumentModel.cpf == cpf, complemento))
+            elif clinicas:
+                condicoes.append(and_(DocumentModel.clinic_id.in_(clinicas), complemento))
             if clinicas and doc.pedido_exame_id:
                 condicoes.append(and_(DocumentModel.clinic_id.in_(clinicas), DocumentModel.pedido_exame_id == doc.pedido_exame_id))
             if clinicas and len(cpf) == 11:
