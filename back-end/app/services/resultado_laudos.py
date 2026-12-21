@@ -358,9 +358,18 @@ _RX_NOME_NO_INICIO = re.compile(
     r"(?=(?i:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se|foi considerad|tem sido)\b)")
 
 
+# Palavra do parecer no lugar do nome: "Conclusão Final Apto encontra-se em condições" não tem nome a tirar, e cortar
+# levava o "Apto" junto (revisão do PR #176, 21/12/2026).
+_RX_PARECER_NO_SUJEITO = re.compile(r"(?i)\b(?:in)?apt[oa]s?\b|favor[áa]vel|normal|parecer|conclus|resultado|avalia[çc]|psicol"
+                                    r"|laudo|recomend|indicad|restri")
+
+
 def _sem_sujeito(trecho: str) -> str:
     m = _RX_NOME_NO_INICIO.match(trecho)
     if not m:
+        return trecho
+    # O rótulo antes dos dois-pontos ("Parecer: Fulano está apto") pode ter essas palavras; o sujeito, não.
+    if _RX_PARECER_NO_SUJEITO.search(trecho[:m.end()].rsplit(":", 1)[-1]):
         return trecho
     resto = trecho[m.end():]
     return resto[:1].upper() + resto[1:]

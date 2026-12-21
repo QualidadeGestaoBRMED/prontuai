@@ -322,6 +322,9 @@ def test_parecer_sem_o_nome_do_avaliado():
     ("o avaliado Fulano de Tal encontra-se apto", "Encontra-se apto"),
     ("Conclui-se que o candidato encontra-se apto", "Conclui-se que o candidato encontra-se apto"),
     ("Apto para Função do Ponto de Vista Psicológico", "Apto para Função do Ponto de Vista Psicológico"),
+    # Palavras do parecer antes do verbo não são nome: nada sai (revisão do PR #176).
+    ("Conclusão Final Apto encontra-se em condições", "Conclusão Final Apto encontra-se em condições"),
+    ("Parecer Psicológico Favorável está apto", "Parecer Psicológico Favorável está apto"),
 ])
 def test_parecer_sem_o_nome_em_caixa_mista(frase, esperado):
     """~50 pareceres mostravam o nome do avaliado na célula (medição de 21/12/2026)."""
