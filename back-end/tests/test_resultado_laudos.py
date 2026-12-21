@@ -253,3 +253,251 @@ def test_acuidade_marca_deformada_colada_continua_marca():
     texto = ("ACUIDADE VISUAL\nOlho direito: 20/20\nOlho esquerdo: 20/20\nConclusão:\n())\nExame Normal\n"
              "Necessita de avaliação oftalmológica.\n")
     assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
+
+
+_ACUIDADE_PERGUNTAS = ("## TESTE DE ACUIDADE VISUAL\n## SEM CORREÇÃO\n## OLHO DIREITO: 20/20\n## OLHO ESQUERDO 20/20\n"
+                       "## TESTE DE VISÃO CROMÁTICA\n## NORMAL (X)\n## ALTERADO ()\n## CONCLUSÃO:\nAvaliação normal:\n"
+                       "{normal}\nNecessita de avaliação\nOftalmológica:\n{necessita}\n## OBSERVAÇÃO\n")
+
+
+@pytest.mark.parametrize("normal,necessita,esperado", [
+    ("(X ) SIM () NÃO", "() SIM ( X) NÃO", "normal"),
+    ("() SIM (X ) NÃO", "() SIM ( X) NÃO", "alterado"),
+    ("(X ) SIM () NÃO", "(X) SIM () NÃO", "alterado"),
+])
+def test_acuidade_pergunta_vale_pela_resposta_marcada(normal, necessita, esperado):
+    """Vitalab (21/12/2026): "Necessita de avaliação oftalmológica: (X) NÃO" saía alterado pela pergunta, num laudo
+    20/20 com "Avaliação normal: (X) SIM"."""
+    from app.services.conduta.leitores import qual_acuidade
+    texto = _ACUIDADE_PERGUNTAS.format(normal=normal, necessita=necessita)
+    assert qual_acuidade.ler(texto)["acuidade_visual"] == esperado
+
+
+def test_eeg_sem_titulo_so_na_conclusao():
+    """Laudo de EEG com o cabeçalho em imagem (21/12/2026): o "EEG" só aparece na conclusão, a descrição vem acima."""
+    from app.services.conduta.leitores import qual_eeg
+    texto = ("<!-- pagina 18 -->\nCONVÊNIO: GRUPO BRMED\n"
+             "O registro da atividade elétrica cerebral revela, nas áreas posteriores, um ritmo de base alfa dominante.\n"
+             "As provas de hiperpneia, audio e fotoestímulo não modificam significativamente o traçado.\n"
+             "CONCLUSÃO: EEG dentro dos limites normais.\nObs: O EEG normal, não significa ausência de patologia.\n")
+    assert qual_eeg.ler(texto)["eeg"] == "normal"
+
+
+def test_eeg_so_na_lista_do_aso_continua_sem_laudo():
+    from app.services.conduta.leitores import qual_eeg
+    assert qual_eeg.ler("Exames agendados\n## - ELETROENCEFALOGRAMA\n## ESPIROMETRIA\n")["eeg"] is None
+
+
+_PARECER_NORMAL = """{titulo}
+## CONFIDENCIAL
+## II-DEMANDA:
+Avaliação Psicossocial RETORNO AO TRABALHO, com finalidade de comprovar
+## V. PARECER:
+Após o processo e análise do evento, consideramos que o Sr. FULANO
+DE TAL, no momento está NORMAL a exercer a função de
+"""
+
+
+@pytest.mark.parametrize("titulo, chave", [("Laudo Psicossocial", "psicossocial"), ("Laudo Psicológico", "psicologica")])
+def test_parecer_normal_a_exercer_a_funcao(titulo, chave):
+    """O modelo do laudo deixa o parecer em branco e o psicólogo escreve "NORMAL" (21/12/2026); "Laudo Psicossocial"
+    não era título."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(_PARECER_NORMAL.format(titulo=titulo))[chave] == "favoravel"
+
+
+def test_parecer_sem_o_nome_do_avaliado():
+    assert rl._sem_sujeito("DE TAL, no momento está NORMAL a exercer a função de") == \
+        "No momento está NORMAL a exercer a função de"
+    assert rl._sem_sujeito("encontra-se apto psicologicamente") == "encontra-se apto psicologicamente"
+    frase = "De acordo com a avaliação realizada, conclui-se que o candidato encontra-se, no momento apto"
+    assert rl._sem_sujeito(frase) == frase
+
+
+@pytest.mark.parametrize("frase, esperado", [
+    ("Síntese: O Sr. Fulano Ficticio Gomes, se encontra APTO para a função", "Se encontra APTO para a função"),
+    ("Síntese: O examinando, Sr. Fulano de Tal se encontra apto", "Se encontra apto"),
+    ("Fulano do Nascimento de Tal está apto a realizar suas tarefas.", "Está apto a realizar suas tarefas."),
+    ("Concluímos que Fulano de Tal está atualmente Apto", "Está atualmente Apto"),
+    ("o avaliado Fulano de Tal encontra-se apto", "Encontra-se apto"),
+    ("Conclui-se que o candidato encontra-se apto", "Conclui-se que o candidato encontra-se apto"),
+    ("Apto para Função do Ponto de Vista Psicológico", "Apto para Função do Ponto de Vista Psicológico"),
+])
+def test_parecer_sem_o_nome_em_caixa_mista(frase, esperado):
+    """~50 pareceres mostravam o nome do avaliado na célula (medição de 21/12/2026)."""
+    assert rl._sem_sujeito(frase) == esperado
+
+
+def test_audiometria_conclusao_depois_da_grade():
+    """Cisviver (21/12/2026): a grade do audiograma solta centenas de números e a conclusão na página seguinte ficava
+    fora da janela de 200 linhas do leitor e de 120 do clique."""
+    from app.services.conduta.leitores import qual_audiometria
+    grade = [str(n) for n in range(250)]
+    texto = "\n".join(["## AUDIOMETRIA TONAL OCUPACIONAL", "Orelha Direita", "Limiar", *grade, "<!-- pagina 8 -->",
+                       "Conclusão", "Perda auditiva sensorioneural bilateralmente"])
+    assert qual_audiometria.ler(texto)["audiometria"] == "alterado"
+    linhas = _linhas(["AUDIOMETRIA TONAL OCUPACIONAL", *grade, "Conclusão", "Perda auditiva sensorioneural bilateralmente"])
+    loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set(), exame="audiometria")
+    assert trecho == "Perda auditiva sensorioneural bilateralmente"
+
+
+# --- Lote de 21/12/2026: conclusões que a investigação de 15/11 a 15/12 achou sem leitura ---------------------------
+
+_PSICO_PARAGRAFO = """## LAUDO PSICOLÓGICO
+Nome: PACIENTE FICTICIO
+Finalidade: Admissional
+III - PROCEDIMENTOS
+Entrevista e testes psicológicos.
+IV - CONCLUSÃO
+Com base nos resultados obtidos nos instrumentos aplicados, o
+avaliado apresenta perfil psicológico adequado
+ao cargo pretendido.
+Psicóloga Fictícia CRP 05/00000
+"""
+
+
+def test_psicologica_conclusao_em_paragrafo():
+    """A frase da conclusão quebrada em várias linhas (132 psicológicas e 33 psicossociais sem leitura)."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(_PSICO_PARAGRAFO)["psicologica"] == "favoravel"
+    desfavoravel = _PSICO_PARAGRAFO.replace("apresenta perfil psicológico adequado\nao cargo pretendido.",
+                                            "no momento, não está apto\npara o cargo pretendido.")
+    assert qual_psico.ler(desfavoravel)["psicologica"] == "desfavoravel"
+
+
+@pytest.mark.parametrize("linha", ["No momento, não está apto", "O avaliado não se encontra apto"])
+def test_psicologica_nao_esta_apto_e_desfavoravel(linha):
+    """O "APTO" de "não está apto" dava favorável no leitor por linha."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(f"## LAUDO PSICOLÓGICO\nIV - CONCLUSÃO\n{linha}\n")["psicologica"] == "desfavoravel"
+
+
+@pytest.mark.parametrize("paragrafo", [
+    "PARECER: [X] APTO [ ] INAPTO ASSINO O PRESENTE",
+    "CONCLUSAO: ( ) APTO ( ) INAPTO",
+    "CONCLUSAO O AVALIADO ESTA APTO E INAPTO",
+])
+def test_paragrafo_de_formulario_nao_decide(paragrafo):
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico._resultado_paragrafo(paragrafo) is None
+
+
+def test_psicossocial_lida_no_laudo_de_psicologica():
+    """O BRNET pede uma e a clínica anexa o laudo da outra (253 documentos de 15/11 a 15/12/2026)."""
+    f = {"avaliacao_psicossocial__resultado": "ausente", "avaliacao_psicologica__resultado": "favoravel"}
+    assert rl._situacao("avaliacao_psicossocial", f, {"avaliacao_psicossocial"})[0] == "normal"
+    # Listada no ASO e sem laudo lido também.
+    assert rl._situacao("avaliacao_psicossocial", {**f, "avaliacao_psicossocial__resultado": "sem_resultado"},
+                        {"avaliacao_psicossocial"})[0] == "normal"
+    # Pedidas as duas, cada uma fica com o próprio laudo.
+    assert rl._situacao("avaliacao_psicossocial", f, {"avaliacao_psicossocial", "avaliacao_psicologica"})[0] \
+        == "sem_resultado"
+    # As duas sem leitura: nada a trocar.
+    assert rl._situacao("avaliacao_psicossocial", {"avaliacao_psicossocial__resultado": "sem_resultado",
+                                                   "avaliacao_psicologica__resultado": "sem_resultado"},
+                        {"avaliacao_psicossocial"})[0] == "sem_resultado"
+    itens = rl.avaliar(_PSICO_PARAGRAFO, ["AVALIAÇÃO PSICOSSOCIAL"])
+    p = itens[0]["parametros"][0]
+    assert (p["situacao"], p["detalhe"]) == ("normal", "Lido no laudo de avaliação psicológica")
+
+
+EEG_SUPER_SEG = """## ELETROENCEFALOGRAMA
+Paciente: PACIENTE FICTICIO
+Médico solicitante: Dr. Fulano CRM 00000
+Ritmo de base
+Frequencia: 8-12 Hz
+Atividade anterior na faixa beta
+Há boa atenuação visual posterior
+Conclusão
+Eletroencefalograma dentro dos limites da normalidade.
+Dra. Fictícia CRM 11111
+"""
+
+EEG_MEDIAR = """## ELETROENCEFALOGRAMA
+Montagem
+FP1 F3 F3 C3 C3 P3 P3 O1
+12 15 18 22 9 11 7 8
+14 16 19 21 10 12 6 9
+Laudo normal
+"""
+
+EEG_PROTEMED = """## ELETROENCEFALOGRAMA
+Dr. Fictício CRM 22222
+1 - IDENTIFICAÇÃO
+Exame realizado em vigília
+4 - DESCRIÇÃO
+Atividade de base organizada, ritmo alfa posterior simétrico.
+5 - CONCLUSÃO
+Apto
+"""
+
+
+@pytest.mark.parametrize("texto", [EEG_SUPER_SEG, EEG_MEDIAR, EEG_PROTEMED])
+def test_eeg_formatos_sem_leitura(texto):
+    """Super Seg (faixa beta, atenuação visual), Mediar (só a montagem) e Protemed (CRM do cabeçalho fechava a
+    janela antes do corpo): 200 de 234 EEGs pedidos e sem resultado passam a ser lidos."""
+    from app.services.conduta.leitores import qual_eeg
+    assert qual_eeg.ler(texto)["eeg"] == "normal"
+
+
+@pytest.mark.parametrize("frase, esperado", [
+    ("Limiares auditivos dentro dos padrões de normalidade em A.O.", "normal"),
+    ("Exame compatível com os padrões de normalidade", "normal"),
+    ("Limiares auditivos normais bilateralmente", "normal"),
+    ("Queda nas frequências de 6K e 8KHz na orelha esquerda", "alterado"),
+    ("Perda isolada em 4 kHz à direita", "alterado"),
+    ("Audiometria com aIteração em 4K", "alterado"),
+])
+def test_audiometria_frases_da_conclusao(frase, esperado):
+    from app.services.conduta.leitores import qual_audiometria
+    texto = "\n".join(["## AUDIOMETRIA TONAL OCUPACIONAL", "Meatoscopia: sem obstrução", "Conclusão", frase])
+    assert qual_audiometria.ler(texto)["audiometria"] == esperado
+
+
+@pytest.mark.parametrize("texto, apto", [
+    ("## ATESTADO DE SAÚDE BUCAL\nDeclaro que o paciente foi examinado\nRECOMENDADO PARA 0 TRABALHO\n", "apto"),
+    ("## EXAME CLÍNICO ODONTOLÓGICO\nO paciente encontra-se apto ao exercício da função\n", "apto"),
+    ("## AVALIAÇÃO ODONTOLÓGICA\n(X) APTO ao exercício profissional\n) INAPTO ao exercício profissional\n", "apto"),
+    ("## AVALIAÇÃO ODONTOLÓGICA\nNÃO RECOMENDADO PARA 0 TRABALHO\n", "inapto"),
+])
+def test_odonto_formatos_sem_leitura(texto, apto):
+    from app.services.conduta.leitores import qual_odonto
+    assert qual_odonto.ler(texto)["odonto"] == apto
+
+
+@pytest.mark.parametrize("linha", ["Sem anormalidades", "XNORMAL"])
+def test_acuidade_conclusao_sem_anormalidades(linha):
+    from app.services.conduta.leitores import qual_acuidade
+    texto = f"## ACUIDADE VISUAL\nOD 20/20 OE 20/20\nImpressão ao exame oftalmológico:\n{linha}\n"
+    assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
+
+
+@pytest.mark.parametrize("trecho, esperado", [
+    ("(X) EXAME NORMAL", "Exame Normal"),
+    ("Conclusão: (X) Exame Normal", "Exame Normal"),
+    ("( X )Exame normal.", "Exame Normal"),
+    ("(x) Exame Normal", "Exame Normal"),
+    ("Conclusão: (X ) Apto ao Trabalho", "Apto ao Trabalho"),
+    # frase longa: fica como está escrita
+    ("(X) Apto ao exercício profissional, sem risco iminente de dor.",
+     "Apto ao exercício profissional, sem risco iminente de dor."),
+    ("(X) DENTRO DOS PADRÕES DA NORMALIDADE", "Dentro dos Padrões da Normalidade"),
+    ("X ) APTO", "Apto"),
+    ("( X ) ALTERAÇÃO DA VISÃO OD", "Alteração da Visão OD"),
+    ("[x] NORMAL EM A.O.", "Normal em A.O."),
+    # sem marca: como está
+    ("Exame dentro da normalidade", "Exame dentro da normalidade"),
+    ("Radiografia normal: X Sim", "Radiografia normal: X Sim"),
+    ("Radiografia normal: (X) SIM (finalizar a leitura)", "Radiografia normal: (X) SIM (finalizar a leitura)"),
+])
+def test_celula_sem_a_marca_do_formulario(trecho, esperado):
+    """A célula mostrava "(X) EXAME NORMAL" na acuidade (21/12/2026)."""
+    assert rl._texto_da_celula(trecho) == esperado
+
+
+def test_acuidade_marcada_na_celula_sem_o_x():
+    texto = "## ACUIDADE VISUAL\nOD 20/70 OE 20/70\nConclusão:\n(X) EXAME NORMAL ( ) ENCAMINHAR AO OFTALMOLOGISTA\n"
+    linhas = _linhas(texto.replace("## ", "").strip().split("\n"))
+    p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
+                   layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
+    assert (p["situacao"], p["valor_texto"]) == ("normal", "Exame Normal")

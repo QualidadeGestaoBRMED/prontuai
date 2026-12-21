@@ -120,6 +120,9 @@ _ALTERADO = re.compile(
     # "Limiares auditivos FORA dos limites aceitáveis nas frequências de 4000 a 8000 Hz" saía normal pelo "limites
     # aceitáveis" de _NORMAL (vistoria de 18/12/2026: 12 de 16 documentos, perdas de 35 a 60 dB). Vem antes do normal.
     r"|\bFORA D[OA]S? (?:LIMITES?|PADR\w*|NORMALIDADE|PARAMETROS)"
+    # Laudo manuscrito (21/12/2026): "dentro da normalidade conforme média tritonal, COM ALTERAGAO em 6K - 30dB"
+    # (alteração lida com G/Z/LL), "PERDA ISOLADA nas frequências 4K e 6K", "curva apresenta QUEDA NAS FREQUÊNCIAS".
+    r"|\bA[LI]{1,2}[TL]ERA[GCZ]\w*|PERDA ISOLADA|(?:QUEDA|PERDA) NAS? FREQU"
 )
 # Rodapé/legenda de critério que cita "perda auditiva" sem ser conclusão.
 # Ancorado no começo: "Perda auditiva neurossensorial leve bilateral de acordo com a classificação..." é conclusão.
@@ -135,6 +138,11 @@ _NORMAL = re.compile(
     r"|[DO]ENTRO\W?\s?(?:D[OA]S?)?\W?\s?\w{0,2}ADR\w{1,3}\b|\bDA ?NORMAL\w*DADE|NORMALDADE|DANORMALIDADE"
     r"|\b\w{0,2}IMIA\w{1,4} (?:\w+ )?NORM\w*"  # OCR torto: "LIMIARES TONAIN NORMAIN"
     r"|\bAUDI\w{0,5} NORMA\w*"  # OCR torto: "LIQUARE AUDITION NORMAIS" (vistoria de 09/12/2026)
+    # 21/12/2026: "limiares tonais compatíveis com os | padrões de normalidade" (quebra de linha), e o manuscrito
+    # "LIMIARES AUDITIVES IDENTRO DA NORMA-", "LIMIARIS AUDITIVOS DESTRO AA NOR", "LIMIARES AUDITIVOS MORMAIS".
+    r"|COMPATIVE\w* COM (?:OS |\d+ )?(?:\| )?PADR|NORMALIDADE EM A\.? ?O\b"
+    r"|(?:LIMI|IMIA)\w*\W+(?:\w+\W+){0,2}\w{0,2}[EA][NUS]TR[OE]\W+[DA][AO]'?S?\W+(?:\| )?(?:NOR|NER|MOR|BOR|PADR|NORMA)"
+    r"|(?:LIMI|IMIA)\w* AUDI\w* (?:\| )?(?:[NM]O?R?MA(?:IS|IN|NIC)|NAMAIS)\b"
 )
 _CIENCIA_ALTERACAO = re.compile(
     r"DECLARACAO DE CIENCIA DE ALTERACAO AUDITIVA|CIENTE DE APRESENTAR ALTERACAO AUDITIVA"
@@ -167,9 +175,15 @@ def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
     for i in range(len(linhas)):
         if not _eh_titulo(linhas, i):
             continue
-        fim = min(len(linhas), i + MAX_LINHAS)
-        for j in range(i + 1, fim):
+        # Só linha com texto conta no limite: a grade do audiograma solta centenas de números soltos (eixo, frequências,
+        # limiares) e a conclusão na página seguinte ficava fora da janela (Cisviver, 21/12/2026).
+        fim, com_texto = len(linhas), 0
+        for j in range(i + 1, len(linhas)):
             if len(linhas[j]) <= 90 and _FIM_JANELA.search(linhas[j]) and not _TITULO.search(linhas[j]):
+                fim = j
+                break
+            com_texto += bool(re.search(r"[A-Z]{2}", linhas[j]))
+            if com_texto >= MAX_LINHAS:
                 fim = j
                 break
         if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i + 1, fim)):

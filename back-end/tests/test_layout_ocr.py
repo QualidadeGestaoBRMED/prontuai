@@ -424,3 +424,17 @@ def test_linha_de_lista_vem_antes_da_pagina_de_lista():
     _, linhas_lista, ocorrencias = _linhas_e_ocorrencias(markdown, layout, "ACIDO MANDELICO", tabela)
     assert linhas_lista
     assert [o["pagina"] for o in ocorrencias] == [2, 1]
+
+
+def test_orientacao_de_preparo_do_agendamento_faz_lista():
+    # E-mail de agendamento com o preparo de cada exame: cita só o TGO e o TGP, e o clique do TGO caía nele em vez de
+    # no laudo do laboratório (21/12/2026).
+    preparo = _resposta(
+        ("TGO (AST) / TGO (AST)", 0.1, 0.10),
+        ("Não requer preparo prévio / No previous preparation", 0.1, 0.13),
+        ("TGP (ALT) / TGP (ALT)", 0.1, 0.16),
+    )
+    markdown, layout = _documento(preparo)
+    linhas = layout_ocr.alinhar(markdown, layout)
+    normalizadas = layout_ocr.normalizar_linhas(linhas, _normalizar_busca)
+    assert layout_ocr.paginas_de_lista(linhas, normalizadas, []) == {1}

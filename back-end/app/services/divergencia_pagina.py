@@ -72,6 +72,18 @@ def _grafia_parecida(texto: str, nome_paciente: str) -> bool:
     return identidade_laudo._semelhanca(valor, nome_paciente) >= identidade_laudo.LIMIAR_SEMELHANCA
 
 
+def _nome_rotulado_do_paciente(texto: str, nome_paciente: str) -> bool:
+    """O valor depois de "Nome:", "Paciente:" é o paciente pela mesma regra que
+    `identidade_laudo` usa para não acusá-lo de outra pessoa: o nome abreviado
+    ("Nome: Marcos A L Pinheiro" por MARCOS ANTONIO LEMES PINHEIRO) é o paciente
+    lá, e não pode ser "laudo sem o nome" aqui (21/12/2026). Só linha rotulada e
+    com duas palavras de nome, no mínimo."""
+    valor = identidade_laudo._nome_rotulado(texto)
+    if not valor or len(identidade_laudo._tokens(valor)) < 2:
+        return False
+    return identidade_laudo.mesma_pessoa(valor, nome_paciente)
+
+
 def nome_presente(textos: Iterable[str], nome_paciente: Optional[str]) -> bool:
     """
     O nome do paciente aparece no trecho. Vale de dois jeitos:
@@ -80,7 +92,9 @@ def nome_presente(textos: Iterable[str], nome_paciente: Optional[str]) -> bool:
       `JANELA_NOME` linhas seguidas, cada uma com a tolerância de
       `identidade_laudo._token_igual`;
     - a grafia: uma linha que soa como o nome (`_grafia_parecida`), para o nome
-      que o OCR desfigura ("Mraia Fictuia da Sliva" por MARIA FICTICIA DA SILVA).
+      que o OCR desfigura ("Mraia Fictuia da Sliva" por MARIA FICTICIA DA SILVA);
+    - o rótulo: "Nome: Maria F da Silva", o nome abreviado que
+      `identidade_laudo.mesma_pessoa` aceita (`_nome_rotulado_do_paciente`).
 
     Nome com menos de duas palavras não tem como ser conferido: conta como
     presente.
@@ -94,7 +108,9 @@ def nome_presente(textos: Iterable[str], nome_paciente: Optional[str]) -> bool:
         casadas = sum(1 for t in alvo if any(identidade_laudo._token_igual(t, p) for p in palavras))
         if casadas >= 2 and casadas / len(alvo) >= FRACAO_NOME:
             return True
-    return any(_grafia_parecida(texto, nome_paciente) for texto in textos)
+    return any(
+        _grafia_parecida(texto, nome_paciente) or _nome_rotulado_do_paciente(texto, nome_paciente) for texto in textos
+    )
 
 
 def cpf_presente(textos: Iterable[str], cpf_paciente: str) -> bool:
@@ -142,7 +158,9 @@ def _diferentes(linhas: list[layout_ocr.LinhaPosicionada], outras_pessoas: Itera
             campo = CAMPO_CPF if trecho else CAMPO_NOME
             trecho = trecho or identidade_laudo.trecho_salvo(pessoa, linha.texto)
             caixa = layout_ocr.caixa_json(layout_ocr.caixa_do_trecho(linha, *trecho) if trecho else linha.caixa)
-            achados.append({"campo": campo, "tipo": DIFERENTE, "pagina": linha.pagina, "caixa": caixa})
+            achados.append(
+                {"campo": campo, "tipo": DIFERENTE, "pagina": linha.pagina, "caixa": caixa, "nome": pessoa.get("nome")}
+            )
     return achados
 
 
@@ -238,7 +256,9 @@ def divergencias(
     outras_pessoas: Optional[Iterable[dict]] = None,
 ) -> list[dict]:
     """
-    Cada página em que o CPF ou o nome não bate: {campo, tipo, pagina, caixas}.
+    Cada página em que o CPF ou o nome não bate: {campo, tipo, pagina, caixas, nome}.
+    `nome` é o da outra pessoa (só em diferente), para a Checagem pôr lado a lado
+    com o do pedido na conferência antes de aprovar.
 
     `inicios_laudo` é a página em que começa o laudo de cada exame da tabela,
     com a caixa (já em fração da página, `layout_ocr.caixa_json`) da linha que
@@ -263,6 +283,7 @@ def divergencias(
             "tipo": tipo,
             "pagina": pagina,
             "caixas": [achado["caixa"]],
+            "nome": achado.get("nome") or None,
         }
         for (campo, tipo, pagina), achado in sorted(
             vistos.items(), key=lambda item: (ordem_campo[item[0][0]], ordem_tipo[item[0][1]], item[0][2])

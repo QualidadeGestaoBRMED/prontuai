@@ -140,7 +140,24 @@ def _detalhe(exame: str, f: dict) -> list[str]:
     return partes
 
 
-def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
+# Avaliação psicológica e psicossocial: o BRNET pede uma e a clínica anexa o laudo da outra (253 documentos de
+# 15/11 a 15/12/2026). Pedida só uma, o resultado do laudo da outra vale para ela, com aviso no detalhe.
+_PAR_PSICO = {"avaliacao_psicologica": "avaliacao_psicossocial", "avaliacao_psicossocial": "avaliacao_psicologica"}
+
+
+def _coluna_lida(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[Any, Optional[str]]:
+    """(valor da conclusão, exame do laudo que o deu quando não é o próprio)."""
+    v = f.get(_COLUNA[exame])
+    par = _PAR_PSICO.get(exame)
+    # Só quando o leitor não achou o laudo do pedido ("ausente", ou "sem_resultado": listado e sem laudo lido); o
+    # resultado da outra também tem que ter sido lido.
+    vazios = (None, "ausente", "sem_resultado")
+    if v in vazios and par and par not in pedidos and f.get(_COLUNA[par]) not in vazios:
+        return f.get(_COLUNA[par]), par
+    return v, None
+
+
+def _situacao(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[str, Optional[str]]:
     """(situação da tela, texto do achado). `sem_resultado` quando o laudo não foi achado ou não tem conclusão."""
     if exame == "urina":
         valores = {k: f.get(f"urina__{k}") for k, _ in _URINA}
@@ -148,7 +165,7 @@ def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
         if alterados:
             return "alterado", ", ".join(alterados)
         return ("normal", None) if any(v == "normal" for v in valores.values()) else ("sem_resultado", None)
-    v = f.get(_COLUNA[exame])
+    v, _ = _coluna_lida(exame, f, pedidos)
     if exame == "rx_torax" and f.get("rx_torax__oit") == "alterado":
         v = "alterado"
     if v in _NORMAL:
@@ -199,6 +216,42 @@ def _opcao_marcada(texto: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+# A célula mostra a opção marcada sem a marca (21/12/2026): "(X) EXAME NORMAL" → "Exame Normal". A marca vem no começo
+# do trecho ou depois do rótulo ("Conclusão: (X) Exame Normal"); "X )" é o "(X)" com o parêntese perdido pelo OCR.
+_MARCA_NA_CELULA = re.compile(r"^(?P<rotulo>[^()\[\]:]{0,40}:\s*)?(?:[\(\[]\s*[Xx]\s*[\)\]]|[Xx]\s*[\)\]])\s*")
+_MINUSCULAS = {"a", "o", "as", "os", "ao", "aos", "à", "às", "de", "da", "do", "das", "dos", "e", "em", "na", "no",
+               "nas", "nos", "com", "sem", "para", "por", "pelo", "pela"}
+
+
+def _texto_da_celula(trecho: str) -> str:
+    """O trecho como a célula mostra: a opção marcada sem a marca e sem o rótulo antes dela ("Conclusão: (X) EXAME
+    NORMAL" → "Exame Normal"; a célula já é a conclusão do laudo). Opção curta (até 4 palavras) sai padronizada:
+    inicial maiúscula em cada palavra, menos as ligações, e sem o ponto final ("(X )Exame normal." → "Exame Normal",
+    "(X) DENTRO DOS PADRÕES DA NORMALIDADE" → "Dentro dos Padrões da Normalidade"). Frase mais longa fica como está
+    escrita, só em caixa normal se vier toda em maiúsculas. Sigla (com ponto, número ou de até duas letras: "A.O.",
+    "OD") fica como está. Sem marca de formulário, ou com resposta Sim/Não, o trecho não muda."""
+    m = _MARCA_NA_CELULA.match(trecho)
+    resto = trecho[m.end():].strip() if m else ""
+    # Resposta "Sim"/"Não" (folha OIT) só diz algo junto da pergunta: fica como está.
+    if not resto or re.match(r"(?i)(?:sim|n[ãa]o)\b", resto):
+        return trecho
+    curta = len(resto.split()) <= 4
+    if curta and not re.search(r"\.\w+\.$", resto):
+        resto = resto.rstrip(" .;")
+    letras = [c for c in resto if c.isalpha()]
+    if curta or (letras and all(c.isupper() for c in letras)):
+        palavras = []
+        for k, p in enumerate(resto.split()):
+            if any(c.isdigit() or c == "." for c in p) or (len(p) <= 2 and p.isupper() and p.lower() not in _MINUSCULAS):
+                palavras.append(p)
+            elif k and p.lower() in _MINUSCULAS:
+                palavras.append(p.lower())
+            else:
+                palavras.append(p[:1].upper() + p[1:].lower())
+        resto = " ".join(palavras)
+    return resto
+
+
 def _normalizar(t: str) -> str:
     t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().upper()
     return re.sub(r"\s+", " ", t).strip()
@@ -237,14 +290,19 @@ def _titulo_de_outro_exame(texto: str, exame: str) -> bool:
 
 
 def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[int],
-            limite: int = LINHAS_DO_LAUDO) -> list[tuple]:
+            limite: int = LINHAS_DO_LAUDO, so_texto: bool = False) -> list[tuple]:
     """As linhas candidatas a conclusão a partir de `i0`: (nível do rótulo, fraca, índice), o menor vence."""
     frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
     candidatas = []
     forte_em = fraco_em = None
     fim = min((i for i in inicios if i > i0), default=len(linhas))
-    for i in range(i0, min(len(linhas), i0 + limite, fim)):
+    # `so_texto`: só linha com texto conta no limite (ver `_conclusao_no_pdf`).
+    com_texto = 0
+    for i in range(i0, min(len(linhas), fim if so_texto else i0 + limite, fim)):
         l = linhas[i]
+        com_texto += bool(re.search(r"[A-Za-zÀ-ú]{2}", l.texto))
+        if so_texto and com_texto > limite:
+            break
         if l.pagina > linhas[i0].pagina + 1:
             break
         t = _normalizar(l.texto).lstrip("-*#•. ")
@@ -285,6 +343,29 @@ def _topo_do_laudo(i0: int, exame: str, linhas: list, outros: Iterable[int]) -> 
     return topo
 
 
+# "LIMA E SENA, no momento está NORMAL a exercer a função" (21/12/2026): a linha do parecer começa no fim do nome do
+# avaliado, que não vai para a célula. Só o nome em maiúsculas antes da vírgula sai; o resto do parecer fica como está
+# ("concluímos que o analisado encontra-se...", que a tela já mostra encurtado).
+# Também o nome em caixa mista, com ou sem vírgula, depois do rótulo e do tratamento ("Síntese: O Sr. Fulano de Tal, se
+# encontra APTO", "Fulano de Tal está apto", "o avaliado Fulano de Tal encontra-se"): na medição de 21/12/2026 ~50
+# pareceres mostravam o nome. Frase sem nome antes do verbo ("conclui-se que o candidato encontra-se") fica inteira.
+_NOME_CAIXA_MISTA = r"[A-ZÀ-Ý][a-zà-ÿ'-]+(?:\s+(?:d[aoe]s?\s+|e\s+)?[A-ZÀ-Ý][a-zà-ÿ'-]+)+"
+_RX_NOME_NO_INICIO = re.compile(
+    r"^(?:[A-ZÀ-Ý][A-Za-zÀ-ÿ ]{0,25}:\s*)?(?:Conclu(?:[íi]mos|i-se) que\s+)?"
+    r"(?:[OoAa]\s+(?:\(a\)\s+)?(?:(?:avaliad|candidat|analisad|examinand|colaborador)\w*(?:\s*\(a\))?,?\s+)?)?"
+    r"(?:Sr[aª]?\.?\s+)?"
+    rf"(?:[A-ZÀ-Ý][A-ZÀ-Ý .'-]{{2,60}},|{_NOME_CAIXA_MISTA},?)\s*"
+    r"(?=(?i:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se|foi considerad|tem sido)\b)")
+
+
+def _sem_sujeito(trecho: str) -> str:
+    m = _RX_NOME_NO_INICIO.match(trecho)
+    if not m:
+        return trecho
+    resto = trecho[m.end():]
+    return resto[:1].upper() + resto[1:]
+
+
 def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
                       inicios: Iterable[int] = (), exame: str = "") -> tuple[Optional[dict], Optional[str]]:
     """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
@@ -321,6 +402,14 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
             candidatas = achadas
         if candidatas and min(candidatas)[0] == 0:
             break
+    if not candidatas and exame == "audiometria":
+        # A grade do audiograma (eixo, frequências, limiares) são centenas de números soltos, e a conclusão na página
+        # seguinte ficava além das linhas do laudo (Cisviver, 21/12/2026): conta só linha com texto. Só na audiometria
+        # e sem frase achada: no RX e na espirometria a busca mais longa pegava a legenda da OIT e a página seguinte.
+        for i0 in starts:
+            candidatas = _buscar(situacao, exame, i0, linhas, inicios, so_texto=True)
+            if candidatas:
+                break
     if not candidatas:
         # Sem frase daí para baixo: o nome achado pode estar no pé do laudo ("LOGOAUDIOMETRIA*" embaixo do
         # "Diagnóstico audiológico" da Salud). Busca do topo da página até ele, depois do laudo de outro exame.
@@ -392,9 +481,11 @@ def _limiares(tabelas: list, por_indice: dict) -> list[dict[str, Any]]:
 
 def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias: Optional[list[dict]] = None,
                 linhas: Optional[list] = None, paginas_lista: Optional[set[int]] = None,
-                inicios: Iterable[int] = ()) -> list[dict[str, Any]]:
-    situacao, achado = _situacao(exame, f)
+                inicios: Iterable[int] = (), pedidos: Iterable[str] = ()) -> list[dict[str, Any]]:
+    situacao, achado = _situacao(exame, f, pedidos)
     detalhe = _detalhe(exame, f)
+    if exame in _PAR_PSICO and (do_par := _coluna_lida(exame, f, pedidos)[1]):
+        detalhe.append(f"Lido no laudo de {EXAMES[do_par].lower()}")
     texto = None
     if situacao == "alterado":
         # O texto dos Pontos de atenção do médico ("perda neurossensorial, grau leve, orelha direita").
@@ -412,9 +503,10 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
                                             exame)
     if trecho and situacao == "normal":
         # O valor do laudo normal é a frase dele, que leva ao PDF como o número do laboratório.
-        texto = trecho
+        texto = _texto_da_celula(
+            _sem_sujeito(trecho) if exame in ("avaliacao_psicologica", "avaliacao_psicossocial") else trecho)
     elif trecho and situacao == "alterado":
-        detalhe = [f"No laudo: \u201c{trecho}\u201d", *detalhe]
+        detalhe = [f"No laudo: \u201c{_texto_da_celula(trecho)}\u201d", *detalhe]
     parametros = [{
         "chave": f"laudo_{exame}", "nome": "Conclusão do laudo", "unidade": "", "valor": None,
         "valor_texto": texto, "referencia": "", "situacao": situacao, "localizacao": localizacao,
@@ -429,6 +521,18 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
             "detalhe": f"{erros} erros nas pranchas" if erros else CONCLUSAO_ESCRITA,
         })
     return parametros
+
+
+# A 1B do RX OIT lida na imagem do PDF no processamento (marca_oit_imagem, 21/12/2026): o OCR perdeu a caixa
+# marcada. O aviso diz ao revisor de onde veio a leitura.
+MARCA_OIT_NA_IMAGEM = "Marca da 1B lida na imagem do PDF"
+
+
+def _oit_pela_imagem(markdown: str, layout: Optional[dict], f: dict) -> bool:
+    from app.services import marca_oit_imagem
+    from app.services.conduta.leitores import qual_rx
+    marca = marca_oit_imagem.resultado(layout)
+    return bool(marca) and f.get("rx_torax__oit") == marca and qual_rx.ler(markdown).get("rx_torax_oit") == "ilegivel"
 
 
 def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]] = None,
@@ -462,9 +566,13 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     itens: list[dict[str, Any]] = []
     for nome, exame in alvos:
         parametros = _parametros(exame, f, laudo_medico, (ocorrencias or {}).get(nome), linhas, paginas_lista,
-                                 inicios)
+                                 inicios, vistos)
         if exame == "audiometria":
             parametros += _limiares(la.ler(markdown, linhas), por_indice)
+        if exame == "rx_torax" and _oit_pela_imagem(markdown, layout, f):
+            p = parametros[0]
+            p["detalhe"] = (MARCA_OIT_NA_IMAGEM if p["detalhe"] == CONCLUSAO_ESCRITA
+                            else f"{p['detalhe']}; {MARCA_OIT_NA_IMAGEM}")
         if itens and itens[-1]["exame"] == nome:
             itens[-1]["parametros"].extend(parametros)
         else:
