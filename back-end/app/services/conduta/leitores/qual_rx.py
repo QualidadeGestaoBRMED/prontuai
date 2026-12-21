@@ -144,7 +144,8 @@ def _janelas(linhas: list[str], exame: str) -> list[list[str]]:
     return out
 
 
-_OIT_NORMAL = re.compile(r"RADIOGRAFIA NORMAL[\s:.\-?]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
+# "1B RADIOLOGIA NORMAL" (21/12/2026): o mesmo formulário com outro rótulo, de algumas clínicas.
+_OIT_NORMAL = re.compile(r"RADIO(?:GRAFIA|LOGIA) NORMAL[\s:.\-?]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
 # A marca da 1B como o OCR entrega (09/12/2026): "(X) SIM", "[X] SIM", "X ) SIM" (parêntese perdido) e "X SIM
 # (FINALIZAR...)" com o X numa linha e o SIM na seguinte. O X solto só vale colado na opção.
 _MARCA = r"(?:[(\[]\s*X\s*[)\]]?|(?<![A-Z0-9(\[])X\s*[)\]]|(?<![A-Z0-9(\[/])X(?=\s+(?:SIM|NAO)\b))"

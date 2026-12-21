@@ -89,3 +89,14 @@ def test_laudo_da_coluna_na_mesma_linha_nao_entra_no_torax():
              "OSTEOFITOS MARGINAIS DIFUSOS NOS CORPOS LOMBARES.\nDR [NOME] CRM 0000\n")
     r = qual_rx.ler(texto)
     assert r["rx_torax_laudo"] == "descritivo" and r["rx_torax_achados"] == "" and r["rx_torax"] == "normal"
+
+
+# --- Marca da 1B perdida por formato (21/12/2026): conferidos na imagem de 30 PDFs de 15/11 a 15/12 ----------------
+
+@pytest.mark.parametrize("b1, esperado", [
+    # "RADIOLOGIA NORMAL" no lugar de "RADIOGRAFIA NORMAL"
+    ("1B RADIOLOGIA NORMAL: 1 2 3 4 COMENTARIO: X SIM (FINALIZAR A LEITURA) NAO (PASSE PARA A SECAO 2)", "normal"),
+])
+def test_marca_da_1b_em_outros_formatos(b1, esperado):
+    assert _rx(b1 + "\n2A ALGUMA ANORMALIDADE DE PARENQUIMA CONSISTENTE COM PNEUMOCONIOSE:")["oit"] == esperado
+
