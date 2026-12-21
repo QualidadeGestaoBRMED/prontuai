@@ -118,6 +118,19 @@ def test_nome_desfigurado_pelo_ocr_conta_pela_grafia():
     )
 
 
+def test_nome_abreviado_no_rotulo_e_o_paciente():
+    """21/12/2026: "Nome: Marcos A L Pinheiro" dava "laudo sem o nome". É o paciente pela mesma regra que não o
+    acusa de outra pessoa (primeiro nome e sobrenome iguais)."""
+    paciente = "Fulano Beltrano Ciclano de Tal"
+    assert divergencia_pagina.nome_presente(["Nome: Fulano B C de Tal"], paciente)
+    assert divergencia_pagina.nome_presente(["Paciente: FULANO B. C. TAL"], paciente)
+    # Outro nome, mesmo rotulado, continua ausente; e o nome solto, sem rótulo, não conta por esta regra.
+    assert not divergencia_pagina.nome_presente(["Nome: Cicrano Souza Lima"], paciente)
+    assert not divergencia_pagina.nome_presente(["Fulano B Tal"], paciente)
+    # Só o primeiro nome não basta.
+    assert not divergencia_pagina.nome_presente(["Nome: Fulano"], paciente)
+
+
 def test_nome_espalhado_em_campos_da_espirometria():
     # Impressão do espirômetro: sobrenome e nome em campos separados, a algumas linhas um do outro.
     linhas = ["Resultados de Teste de Funções pulmonares", "Sobrenome", "DE TAL", "Sexo", "Masculino", "Nome", "FULANO"]
