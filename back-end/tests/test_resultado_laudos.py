@@ -348,3 +348,22 @@ def test_psicologica_nao_esta_apto_e_desfavoravel(linha):
 def test_paragrafo_de_formulario_nao_decide(paragrafo):
     from app.services.conduta.leitores import qual_psico
     assert qual_psico._resultado_paragrafo(paragrafo) is None
+
+
+def test_psicossocial_lida_no_laudo_de_psicologica():
+    """O BRNET pede uma e a clínica anexa o laudo da outra (253 documentos de 15/11 a 15/12/2026)."""
+    f = {"avaliacao_psicossocial__resultado": "ausente", "avaliacao_psicologica__resultado": "favoravel"}
+    assert rl._situacao("avaliacao_psicossocial", f, {"avaliacao_psicossocial"})[0] == "normal"
+    # Listada no ASO e sem laudo lido também.
+    assert rl._situacao("avaliacao_psicossocial", {**f, "avaliacao_psicossocial__resultado": "sem_resultado"},
+                        {"avaliacao_psicossocial"})[0] == "normal"
+    # Pedidas as duas, cada uma fica com o próprio laudo.
+    assert rl._situacao("avaliacao_psicossocial", f, {"avaliacao_psicossocial", "avaliacao_psicologica"})[0] \
+        == "sem_resultado"
+    # As duas sem leitura: nada a trocar.
+    assert rl._situacao("avaliacao_psicossocial", {"avaliacao_psicossocial__resultado": "sem_resultado",
+                                                   "avaliacao_psicologica__resultado": "sem_resultado"},
+                        {"avaliacao_psicossocial"})[0] == "sem_resultado"
+    itens = rl.avaliar(_PSICO_PARAGRAFO, ["AVALIAÇÃO PSICOSSOCIAL"])
+    p = itens[0]["parametros"][0]
+    assert (p["situacao"], p["detalhe"]) == ("normal", "Lido no laudo de avaliação psicológica")

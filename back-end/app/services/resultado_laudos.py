@@ -140,7 +140,24 @@ def _detalhe(exame: str, f: dict) -> list[str]:
     return partes
 
 
-def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
+# Avaliação psicológica e psicossocial: o BRNET pede uma e a clínica anexa o laudo da outra (253 documentos de
+# 15/11 a 15/12/2026). Pedida só uma, o resultado do laudo da outra vale para ela, com aviso no detalhe.
+_PAR_PSICO = {"avaliacao_psicologica": "avaliacao_psicossocial", "avaliacao_psicossocial": "avaliacao_psicologica"}
+
+
+def _coluna_lida(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[Any, Optional[str]]:
+    """(valor da conclusão, exame do laudo que o deu quando não é o próprio)."""
+    v = f.get(_COLUNA[exame])
+    par = _PAR_PSICO.get(exame)
+    # Só quando o leitor não achou o laudo do pedido ("ausente", ou "sem_resultado": listado e sem laudo lido); o
+    # resultado da outra também tem que ter sido lido.
+    vazios = (None, "ausente", "sem_resultado")
+    if v in vazios and par and par not in pedidos and f.get(_COLUNA[par]) not in vazios:
+        return f.get(_COLUNA[par]), par
+    return v, None
+
+
+def _situacao(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[str, Optional[str]]:
     """(situação da tela, texto do achado). `sem_resultado` quando o laudo não foi achado ou não tem conclusão."""
     if exame == "urina":
         valores = {k: f.get(f"urina__{k}") for k, _ in _URINA}
@@ -148,7 +165,7 @@ def _situacao(exame: str, f: dict) -> tuple[str, Optional[str]]:
         if alterados:
             return "alterado", ", ".join(alterados)
         return ("normal", None) if any(v == "normal" for v in valores.values()) else ("sem_resultado", None)
-    v = f.get(_COLUNA[exame])
+    v, _ = _coluna_lida(exame, f, pedidos)
     if exame == "rx_torax" and f.get("rx_torax__oit") == "alterado":
         v = "alterado"
     if v in _NORMAL:
@@ -420,9 +437,11 @@ def _limiares(tabelas: list, por_indice: dict) -> list[dict[str, Any]]:
 
 def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias: Optional[list[dict]] = None,
                 linhas: Optional[list] = None, paginas_lista: Optional[set[int]] = None,
-                inicios: Iterable[int] = ()) -> list[dict[str, Any]]:
-    situacao, achado = _situacao(exame, f)
+                inicios: Iterable[int] = (), pedidos: Iterable[str] = ()) -> list[dict[str, Any]]:
+    situacao, achado = _situacao(exame, f, pedidos)
     detalhe = _detalhe(exame, f)
+    if exame in _PAR_PSICO and (do_par := _coluna_lida(exame, f, pedidos)[1]):
+        detalhe.append(f"Lido no laudo de {EXAMES[do_par].lower()}")
     texto = None
     if situacao == "alterado":
         # O texto dos Pontos de atenção do médico ("perda neurossensorial, grau leve, orelha direita").
@@ -490,7 +509,7 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     itens: list[dict[str, Any]] = []
     for nome, exame in alvos:
         parametros = _parametros(exame, f, laudo_medico, (ocorrencias or {}).get(nome), linhas, paginas_lista,
-                                 inicios)
+                                 inicios, vistos)
         if exame == "audiometria":
             parametros += _limiares(la.ler(markdown, linhas), por_indice)
         if itens and itens[-1]["exame"] == nome:
