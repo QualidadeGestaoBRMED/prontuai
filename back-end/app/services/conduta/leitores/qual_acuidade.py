@@ -85,7 +85,10 @@ _AV_ALT = re.compile(r"ANORMAL|ALTERAD|NECESSITA DE AVALIACAO|RECOMENDA\w* (?:A 
                      r"|BAIXA (?:DA )?ACUIDADE|INSATISFATORIA|DEFICIT VISUAL|AMBLIOPIA")
 _AV_NORMAL = re.compile(r"LAUDO NORMAL|EXAME NORMAL|ACUIDADE (?:VISUAL )?(?:NORMAL|DENTRO|SATISFATORIA)|VISAO NORMAL"
                         r"|DENTRO DOS? (?:LIMITES|PADROES|PARAMETROS)|DENTRO DA NORMALIDADE|BOA VISAO|SATISFATORIA|^NORMAL\.?$"
-                        r"|^\(X\) ?NORMAL|RESULTADO:? NORMAL|CONCLUSAO:? NORMAL")
+                        r"|^\(X\) ?NORMAL|RESULTADO:? NORMAL|CONCLUSAO:? NORMAL"
+                        # "Impressão ao exame oftalmológico:" / "Sem anormalidades"; "XNORMAL" com a marca colada
+                        # (21/12/2026).
+                        r"|^\W*SEM ANORMALIDADES?\b|^X ?NORMAL\.?$")
 _NEGACAO = re.compile(r"\b(?:AUSENCIA DE|SEM|NAO HA|NAO APRESENTA|NAO SE OBSERVA|NEGA)\b[^.;]{0,60}")
 _LEGENDA = re.compile(r"BOA VISAO|RECOMENDA-?SE|MONOCULAR|20\s*/\s*\d{2,3}\s*,\s*(?:20\s*/|J\d)")
 _RELATO = re.compile(r"ACUIDADE VISUAL[^.]{0,80}?(?<![\d/])20\s*/\s*\d{2,3}")

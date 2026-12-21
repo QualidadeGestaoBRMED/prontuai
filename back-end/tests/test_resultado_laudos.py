@@ -445,3 +445,10 @@ def test_audiometria_frases_da_conclusao(frase, esperado):
 def test_odonto_formatos_sem_leitura(texto, apto):
     from app.services.conduta.leitores import qual_odonto
     assert qual_odonto.ler(texto)["odonto"] == apto
+
+
+@pytest.mark.parametrize("linha", ["Sem anormalidades", "XNORMAL"])
+def test_acuidade_conclusao_sem_anormalidades(linha):
+    from app.services.conduta.leitores import qual_acuidade
+    texto = f"## ACUIDADE VISUAL\nOD 20/20 OE 20/20\nImpressão ao exame oftalmológico:\n{linha}\n"
+    assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
