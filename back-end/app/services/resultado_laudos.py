@@ -237,14 +237,19 @@ def _titulo_de_outro_exame(texto: str, exame: str) -> bool:
 
 
 def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[int],
-            limite: int = LINHAS_DO_LAUDO) -> list[tuple]:
+            limite: int = LINHAS_DO_LAUDO, so_texto: bool = False) -> list[tuple]:
     """As linhas candidatas a conclusão a partir de `i0`: (nível do rótulo, fraca, índice), o menor vence."""
     frase = _FRASE_ALTERADO if situacao == "alterado" else _FRASE_NORMAL
     candidatas = []
     forte_em = fraco_em = None
     fim = min((i for i in inicios if i > i0), default=len(linhas))
-    for i in range(i0, min(len(linhas), i0 + limite, fim)):
+    # `so_texto`: só linha com texto conta no limite (ver `_conclusao_no_pdf`).
+    com_texto = 0
+    for i in range(i0, min(len(linhas), fim if so_texto else i0 + limite, fim)):
         l = linhas[i]
+        com_texto += bool(re.search(r"[A-Za-zÀ-ú]{2}", l.texto))
+        if so_texto and com_texto > limite:
+            break
         if l.pagina > linhas[i0].pagina + 1:
             break
         t = _normalizar(l.texto).lstrip("-*#•. ")
@@ -336,6 +341,14 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
             candidatas = achadas
         if candidatas and min(candidatas)[0] == 0:
             break
+    if not candidatas and exame == "audiometria":
+        # A grade do audiograma (eixo, frequências, limiares) são centenas de números soltos, e a conclusão na página
+        # seguinte ficava além das linhas do laudo (Cisviver, 21/12/2026): conta só linha com texto. Só na audiometria
+        # e sem frase achada: no RX e na espirometria a busca mais longa pegava a legenda da OIT e a página seguinte.
+        for i0 in starts:
+            candidatas = _buscar(situacao, exame, i0, linhas, inicios, so_texto=True)
+            if candidatas:
+                break
     if not candidatas:
         # Sem frase daí para baixo: o nome achado pode estar no pé do laudo ("LOGOAUDIOMETRIA*" embaixo do
         # "Diagnóstico audiológico" da Salud). Busca do topo da página até ele, depois do laudo de outro exame.

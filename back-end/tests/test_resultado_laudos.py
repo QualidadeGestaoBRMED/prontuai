@@ -296,3 +296,14 @@ def test_parecer_sem_o_nome_do_avaliado():
     assert rl._sem_sujeito(frase) == frase
 
 
+def test_audiometria_conclusao_depois_da_grade():
+    """Cisviver (21/12/2026): a grade do audiograma solta centenas de números e a conclusão na página seguinte ficava
+    fora da janela de 200 linhas do leitor e de 120 do clique."""
+    from app.services.conduta.leitores import qual_audiometria
+    grade = [str(n) for n in range(250)]
+    texto = "\n".join(["## AUDIOMETRIA TONAL OCUPACIONAL", "Orelha Direita", "Limiar", *grade, "<!-- pagina 8 -->",
+                       "Conclusão", "Perda auditiva sensorioneural bilateralmente"])
+    assert qual_audiometria.ler(texto)["audiometria"] == "alterado"
+    linhas = _linhas(["AUDIOMETRIA TONAL OCUPACIONAL", *grade, "Conclusão", "Perda auditiva sensorioneural bilateralmente"])
+    loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set(), exame="audiometria")
+    assert trecho == "Perda auditiva sensorioneural bilateralmente"

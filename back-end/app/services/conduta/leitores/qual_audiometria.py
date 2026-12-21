@@ -167,9 +167,15 @@ def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
     for i in range(len(linhas)):
         if not _eh_titulo(linhas, i):
             continue
-        fim = min(len(linhas), i + MAX_LINHAS)
-        for j in range(i + 1, fim):
+        # Só linha com texto conta no limite: a grade do audiograma solta centenas de números soltos (eixo, frequências,
+        # limiares) e a conclusão na página seguinte ficava fora da janela (Cisviver, 21/12/2026).
+        fim, com_texto = len(linhas), 0
+        for j in range(i + 1, len(linhas)):
             if len(linhas[j]) <= 90 and _FIM_JANELA.search(linhas[j]) and not _TITULO.search(linhas[j]):
+                fim = j
+                break
+            com_texto += bool(re.search(r"[A-Z]{2}", linhas[j]))
+            if com_texto >= MAX_LINHAS:
                 fim = j
                 break
         if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i + 1, fim)):
