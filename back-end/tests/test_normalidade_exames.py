@@ -1426,3 +1426,49 @@ def test_anti_hbs_numero_ou_reagente(texto, esperado, situacao):
     assert (l.valor_texto, ne.classificar(l)) == (esperado, situacao)
 
 
+def test_parasitologico_achado_antes_da_referencia():
+    """Med Bretas (21/12/2026): o OCR põe "Cistos de Endolimax nana" e depois o "Negativo" da referência."""
+    texto = ("EPF Parasitológico de Fezes\nMaterial biológico: Fezes\nMétodo: Hoffman, Baerman, Willis & Faust,\n"
+             "Resultado:\nValores de Referência\nCistos de Endolimax nana\nNegativo\nLiberado Eletronicamente por\n")
+    l = ne.ler_valores(texto)["parasitologico"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Cistos de Endolimax nana", ne.ALTERADO)
+
+
+@pytest.mark.parametrize("texto", [
+    "PARASITOLOGICO DE FEZES\nMATERIAL FEZES\nRESULTADO NAO FORAM OBSERVADOS CISTOS E/OU TROFOZOITOS DE PROTOZOARIOS.\n"
+    "NAO FORAM OBSERVADOS LARVAS E/OU OVOS DE HELMINTOS.\n",
+    "PARASITOLOGICO\nVALOR DE REFERENCIA RESULTADO NEGATIVO NEGATIVO\nCONSIDERAR RESULTADOS NEGATIVOS COMO A NAO "
+    "VISUALIZACAO DE OVOS OU LARVAS DE HELMINTOS, CISTOS E TROFOZOITOS DE PROTOZOARIOS NA AMOSTRA.\n",
+    "PARASITOLOGICO DE FEZES\nMATERIAL FEZES\nPROTOZOARIOS NEGATIVO\nHELMINTOS NEGATIVO\n",
+    "PARASITOLOGICO DE FEZES\nRESULTADO EXAME MICROSCOPICO DAS FEZES\nPROTOZOARIOS NAO FORAM VISTOS.\n",
+    "PARASITOLOGICO DE FEZES NEGATIVO PARA OVOS, CISTOS E LARVAS NA AMOSTRA ANALISADA.\nMATERIAL FEZES METODO HPJ\n",
+])
+def test_parasitologico_negativo(texto):
+    l = ne.ler_valores(texto)["parasitologico"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Negativo", ne.NORMAL)
+
+
+def test_coprocultura_negativa_e_lista_do_aso_nao_conta():
+    texto = ("Exames: COPROCULTURA PARASITOLOGICO DE FEZES ROMBERG NEGATIVO\n"
+             "Cultura de Fezes (Coprocultura)\nMaterial biológico: Fezes\nConclusão:\nValores de Referência\n"
+             "Cultura Negativa\nCultura Negativa\n")
+    l = ne.ler_valores(texto)["coprocultura"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Negativo", ne.NORMAL)
+    assert l.valor_em[0] > texto.upper().index("CULTURA DE FEZES") - 5
+
+
+@pytest.mark.parametrize("exame, chaves", [
+    ("AVALIAÇÃO LABORATORIAL", ne._TOXICOLOGICO), ("HEPATITE B ANTI-HBS", ("anti_hbs",)), ("HBSAG", ("hbsag",)),
+    ("HEPATITE C- ANTI HCV", ("anti_hcv",)), ("COPROCULTURA", ("coprocultura",)),
+    ("PARASITOLÓGICO DE FEZES", ("parasitologico",)), ("PESQUISA DE SANGUE OCULTO NAS FEZES", ("sangue_oculto",)),
+])
+def test_exames_novos_do_brnet(exame, chaves):
+    assert ne.parametros_do_exame(exame) == chaves
+
+
+@pytest.mark.parametrize("texto", [
+    "COPROCULTURA\nMETODO\nRESULTADO\nAUSENCIA DE PATOGENOS\nCULTIVO EM MEIOS ESPECIFICOS\n",
+    "COPROCULTURA NEGATIVO PESQUISA DE SALMONELLA SP NEGATIVO PESQUISA DE SHIGELLA BOYDII NEGATIVO\nMATERIAL FEZES\n",
+])
+def test_coprocultura_negativa_por_extenso(texto):
+    assert ne.ler_valores(texto)["coprocultura"].valor_texto == "Negativo"

@@ -255,6 +255,14 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
               ("ANTICORPOS ANTI-HBS", "ANTICORPOS ANTI HBS", "ANTI-HBS", "ANTI HBS",
                "ANTICORPO CONTRA ANTIGENO DE SUPERFICIE"),
               leitor="anti_hbs", normal_sem_numero=("Reagente",), plausivel=(0, 100000)),
+    # Fezes: o resultado é o achado escrito ("Cistos de Endolimax nana", "Cultura negativa"); o "Negativo" que vem
+    # depois dele é a referência (Med Bretas, 21/12/2026).
+    Parametro("coprocultura", "Coprocultura", "", ("COPROCULTURA", "CULTURA DE FEZES", "CULTURA DAS FEZES"),
+              qualitativo=True, normal_texto="Negativo", leitor="fezes"),
+    Parametro("parasitologico", "Parasitológico de fezes", "",
+              ("PARASITOLOGICO DE FEZES", "PROTOPARASITOLOGICO DE FEZES", "EXAME PARASITOLOGICO", "PROTOPARASITOLOGICO",
+               "PARASITOLOGICO"),
+              qualitativo=True, normal_texto="Negativo", leitor="fezes"),
     # --- Resto do hemograma. Opcionais: só entram na tela quando lidos. ---
     Parametro("eritrocitos", "Eritrócitos", "milhões/mm³",
               ("ERITROCITOS", "HEMACIAS", "GLOBULOS VERMELHOS"),
@@ -394,6 +402,8 @@ _EXAME_PARAMETROS: tuple[tuple[re.Pattern, tuple[str, ...]], ...] = (
     (re.compile(r"\bANTI ?HBS\b|ANTICORPO\w* CONTRA (?:O )?ANTIGENO DE SUPERFICIE"), ("anti_hbs",)),
     (re.compile(r"\bHBS ?AG\b|ANTIGENO DE SUPERFICIE|ANTIGENO AUSTRALIA"), ("hbsag",)),
     (re.compile(r"\bANTI ?HCV\b|\bHEPATITE C\b"), ("anti_hcv",)),
+    (re.compile(r"\bCOPROCULTURA\b|\bCULTURA D[AE]S? FEZES\b"), ("coprocultura",)),
+    (re.compile(r"\bPARASITOLOG|\bPROTOPARASITOLOG|\bEPF\b"), ("parasitologico",)),
 )
 
 _DATA = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
@@ -2211,7 +2221,73 @@ def _ler_anti_hbs(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Le
     return melhor
 
 
-_LEITORES = {"anti_hbs": _ler_anti_hbs}
+# Parasita pelo gênero: o laudo escreve o achado ("Cistos de Endolimax nana", "Ovos de Ascaris lumbricoides").
+_GENEROS_PARASITA = (r"ENDOLIMAX|ENTAMOEBA|GIARDIA|IODAMOEBA|BLASTOCYSTIS|ASCARIS|TRICHURIS|ANCILOSTOM\w*|ANCYLOSTOM\w*"
+                     r"|NECATOR|STRONGYLOIDES|ENTEROBIUS|SCHISTOSOMA|TAENIA|HYMENOLEPIS|CHILOMASTIX|CRYPTOSPORIDIUM"
+                     r"|C?Y?ISOSPORA|BALANTIDIUM|DIENTAMOEBA|TRICHOMONAS|FASCIOLA")
+_RX_ACHADO_PARASITA = re.compile(rf"(?:\b(?:CISTOS?|OVOS?|LARVAS?|TROFOZOITOS?|OOCISTOS?)\s+(?:DE\s+)?)?\b(?:{_GENEROS_PARASITA})\b"
+                                 r"(?:\s+(?!SP\b|SPP\b|NEGATIV|POSITIV|AUSENTE|NAO\b|LIBERADO|NOTA\b|METODO|MATERIAL)[A-Z]{3,})?")
+_RX_ACHADO_BACTERIA = re.compile(r"\bCULTURA POSITIVA\b|(?<!NAO )\bHOUVE (?:CRESCIMENTO|DESENVOLVIMENTO) DE (?!MICRO)"
+                                 r"|\b(?:SALMONELLA|SHIGELLA|ESCHERICHIA COLI|E\.? ?COLI|CAMPYLOBACTER|YERSINIA|VIBRIO"
+                                 r"|AEROMONAS|PLESIOMONAS)\b[^.]{0,30}?\b(?:ISOLAD\w*|POSITIV[OA]|PRESENTE)\b"
+                                 r"|\bISOLAD[OA]S?\W+(?:SALMONELLA|SHIGELLA|ESCHERICHIA|E\.? ?COLI|CAMPYLOBACTER|YERSINIA)")
+# Negação ou texto de método antes do achado, na mesma frase: "NÃO FORAM OBSERVADOS", "PESQUISA DE", "INDICADOS PARA".
+_RX_NEGA_ACHADO = re.compile(r"\bNAO\b|AUSENCIA|PESQUISA|PESQUISAD|DETECTA|INDICAD|SENSIBILIDADE|VISUALIZACAO|FALSO")
+_RX_FEZES_NEGATIVO = re.compile(
+    r"\bCULTURA NEGATIVA\b|\bNEGATIV[OA]\b|\bNAO (?:HOUVE|FORAM|SE)\W+(?:\w+\W+){0,2}?(?:CRESCIMENTO|DESENVOLVIMENTO|OBSERVAD"
+    r"|ENCONTRAD|VISUALIZAD|VIST|ISOLAD|DETECTAD)\w*[^.]{0,90}|\bAUSENCIA DE (?:CRESCIMENTO|OVOS|CISTOS|PARASIT|HELMINT|PROTOZO"
+    r"|BACTERIAS?|PATOGENOS|ENTEROPATOGENOS|MICRO ?-?ORGANISMOS)[^.]{0,60}|\b(?:PROTOZOARIOS|HELMINTOS) AUSENTES\b")
+# O bloco tem de ser do laboratório (a lista de exames do ASO não tem nada disso).
+_RX_CONTEXTO_LAB = re.compile(r"RESULTADO|METODO|MATERIAL|CONCLUSAO|AMOSTRA|MICRO ?-?ORGANISMO|PROTOZOARIOS|HELMINTOS"
+                              r"|REFERENCIA|ISOLADO")
+
+
+def _texto_do_achado(t: str) -> str:
+    """"CISTOS DE ENDOLIMAX NANA" → "Cistos de Endolimax nana"."""
+    palavras = t.lower().split()
+    saida = [w.capitalize() if re.fullmatch(_GENEROS_PARASITA, w.upper()) else w for w in palavras]
+    texto = " ".join(saida)
+    return texto[:1].upper() + texto[1:]
+
+
+def _achados_fezes(p: Parametro, bloco: str) -> list[re.Match]:
+    rx = _RX_ACHADO_PARASITA if p.chave == "parasitologico" else _RX_ACHADO_BACTERIA
+    out = []
+    for a in rx.finditer(bloco):
+        frase = bloco[max(0, a.start() - 60):a.start()].rsplit(".", 1)[-1]
+        if _RX_NEGA_ACHADO.search(frase):
+            continue
+        # "GIARDIA LAMBLIA NEGATIVO" (pesquisa por espécie) é negativo; "CISTOS DE ... NEGATIVO" é achado e referência.
+        if (p.chave == "parasitologico" and not re.match(r"CISTO|OVO|LARVA|TROFO|OOCISTO", a.group(0))
+                and re.match(r"\W*(?:NEGATIV|AUSENTE)", bloco[a.end():])):
+            continue
+        out.append(a)
+    return out
+
+
+def _ler_fezes(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura]:
+    """Coprocultura e parasitológico: o achado escrito no laudo é alterado; sem achado, o negativo escrito. Com mais de
+    um laudo no documento, vale o alterado (liberar errado é pior que revisar)."""
+    negativo: Optional[Leitura] = None
+    for m in _nomes_no_texto(p.chave, norm):
+        ini = m.end()
+        bloco = _bloco(p, norm, ini, fronteiras, 450)
+        achados = _achados_fezes(p, bloco)
+        if achados:
+            textos = list(dict.fromkeys(_texto_do_achado(a.group(0)) for a in achados))
+            a = achados[0]
+            return Leitura(p.chave, p.nome, p.unidade, None, "; ".join(textos[:2]), m.span(),
+                           (ini + a.start(), ini + a.end()), referencia_texto=_referencia_qualitativa(bloco))
+        if negativo is None:
+            n = _RX_FEZES_NEGATIVO.search(bloco)
+            # O contexto pode vir depois ("COPROCULTURA NEGATIVO PESQUISA DE SALMONELLA SP NEGATIVO ... MATERIAL FEZES").
+            if n and _RX_CONTEXTO_LAB.search(bloco):
+                negativo = Leitura(p.chave, p.nome, p.unidade, None, "Negativo", m.span(), (ini + n.start(), ini + n.end()),
+                                   referencia_texto=_referencia_qualitativa(bloco))
+    return negativo
+
+
+_LEITORES = {"anti_hbs": _ler_anti_hbs, "fezes": _ler_fezes}
 
 
 # Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
