@@ -310,8 +310,16 @@ def _topo_do_laudo(i0: int, exame: str, linhas: list, outros: Iterable[int]) -> 
 # "LIMA E SENA, no momento está NORMAL a exercer a função" (21/12/2026): a linha do parecer começa no fim do nome do
 # avaliado, que não vai para a célula. Só o nome em maiúsculas antes da vírgula sai; o resto do parecer fica como está
 # ("concluímos que o analisado encontra-se...", que a tela já mostra encurtado).
-_RX_NOME_NO_INICIO = re.compile(r"^[A-ZÀ-Ý][A-ZÀ-Ý .'-]{2,60},\s*"
-                                r"(?=(?:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se)\b)")
+# Também o nome em caixa mista, com ou sem vírgula, depois do rótulo e do tratamento ("Síntese: O Sr. Fulano de Tal, se
+# encontra APTO", "Fulano de Tal está apto", "o avaliado Fulano de Tal encontra-se"): na medição de 21/12/2026 ~50
+# pareceres mostravam o nome. Frase sem nome antes do verbo ("conclui-se que o candidato encontra-se") fica inteira.
+_NOME_CAIXA_MISTA = r"[A-ZÀ-Ý][a-zà-ÿ'-]+(?:\s+(?:d[aoe]s?\s+|e\s+)?[A-ZÀ-Ý][a-zà-ÿ'-]+)+"
+_RX_NOME_NO_INICIO = re.compile(
+    r"^(?:[A-ZÀ-Ý][A-Za-zÀ-ÿ ]{0,25}:\s*)?(?:Conclu(?:[íi]mos|i-se) que\s+)?"
+    r"(?:[OoAa]\s+(?:\(a\)\s+)?(?:(?:avaliad|candidat|analisad|examinand|colaborador)\w*(?:\s*\(a\))?,?\s+)?)?"
+    r"(?:Sr[aª]?\.?\s+)?"
+    rf"(?:[A-ZÀ-Ý][A-ZÀ-Ý .'-]{{2,60}},|{_NOME_CAIXA_MISTA},?)\s*"
+    r"(?=(?i:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se|foi considerad|tem sido)\b)")
 
 
 def _sem_sujeito(trecho: str) -> str:

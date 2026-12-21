@@ -296,6 +296,20 @@ def test_parecer_sem_o_nome_do_avaliado():
     assert rl._sem_sujeito(frase) == frase
 
 
+@pytest.mark.parametrize("frase, esperado", [
+    ("Síntese: O Sr. Fulano Ficticio Gomes, se encontra APTO para a função", "Se encontra APTO para a função"),
+    ("Síntese: O examinando, Sr. Fulano de Tal se encontra apto", "Se encontra apto"),
+    ("Fulano do Nascimento de Tal está apto a realizar suas tarefas.", "Está apto a realizar suas tarefas."),
+    ("Concluímos que Fulano de Tal está atualmente Apto", "Está atualmente Apto"),
+    ("o avaliado Fulano de Tal encontra-se apto", "Encontra-se apto"),
+    ("Conclui-se que o candidato encontra-se apto", "Conclui-se que o candidato encontra-se apto"),
+    ("Apto para Função do Ponto de Vista Psicológico", "Apto para Função do Ponto de Vista Psicológico"),
+])
+def test_parecer_sem_o_nome_em_caixa_mista(frase, esperado):
+    """~50 pareceres mostravam o nome do avaliado na célula (medição de 21/12/2026)."""
+    assert rl._sem_sujeito(frase) == esperado
+
+
 def test_audiometria_conclusao_depois_da_grade():
     """Cisviver (21/12/2026): a grade do audiograma solta centenas de números e a conclusão na página seguinte ficava
     fora da janela de 200 linhas do leitor e de 120 do clique."""
