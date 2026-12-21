@@ -57,7 +57,9 @@ _AMBAS = re.compile(r"\bRECOMENDAD\w*\W+NAO RECOMENDAD|NAO RECOMENDAD\w*\W+RECOM
                     r"|FAVORAVEL\W+DESFAVORAVEL|DESFAVORAVEL\W+FAVORAVEL")
 _MARCA = re.compile(r"[\(\[]\s*X\s*[\)\]]\s*([A-Z][A-Z /.,-]{0,60})")
 
-_DESFAV = re.compile(r"NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD|NAO INDICAD|\bINAPTO\b|NAO APTO")
+# "No momento, não está apto para o cargo" (21/12/2026): o "APTO" sozinho dava favorável.
+_DESFAV = re.compile(r"NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD|NAO INDICAD|\bINAPTO\b"
+                     r"|NAO (?:ESTA |SE ENCONTRA |ENCONTRA-SE )?(?:\w+\W+)?APT[OA]\b")
 _RESSALVA = re.compile(r"(?<!SEM )RESSALVA|(?<!SEM )RESTRIC|RECOMENDADO COM|APTO COM (?:RECOMENDAC|RESTRIC|RESSALV|ACOMPANHAMENTO)"
                        r"|FAVORAVEL COM|COM ACOMPANHAMENTO|RECOMENDADO MEDIANTE")
 # "No momento está NORMAL a exercer a função" (21/12/2026): o modelo do laudo deixa o espaço do parecer em branco e o
@@ -148,7 +150,8 @@ _MARCADA = re.compile(r"^\W*(?:[\(\[\{]\s*[XK]\s*[\)\]\}]|X\W?(?=\s*(?:IN)?AP[TR
 # Desfavorável sem marca só em frase ("encontra-se inapto", "não está apto", "não recomendado para..."):
 # linha que começa pela opção é formulário impresso ("NAO RECOMENDADC", "INAPTO TEMPORARIO", "RECOMENDADONAO RECOMENDADO").
 _DESFAV_FRASE = re.compile(r"(?:ENCONTRA-SE|ESTA|CONSIDERAD[OA]|CONCLUI-SE QUE|SE ENCONTRA|FOI CONSIDERAD[OA])\W+(?:\w+\W+){0,4}?"
-                           r"(?:INAPTO|NAO APTO|NAO RECOMENDAD|CONTRA-?INDICAD|DESFAVORAV)")
+                           r"(?:INAPTO|NAO APTO|NAO RECOMENDAD|CONTRA-?INDICAD|DESFAVORAV)"
+                           r"|NAO (?:ESTA|SE ENCONTRA|ENCONTRA-SE)\W+(?:\w+\W+){0,2}?APT[OA]\b")
 
 
 # Caixa depois da opção (Holos, 18/12/2026): "ENCONTRA-SE, NO MOMENTO APTO / (X) INAPTO ( ) A EXERCER A FUNCAO". A

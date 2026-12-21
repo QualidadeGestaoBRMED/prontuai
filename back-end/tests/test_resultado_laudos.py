@@ -307,3 +307,12 @@ def test_audiometria_conclusao_depois_da_grade():
     linhas = _linhas(["AUDIOMETRIA TONAL OCUPACIONAL", *grade, "Conclusão", "Perda auditiva sensorioneural bilateralmente"])
     loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set(), exame="audiometria")
     assert trecho == "Perda auditiva sensorioneural bilateralmente"
+
+
+# --- Lote de 21/12/2026: conclusões que a investigação de 15/11 a 15/12 achou sem leitura ---------------------------
+
+@pytest.mark.parametrize("linha", ["No momento, não está apto", "O avaliado não se encontra apto"])
+def test_psicologica_nao_esta_apto_e_desfavoravel(linha):
+    """O "APTO" de "não está apto" dava favorável no leitor por linha."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(f"## LAUDO PSICOLÓGICO\nIV - CONCLUSÃO\n{linha}\n")["psicologica"] == "desfavoravel"
