@@ -381,3 +381,42 @@ def test_psicossocial_lida_no_laudo_de_psicologica():
     itens = rl.avaliar(_PSICO_PARAGRAFO, ["AVALIAÇÃO PSICOSSOCIAL"])
     p = itens[0]["parametros"][0]
     assert (p["situacao"], p["detalhe"]) == ("normal", "Lido no laudo de avaliação psicológica")
+
+
+EEG_SUPER_SEG = """## ELETROENCEFALOGRAMA
+Paciente: PACIENTE FICTICIO
+Médico solicitante: Dr. Fulano CRM 00000
+Ritmo de base
+Frequencia: 8-12 Hz
+Atividade anterior na faixa beta
+Há boa atenuação visual posterior
+Conclusão
+Eletroencefalograma dentro dos limites da normalidade.
+Dra. Fictícia CRM 11111
+"""
+
+EEG_MEDIAR = """## ELETROENCEFALOGRAMA
+Montagem
+FP1 F3 F3 C3 C3 P3 P3 O1
+12 15 18 22 9 11 7 8
+14 16 19 21 10 12 6 9
+Laudo normal
+"""
+
+EEG_PROTEMED = """## ELETROENCEFALOGRAMA
+Dr. Fictício CRM 22222
+1 - IDENTIFICAÇÃO
+Exame realizado em vigília
+4 - DESCRIÇÃO
+Atividade de base organizada, ritmo alfa posterior simétrico.
+5 - CONCLUSÃO
+Apto
+"""
+
+
+@pytest.mark.parametrize("texto", [EEG_SUPER_SEG, EEG_MEDIAR, EEG_PROTEMED])
+def test_eeg_formatos_sem_leitura(texto):
+    """Super Seg (faixa beta, atenuação visual), Mediar (só a montagem) e Protemed (CRM do cabeçalho fechava a
+    janela antes do corpo): 200 de 234 EEGs pedidos e sem resultado passam a ser lidos."""
+    from app.services.conduta.leitores import qual_eeg
+    assert qual_eeg.ler(texto)["eeg"] == "normal"
