@@ -601,7 +601,23 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     }
     caso["atividades"] = _atividades(entrada, caso["funcao"], caso["riscos"])
     caso["conclusoes"] = _conclusoes(entrada, linhas_layout)
+    _marca_oit_da_imagem(caso["conclusoes"], doc.get("layout"))
     return caso, blocos
+
+
+def _marca_oit_da_imagem(conclusoes: dict[str, Any], layout: Any) -> None:
+    """RX OIT com a marca da 1B perdida no OCR: vale a lida na imagem do PDF no processamento
+    (app/services/marca_oit_imagem.py, gravada no layout; 21/12/2026). Só quando o texto deu "ilegivel"; fora do
+    back-end (treino) não há layout e nada muda."""
+    marcas = layout.get("marcas") if isinstance(layout, dict) else None
+    marca = marcas.get("oit_1b") if isinstance(marcas, dict) else None
+    v = marca.get("resultado") if isinstance(marca, dict) else None
+    if v not in ("normal", "alterado") or conclusoes.get("rx_torax_oit") != "ilegivel":
+        return
+    conclusoes["rx_torax_oit"] = v
+    # Como em qual_rx: a conclusão do RX só sai da OIT quando não há laudo descritivo.
+    if conclusoes.get("rx_torax_laudo") == "so_oit":
+        conclusoes["rx_torax"] = v
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, UploadFile, File, Body, Depends, Form, Request
 from fastapi.responses import StreamingResponse
-from app.services import workflow_service, brmed_service, layout_ocr, reenvio_service, reordenacao_paginas
+from app.services import workflow_service, brmed_service, layout_ocr, reenvio_service, reordenacao_paginas, marca_oit_imagem
 from app.core.job_manager import job_manager
 from app.core.auth import (
     CONDUTA_ROLES, create_upload_token, require_envio, require_sender, require_upload_sender, get_current_user,
@@ -115,6 +115,18 @@ def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id
         # errada. A aba "Ordem das páginas" mostra o aviso.
         reordenacao["arquivo_reordenado"] = False
         logger.error("[JOB %s] Falha ao regravar o PDF reordenado: %s", job_id, type(erro).__name__)
+
+
+def _marca_oit_da_imagem(layout: dict | None, stored_path: str | None, resultado: dict) -> None:
+    """Marca da 1B do RX OIT que o OCR perdeu, lida na imagem do PDF e gravada no layout (ver `marca_oit_imagem`).
+    Só com o arquivo guardado na mesma numeração de páginas do layout."""
+    if not isinstance(resultado, dict):
+        return
+    reordenacao = resultado.get("reordenacao_paginas")
+    if isinstance(reordenacao, dict) and reordenacao.get("alterada") and not reordenacao.get("arquivo_reordenado"):
+        return
+    markdown = (resultado.get("ocr_result") or {}).get("text", "") or ""
+    marca_oit_imagem.anotar_layout(layout, stored_path, markdown)
 
 
 def _get_clinic_cnpj(clinic_id: str | None) -> str | None:
@@ -305,6 +317,7 @@ async def processar_documento_completo_api(
             clinic_name=_get_clinic_name(current_user.clinic_id),
         )
         layout = layout_ocr.separar(resultado)
+        await asyncio.to_thread(_marca_oit_da_imagem, layout, stored_path, resultado)
         logger.info(f"[REQUEST] Processamento concluído com sucesso para: {mask_filename(arquivo.filename)}")
 
         # Salvar documento no banco de dados
@@ -958,6 +971,7 @@ async def process_document_background(
             )
             layout = layout_ocr.separar(resultado)
         _reordenar_arquivo_guardado(stored_path, resultado, job_id)
+        await asyncio.to_thread(_marca_oit_da_imagem, layout, stored_path, resultado)
 
         # Salvar documento no banco
         try:

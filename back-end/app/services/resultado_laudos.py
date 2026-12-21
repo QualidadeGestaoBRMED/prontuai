@@ -486,6 +486,18 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
     return parametros
 
 
+# A 1B do RX OIT lida na imagem do PDF no processamento (marca_oit_imagem, 21/12/2026): o OCR perdeu a caixa
+# marcada. O aviso diz ao revisor de onde veio a leitura.
+MARCA_OIT_NA_IMAGEM = "Marca da 1B lida na imagem do PDF"
+
+
+def _oit_pela_imagem(markdown: str, layout: Optional[dict], f: dict) -> bool:
+    from app.services import marca_oit_imagem
+    from app.services.conduta.leitores import qual_rx
+    marca = marca_oit_imagem.resultado(layout)
+    return bool(marca) and f.get("rx_torax__oit") == marca and qual_rx.ler(markdown).get("rx_torax_oit") == "ilegivel"
+
+
 def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]] = None,
             exames_brnet: Optional[list[str]] = None, data_documento: Optional[str] = None,
             layout: Optional[dict] = None, correcoes: Optional[dict] = None,
@@ -520,6 +532,10 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
                                  inicios, vistos)
         if exame == "audiometria":
             parametros += _limiares(la.ler(markdown, linhas), por_indice)
+        if exame == "rx_torax" and _oit_pela_imagem(markdown, layout, f):
+            p = parametros[0]
+            p["detalhe"] = (MARCA_OIT_NA_IMAGEM if p["detalhe"] == CONCLUSAO_ESCRITA
+                            else f"{p['detalhe']}; {MARCA_OIT_NA_IMAGEM}")
         if itens and itens[-1]["exame"] == nome:
             itens[-1]["parametros"].extend(parametros)
         else:
