@@ -51,7 +51,12 @@ _RE_COMENTARIO = re.compile(r"^<!--.*-->$")
 # uma rebaixava o laudo inteiro para depois da lista.
 _RE_LISTA = re.compile(
     r"^\W*(?:\w{1,2}\W+)?(?:Additional\s+Exams\W+)?(?:Procedimentos\s+Realizados|Exames\s+complementares)\b"
-    r"|\bVoucher\b",
+    r"|\bVoucher\b"
+    # Orientação de preparo do e-mail de agendamento ("TGO (AST) / TGO (AST)" / "Não requer preparo prévio / No
+    # previous preparation"): cita só os exames daquela página, às vezes menos de MIN_EXAMES_LISTA, e o clique do TGO
+    # caía nela antes do laudo (21/12/2026). Nas 315 páginas com a frase desde 15/11, nenhuma tem resultado de
+    # laboratório.
+    r"|\bN[ãa]o\s+requer\s+preparo\b|\bNo\s+previous\s+preparation\b|\bPreparation\s+guidelines\b",
     re.I,
 )
 # Página que cita esse tanto de exames diferentes da tabela também é lista: a
