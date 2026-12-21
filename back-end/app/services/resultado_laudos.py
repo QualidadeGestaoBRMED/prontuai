@@ -162,7 +162,8 @@ _ORELHA = {"OD": "Orelha direita", "OE": "Orelha esquerda"}
 
 # Linha da conclusão no laudo, pela situação lida. Opções de formulário ("( ) Normal ( ) Alterado"), faixa de
 # referência ("Normal: 50 a 100 bpm") e legenda de grau ("normal até 25 dB") não são a conclusão.
-_FRASE_NORMAL = re.compile(r"DENTRO D|\bNORMA(?:L|IS)\b|NORMALIDADE|SEM ALTERA|NAO (?:HA|APRESENTA) ALTERA|FAVORAVEL"
+# "Dentro da empresa" (questionário da Holos, 18/12/2026) não é frase de normal.
+_FRASE_NORMAL = re.compile(r"DENTRO D[OA]S? (?:LIMITES?|PADR|PARAMETR|NORMA|VALORES|FAIXA|ESPERAD|REFERENCI)|\bNORMA(?:L|IS)\b|NORMALIDADE|SEM ALTERA|NAO (?:HA|APRESENTA) ALTERA|FAVORAVEL"
                            r"|\bAPTO\b|RECOMENDAD|RITMO SINUSAL|LIMITES ACEITAVEIS|NADA DIGNO|SEM ACHADOS")
 _FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REPOLARIZ|BRADICARD|TAQUICARD|ARRITM"
                              r"|EXTRASSIST|OSTEOF|DISCOPAT|ESCOLIO|INAPTO|DESFAVOR|RESSALVA|FORA D[OA]S?|SUGESTIV|ISQUEM"
@@ -170,7 +171,7 @@ _FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REP
 _NAO_CONCLUSAO = re.compile(r"[\(\[]\s*[\)\]]|NORMAL\s*[:=]?\s*(?:DE |ATE |<|>)?\d|\d+ ?(?:A|-|ATE) ?\d+ ?(?:DB|BPM|MS)\b"
                             r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b|MEATO")
 # A frase forte do normal vem antes de "limites aceitáveis" e de "apto"; no alterado, o negado não é achado.
-_NORMAL_FORTE = re.compile(r"DENTRO D|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
+_NORMAL_FORTE = re.compile(r"DENTRO D[OA]S? (?:LIMITES?|PADR|PARAMETR|NORMA|VALORES|FAIXA|ESPERAD|REFERENCI)|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
 _NEGADO = re.compile(r"\b(?:SEM|NAO|AUSENCIA DE|NEGA)\b[^.;:]{0,40}")
 # Rótulo de conclusão abrindo a linha ("Conclusão:", "Descrição:", "1. Parecer"). No meio da frase não vale: o aviso
 # "uma espirometria alterado ou normal não excluem diagnósticos" passava por conclusão (18/12/2026).

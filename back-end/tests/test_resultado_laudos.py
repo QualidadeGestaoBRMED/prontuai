@@ -226,3 +226,10 @@ def test_psicologica_holos_caixa_depois_da_opcao(linha, esperado):
     """Holos (18/12/2026): "apto (x) inapto ( )" — a marca é do "apto"; lido como "(x) inapto", saía desfavorável."""
     from app.services.conduta.leitores import qual_psico
     assert qual_psico.ler(_HOLOS_PSICO.format(linha))["psicologica"] == esperado
+
+
+def test_dentro_da_empresa_nao_e_frase_de_normal():
+    linhas = _linhas(["AVALIAÇÃO PSICOLÓGICA", "Curso de capacitação dentro da empresa (NR 33) nos últimos anos",
+                      "III.- Conclusão:", "encontra-se apto psicologicamente para a função"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="avaliacao_psicologica")
+    assert trecho == "encontra-se apto psicologicamente para a função"
