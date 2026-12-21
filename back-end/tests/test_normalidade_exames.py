@@ -1538,3 +1538,48 @@ def test_indicador_biologico_sem_ibe_na_nr7():
                        "A NR-7 não estabelece IBE/EE para esta amostra.\n")["ibe_hipurico"]
     assert (ne.texto_referencia(l, l.chave), ne.classificar(l)) == ("A NR-7 não estabelece IBE/EE para esta amostra",
                                                           ne.SEM_REFERENCIA)
+
+
+# Laboratório que imprime a referência à direita do nome, um pouco acima dele (o OCR a entrega antes do nome), e a
+# assinatura eletrônica com o horário entre um exame e outro (21/12/2026). Nomes fictícios.
+_HEPATICO_REFERENCIA_ACIMA = """RESULTADO
+INTERVALO DE REFERÊNCIA
+Transaminase oxalacética TGO
+18 U/L
+13 a 39 U/L
+(Aspartato amino transferase)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 12:43 BRT)
+RESULTADO
+INTERVALO DE REFERÊNCIA
+7 a 52 U/L
+Transaminase pirúvica - TGP
+21 U/L
+(Alanina amino transferase)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 12:43 BRT)
+RESULTADO
+INTERVALO DE REFERÊNCIA
+9 a 64 U/L
+Gama-Glutamil Transferase
+18 U/L
+(Material:Soro)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 13:19 BRT)
+"""
+
+
+@pytest.mark.parametrize("chave,valor,referencia", [
+    ("tgo", 18, "13 a 39 U/L"),
+    ("tgp", 21, "7 a 52 U/L"),
+    ("ggt", 18, "9 a 64 U/L"),
+])
+def test_referencia_acima_do_nome_e_horario_da_assinatura(chave, valor, referencia):
+    lida = ne.ler_valores(_HEPATICO_REFERENCIA_ACIMA)[chave]
+    assert (lida.valor, ne.texto_referencia(lida, chave), ne.classificar(lida)) == (valor, referencia, ne.NORMAL)
+
+
+def test_faixa_antes_do_nome_sem_o_cabecalho_nao_vale():
+    # A faixa solta antes do nome é a do exame anterior.
+    md = "GLICOSE 90 mg/dL\n70 a 99 mg/dL\nGama GT 18 U/L\n"
+    assert ne.ler_valores(md)["ggt"].faixa is None

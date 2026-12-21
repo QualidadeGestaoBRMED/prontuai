@@ -1968,6 +1968,24 @@ def _faixa_tabela_lipides(p: Parametro, norm: str, depois_de: int) -> Optional[F
     return FaixaLaudo(None, limite, True) if _no_lugar_certo(p, None, limite) else None
 
 
+_RX_HORA = re.compile(r"\b\d{1,2} \d{2}(?: \d{2})? (?:BRT|BRST|HRS?|H)\b")
+
+
+def _faixa_no_cabecalho(p: Parametro, norm: str, inicio: int) -> Optional[FaixaLaudo]:
+    """A referência impressa à direita do nome, um pouco acima dele, que o OCR entrega antes do nome, logo depois do
+    cabeçalho da tabela: "RESULTADO INTERVALO DE REFERENCIA 7 A 52 U/L TRANSAMINASE PIRUVICA - TGP 21 U/L" (DASA,
+    21/12/2026: TGP e GGT ficavam sem a faixa ou com a do horário da assinatura). Só com o cabeçalho colado e a unidade
+    do exame: a faixa solta antes do nome costuma ser a do exame anterior ("GLICOSE 90 MG/DL VALOR DE REFERENCIA 70 A
+    99 MG/DL UREIA 30")."""
+    antes = norm[max(0, inicio - 90):inicio]
+    m = re.search(rf"\bRESULTADOS?\W+(?:INTERVALO|VALOR(?:ES)?) DE REFERENCIA\W+{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}"
+                  rf"\s*(?:{p.unidade_rx})(?P<meio>[^\d]{{0,45}})$", antes) if p.unidade_rx else None
+    # Entre a faixa e o nome achado, só outro nome do mesmo exame ("7 A 52 U/L TRANSAMINASE PIRUVICA - TGP").
+    if not m or (m.group("meio").strip(" -:/()") and not _RX_NOME[p.chave].search(m.group("meio"))):
+        return None
+    return _intervalo(p, _Grupos.de(m.group(1), m.group(2)))
+
+
 def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Optional[float],
                linhas: Optional[list]) -> tuple[dict[str, Leitura], str, list[tuple[int, int]]]:
     norm, inicios = _texto_normalizado(markdown)
@@ -1978,6 +1996,9 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     norm = _RX_TRANSAMINASE_PARTIDA.sub(lambda m: f"TRANSAMINASE {m.group(2)} {m.group(1)}", norm)
     # O "0" solto antes do número é o ícone do laudo lido pelo OCR: vira espaço (mesmo tamanho).
     norm = _RX_PLAQUETAS_PARTIDA.sub(lambda m: "CONTAGEM DE PLAQUETAS " + re.sub(r"^0 ", "  ", m.group(1)), norm)
+    # Horário da assinatura eletrônica ("ASSINADO ... (18/12/2026 - 12:43 BRT)" vira "12 43 BRT"): não é número do
+    # laudo. Lido como faixa "12 a 43", dava ao TGP uma referência que o laudo não tem (DASA, 21/12/2026).
+    norm = _RX_HORA.sub(lambda m: " " * len(m.group()), norm)
     nomes_em = [m.span() for m in _RX_FRONTEIRA.finditer(norm)]
     fronteiras = [a for a, _ in nomes_em]
 
@@ -2090,7 +2111,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                 valor, texto, a, b = achado
                 fim_valor = ini + b
                 seguinte = next((f for f in fronteiras if f >= fim_valor), len(norm))
-                faixa = _faixa_do_laudo(p, norm[fim_valor:seguinte], sexo)
+                faixa = (_faixa_no_cabecalho(p, norm, m.start())
+                         or _faixa_do_laudo(p, norm[fim_valor:seguinte], sexo))
                 if faixa is None:
                     # O mesmo analito de novo logo depois do valor não encerra a
                     # faixa: "89 mg/dL  Glicemia em jejum: Normal 70 a 99 mg/dL".
