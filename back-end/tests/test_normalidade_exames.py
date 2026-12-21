@@ -1358,3 +1358,22 @@ def test_tabela_centrolab_mulheres_primeiro_e_adulto_sem_a():
     """GGT com "Mulheres Homens" e o "A" de "Adultos" perdido no OCR: homem ficava com o < 38 das mulheres."""
     assert ne.ler_valores(_CENTROLAB_GGT, "M", 54)["ggt"].faixa.maximo == 55.0
     assert ne.ler_valores(_CENTROLAB_GGT, "F", 54)["ggt"].faixa.maximo == 38.0
+
+
+# --- 21/12/2026: TSH, PSA com sinal, hepatites e fezes ---
+
+def test_tsh_unidade_lida_como_ulu():
+    texto = ("TSH Ultra sensível\n0,99 ulU/mL\nVide abaixo\nIntervalo de referência:\nAdultos\n: De 0,35 a 4,94 µUI/mL\n"
+             "Crianças:\nDe 2 a 12 anos : De 0,70 a 6,55 µUI/mL\n")
+    l = ne.ler_valores(texto)["tsh"]
+    assert (l.valor, l.faixa.minimo, l.faixa.maximo) == (0.99, 0.35, 4.94)
+
+
+def test_psa_abaixo_do_limite_de_deteccao():
+    texto = ("PSA total\n<0.02 ng/mL\nVide abaixo\nIntervalo de referência:\nHomens : Até 4,0 ng/mL\n"
+             "Mulheres Menor que 0,50 ng/mL\nLimite de detecção: <0,02\n")
+    l = ne.ler_valores(texto, "M", 58)["psa"]
+    assert l.valor_texto == "< 0,02" and l.valor < 0.02
+    assert ne.classificar(l) == ne.NORMAL
+
+

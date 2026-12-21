@@ -37,6 +37,7 @@ da cópia de produção de 23/10/2026):
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import unicodedata
@@ -122,6 +123,8 @@ class Parametro:
     # Resultado descrito na linha do laudo, mostrado como está escrito (Romberg: "Negativo", "Negativo em
     # acompanhamento externo para HAS"; 15/12/2026). Lido por `_ler_linha`, não pela janela depois do nome.
     linha: bool = False
+    # O resultado pode vir com sinal ("<0.02 ng/mL", "Superior a 1000,0"): lido logo depois do nome (21/12/2026).
+    sinal: bool = False
 
 
 # v35: unidade deformada pelo OCR ao lado do valor (auditoria de 02/12, ~430 valores não lidos): "MGID.", "MGIDL",
@@ -212,12 +215,14 @@ PARAMETROS: dict[str, Parametro] = {p.chave: p for p in (
     Parametro("tsh", "TSH", "µUI/mL",
               ("TSH ULTRA SENSIVEL", "TSH ULTRASSENSIVEL", "HORMONIO TIREOESTIMULANTE", "HORMONIO TIREO ESTIMULANTE",
                "TIREOTROFINA", "TSH"),
-              (0.1, 1.0), (2.5, 6.5), unidade_rx=r"[PMU]?\s?U\s?[IL1]\s?/\s?M?\s?[L1I]", plausivel=(0.005, 100)),
+              # "ULU/ML": o "µIU/mL" lido como "ulU/mL" (Lab. da Bahia, 21/12/2026).
+              (0.1, 1.0), (2.5, 6.5), unidade_rx=r"[PMU]?\s?U\s?[IL1]\s?U?\s?/\s?M?\s?[L1I]", plausivel=(0.005, 100),
+              sinal=True),
     # PSA total (15/12/2026, Checagem): não era lido. "PSA LIVRE" e a relação livre/total são outro resultado.
     Parametro("psa", "PSA total", "ng/mL",
               ("ANTIGENO PROSTATICO ESPECIFICO TOTAL", "ANTIGENO PROSTATICO ESPECIFICO", "PSA TOTAL", "PSA"),
               (0, 0.5), (2.0, 10.0), unidade_rx=r"N\s?G\s?/\s?M\s?[L1I]", plausivel=(0, 500),
-              exclui=("LIVRE", "RELACAO", "/")),
+              exclui=("LIVRE", "RELACAO", "/"), sinal=True),
     # Romberg (15/12/2026): o resultado como o laudo escreve, da linha do teste.
     Parametro("romberg", "Romberg", "", ("ROMBERG",), qualitativo=True, normal_texto="Negativo", linha=True),
     # Bilirrubina total: "BILIRRUBINA TOTAL E FRACOES" é o título do bloco; o valor vem na linha "Bilirrubina total".
@@ -1948,7 +1953,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                                               referencia_texto=referencia)
                     break
                 continue
-            achado = _valor_numerico(p, jan)
+            achado = _valor_com_sinal(p, jan) if p.sinal else None
+            achado = achado or _valor_numerico(p, jan)
             if achado and chave == "glicemia":
                 achado = _valor_glicemia_embaralhado(p, norm, m.start(), ini, achado)
             if not achado and chave == "glicemia":
@@ -2098,6 +2104,34 @@ def _metas_ldl_por_risco(trecho: str) -> Optional[str]:
     if len(metas) < 3:
         return None
     return "meta por risco: " + "; ".join(f"{_NOME_RISCO[k]} < {v}" for k, v in metas.items()) + " mg/dL"
+
+
+# ---------------------------------------------------------------------------
+# Resultado com sinal, Anti-HBs e fezes (21/12/2026)
+# ---------------------------------------------------------------------------
+_RX_SINAL = r"(<=?|>=?|INFERIOR A|SUPERIOR A|MENOR (?:DO )?QUE|MAIOR (?:DO )?QUE)"
+_ABAIXO_DE = ("<", "INFERIOR", "MENOR")
+
+
+def _sinalizado(sinal: str, texto: str) -> tuple[float, str]:
+    """"<" 0.02 → (logo abaixo de 0,02, "< 0,02"): o valor fica do lado certo do limite ("< 10" no Anti-HBs não é 10)."""
+    n = _numero(texto) if not re.fullmatch(r"\d+\.\d{1,2}", texto) else float(texto)
+    abaixo = sinal.startswith(_ABAIXO_DE)
+    exibir = re.sub(r"\.(?=\d{1,2}$)", ",", texto)
+    return math.nextafter(n, -math.inf if abaixo else math.inf), f"{'<' if abaixo else '>'} {exibir}"
+
+
+def _valor_com_sinal(p: Parametro, jan: str) -> Optional[tuple[float, str, int, int]]:
+    """O resultado com sinal logo depois do nome ("PSA TOTAL <0.02 NG/ML VIDE ABAIXO"). Só colado no nome (ou no
+    "RESULTADO"), com a unidade: o "< 4,0 ng/mL" mais adiante é a referência."""
+    m = re.match(rf"\W{{0,3}}(?:RESULTADO\W{{0,3}})?{_RX_SINAL}\s*{_NUMERO}\s*(?:{p.unidade_rx})", jan)
+    if not m:
+        return None
+    valor, texto = _sinalizado(m.group(1), m.group(2))
+    lo, hi = p.plausivel
+    return (valor, texto, m.start(1), m.end(2)) if lo <= valor <= hi else None
+
+
 
 
 # Resultado escrito na linha do teste: "Teste de Romberg negativo.", "ROMBERG- NEGATIVO", "Observações da Ficha Médica:
