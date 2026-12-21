@@ -216,6 +216,42 @@ def _opcao_marcada(texto: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+# A célula mostra a opção marcada sem a marca (21/12/2026): "(X) EXAME NORMAL" → "Exame Normal". A marca vem no começo
+# do trecho ou depois do rótulo ("Conclusão: (X) Exame Normal"); "X )" é o "(X)" com o parêntese perdido pelo OCR.
+_MARCA_NA_CELULA = re.compile(r"^(?P<rotulo>[^()\[\]:]{0,40}:\s*)?(?:[\(\[]\s*[Xx]\s*[\)\]]|[Xx]\s*[\)\]])\s*")
+_MINUSCULAS = {"a", "o", "as", "os", "ao", "aos", "à", "às", "de", "da", "do", "das", "dos", "e", "em", "na", "no",
+               "nas", "nos", "com", "sem", "para", "por", "pelo", "pela"}
+
+
+def _texto_da_celula(trecho: str) -> str:
+    """O trecho como a célula mostra: a opção marcada sem a marca e sem o rótulo antes dela ("Conclusão: (X) EXAME
+    NORMAL" → "Exame Normal"; a célula já é a conclusão do laudo). Opção curta (até 4 palavras) sai padronizada:
+    inicial maiúscula em cada palavra, menos as ligações, e sem o ponto final ("(X )Exame normal." → "Exame Normal",
+    "(X) DENTRO DOS PADRÕES DA NORMALIDADE" → "Dentro dos Padrões da Normalidade"). Frase mais longa fica como está
+    escrita, só em caixa normal se vier toda em maiúsculas. Sigla (com ponto, número ou de até duas letras: "A.O.",
+    "OD") fica como está. Sem marca de formulário, ou com resposta Sim/Não, o trecho não muda."""
+    m = _MARCA_NA_CELULA.match(trecho)
+    resto = trecho[m.end():].strip() if m else ""
+    # Resposta "Sim"/"Não" (folha OIT) só diz algo junto da pergunta: fica como está.
+    if not resto or re.match(r"(?i)(?:sim|n[ãa]o)\b", resto):
+        return trecho
+    curta = len(resto.split()) <= 4
+    if curta and not re.search(r"\.\w+\.$", resto):
+        resto = resto.rstrip(" .;")
+    letras = [c for c in resto if c.isalpha()]
+    if curta or (letras and all(c.isupper() for c in letras)):
+        palavras = []
+        for k, p in enumerate(resto.split()):
+            if any(c.isdigit() or c == "." for c in p) or (len(p) <= 2 and p.isupper() and p.lower() not in _MINUSCULAS):
+                palavras.append(p)
+            elif k and p.lower() in _MINUSCULAS:
+                palavras.append(p.lower())
+            else:
+                palavras.append(p[:1].upper() + p[1:].lower())
+        resto = " ".join(palavras)
+    return resto
+
+
 def _normalizar(t: str) -> str:
     t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().upper()
     return re.sub(r"\s+", " ", t).strip()
@@ -467,9 +503,10 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
                                             exame)
     if trecho and situacao == "normal":
         # O valor do laudo normal é a frase dele, que leva ao PDF como o número do laboratório.
-        texto = _sem_sujeito(trecho) if exame in ("avaliacao_psicologica", "avaliacao_psicossocial") else trecho
+        texto = _texto_da_celula(
+            _sem_sujeito(trecho) if exame in ("avaliacao_psicologica", "avaliacao_psicossocial") else trecho)
     elif trecho and situacao == "alterado":
-        detalhe = [f"No laudo: \u201c{trecho}\u201d", *detalhe]
+        detalhe = [f"No laudo: \u201c{_texto_da_celula(trecho)}\u201d", *detalhe]
     parametros = [{
         "chave": f"laudo_{exame}", "nome": "Conclusão do laudo", "unidade": "", "valor": None,
         "valor_texto": texto, "referencia": "", "situacao": situacao, "localizacao": localizacao,

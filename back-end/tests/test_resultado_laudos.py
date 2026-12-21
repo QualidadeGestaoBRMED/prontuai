@@ -452,3 +452,34 @@ def test_acuidade_conclusao_sem_anormalidades(linha):
     from app.services.conduta.leitores import qual_acuidade
     texto = f"## ACUIDADE VISUAL\nOD 20/20 OE 20/20\nImpressão ao exame oftalmológico:\n{linha}\n"
     assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
+
+
+@pytest.mark.parametrize("trecho, esperado", [
+    ("(X) EXAME NORMAL", "Exame Normal"),
+    ("Conclusão: (X) Exame Normal", "Exame Normal"),
+    ("( X )Exame normal.", "Exame Normal"),
+    ("(x) Exame Normal", "Exame Normal"),
+    ("Conclusão: (X ) Apto ao Trabalho", "Apto ao Trabalho"),
+    # frase longa: fica como está escrita
+    ("(X) Apto ao exercício profissional, sem risco iminente de dor.",
+     "Apto ao exercício profissional, sem risco iminente de dor."),
+    ("(X) DENTRO DOS PADRÕES DA NORMALIDADE", "Dentro dos Padrões da Normalidade"),
+    ("X ) APTO", "Apto"),
+    ("( X ) ALTERAÇÃO DA VISÃO OD", "Alteração da Visão OD"),
+    ("[x] NORMAL EM A.O.", "Normal em A.O."),
+    # sem marca: como está
+    ("Exame dentro da normalidade", "Exame dentro da normalidade"),
+    ("Radiografia normal: X Sim", "Radiografia normal: X Sim"),
+    ("Radiografia normal: (X) SIM (finalizar a leitura)", "Radiografia normal: (X) SIM (finalizar a leitura)"),
+])
+def test_celula_sem_a_marca_do_formulario(trecho, esperado):
+    """A célula mostrava "(X) EXAME NORMAL" na acuidade (21/12/2026)."""
+    assert rl._texto_da_celula(trecho) == esperado
+
+
+def test_acuidade_marcada_na_celula_sem_o_x():
+    texto = "## ACUIDADE VISUAL\nOD 20/70 OE 20/70\nConclusão:\n(X) EXAME NORMAL ( ) ENCAMINHAR AO OFTALMOLOGISTA\n"
+    linhas = _linhas(texto.replace("## ", "").strip().split("\n"))
+    p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
+                   layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
+    assert (p["situacao"], p["valor_texto"]) == ("normal", "Exame Normal")
