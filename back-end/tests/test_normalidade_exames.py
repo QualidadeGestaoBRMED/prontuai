@@ -1314,3 +1314,47 @@ def test_romberg_so_na_lista_ou_opcao_vazia_nao_tem_valor():
           "Realizar Normal O teste de Romberg. Alterado — Observações:\n")
     assert "romberg" not in ne.ler_valores(md)
     assert ne.parametros_do_exame("ROMBERG") == ("romberg",)
+
+
+_CENTROLAB_TGP = """## ALANINA AMINOTRANSFERASE TGP
+Método
+Resultado:
+## 70 U/L
+Ultravioleta
+Valor de Referência
+Homens
+Mulheres
+1 a 30 dias
+## 20 a 54 U/L
+## 21 a 54 U/L
+12 a 15 anos
+## 24 a 59 U/L
+## 19 a 44 U/L
+adultos
+## < 45 U/L
+## < 34 U/L
+Resultados anteriores:
+"""
+
+_CENTROLAB_GGT = """## GAMA GT
+Resultado: 26 U/L
+Método IFCC-Cinético
+Valor de Referência Mulheres Homens
+1 dia a 6 Meses 15 a 132 U/L 12 a 122 U/L
+13 a 18 anos 4 a 24 U/L 2 a 42 U/L
+dultos < 38 U/L < 55 U/L
+Resultados anteriores:
+"""
+
+
+@pytest.mark.parametrize("sexo, teto", [("M", 45.0), ("F", 34.0)])
+def test_tabela_centrolab_coluna_do_sexo_na_linha_de_adulto(sexo, teto):
+    """Centrolab (18/12/2026): cabeçalho "Homens Mulheres" no alto e uma linha por idade; TGP ficava sem faixa."""
+    l = ne.ler_valores(_CENTROLAB_TGP, sexo, 54)["tgp"]
+    assert (l.valor, l.faixa.minimo, l.faixa.maximo) == (70.0, None, teto)
+
+
+def test_tabela_centrolab_mulheres_primeiro_e_adulto_sem_a():
+    """GGT com "Mulheres Homens" e o "A" de "Adultos" perdido no OCR: homem ficava com o < 38 das mulheres."""
+    assert ne.ler_valores(_CENTROLAB_GGT, "M", 54)["ggt"].faixa.maximo == 55.0
+    assert ne.ler_valores(_CENTROLAB_GGT, "F", 54)["ggt"].faixa.maximo == 38.0

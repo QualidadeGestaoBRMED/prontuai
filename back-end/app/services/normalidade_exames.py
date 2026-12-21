@@ -1288,6 +1288,9 @@ def _faixa_por_idade(p: Parametro, texto: str, sexo: Optional[str], idade: Optio
     adulto = re.search(r"\bADULTOS?\b(?=\W{0,3}(?:FEM|FERN|MAS|HOM|MUL))", texto)
     if adulto:
         return _faixa_recortada(p, texto[adulto.end():adulto.end() + 160], sexo, True)
+    tabela = _faixa_tabela_sexo_idade(p, texto, sexo, idade)
+    if tabela is not None:
+        return tabela
     homem, mulher = _RX_HOMEM.search(texto), _RX_MULHER.search(texto)
     if homem or mulher:
         proprio, outro = (homem, mulher) if sexo == "M" else (mulher, homem) if sexo == "F" else (None, None)
@@ -1296,29 +1299,60 @@ def _faixa_por_idade(p: Parametro, texto: str, sexo: Optional[str], idade: Optio
         fim = outro.start() if outro and outro.start() > proprio.start() else len(texto)
         texto = texto[proprio.end():fim]
     for m in _RX_FAIXA_ETARIA.finditer(texto):
-        if m.group("adultos"):
-            # "150.000 A 450.000/MM EM ADULTOS 140.000 A ...": rótulo da faixa de trás (plaquetas, AMSPEC, 10/12/2026).
-            if re.search(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}[^\d]{{0,12}}?\b(?:EM|PARA|P/)\s*$",
-                         texto[:m.start()]):
-                continue
-            dentro = True
-        elif m.group("de"):
-            dentro = int(m.group("de")) <= idade <= int(m.group("ate"))
-        elif m.group("teto_idade"):
-            dentro = idade <= int(m.group("teto_idade"))
-        else:
-            dentro = idade > int(m.group("acima")) if m.group("acima") else idade >= int(m.group("desde"))
-        if not dentro:
+        if not _idade_na_linha(m, idade, texto):
             continue
-        r = re.match(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])", texto[m.end():])
-        if r:
-            return _intervalo(p, r)
-        t = _RX_TETO.match(texto[m.end():])
-        if t:
-            exclusivo = t.group(3) is not None
-            maximo = _numero(t.group(4) if exclusivo else t.group(2))
-            return FaixaLaudo(None, maximo, exclusivo) if _no_lugar_certo(p, None, maximo) else None
+        return _faixa_da_celula(p, texto[m.end():])
+    return None
+
+
+def _idade_na_linha(m: re.Match, idade: float, texto: str) -> bool:
+    """A linha de `_RX_FAIXA_ETARIA` em `texto` vale para a idade do paciente."""
+    if m.group("adultos"):
+        # "150.000 A 450.000/MM EM ADULTOS 140.000 A ...": rótulo da faixa de trás (plaquetas, AMSPEC, 10/12/2026).
+        return not re.search(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}[^\d]{{0,12}}?\b(?:EM|PARA|P/)\s*$",
+                             texto[:m.start()])
+    if m.group("de"):
+        return int(m.group("de")) <= idade <= int(m.group("ate"))
+    if m.group("teto_idade"):
+        return idade <= int(m.group("teto_idade"))
+    return idade > int(m.group("acima")) if m.group("acima") else idade >= int(m.group("desde"))
+
+
+def _faixa_da_celula(p: Parametro, texto: str) -> Optional[FaixaLaudo]:
+    """A faixa no começo de `texto`: "13 A 43 MG/DL" ou um teto ("< 45 U/L", "ATE 40")."""
+    r = re.match(rf"{_NUM_REF}{_UNIDADE_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}(?![\d])", texto)
+    if r:
+        return _intervalo(p, r)
+    t = _RX_TETO.match(texto)
+    if t:
+        exclusivo = t.group(3) is not None
+        maximo = _numero(t.group(4) if exclusivo else t.group(2))
+        return FaixaLaudo(None, maximo, exclusivo) if _no_lugar_certo(p, None, maximo) else None
+    return None
+
+
+def _faixa_tabela_sexo_idade(p: Parametro, texto: str, sexo: Optional[str], idade: float) -> Optional[FaixaLaudo]:
+    """Tabela com uma coluna por sexo e uma linha por idade, o cabeçalho "HOMENS MULHERES" no alto (Centrolab, TGO e
+    TGP; 18/12/2026): "HOMENS MULHERES 1 A 30 DIAS 20 A 54 U/L 21 A 54 U/L ... ADULTOS < 45 U/L < 34 U/L". O recorte
+    por rótulo de sexo de `_faixa_por_idade` ficava com o nada entre "HOMENS" e "MULHERES". Vale a coluna do sexo na
+    linha da idade, com as duas células cabendo no parâmetro."""
+    cab = _RX_CABECALHO_SEXO.search(texto)
+    if cab is None or sexo not in ("M", "F"):
         return None
+    # "DULTOS": o OCR comeu o "A" da linha de adulto (Centrolab).
+    resto = re.sub(r"(?<![A-Z])DULTOS?\b", "ADULTOS", texto[cab.end():])
+    celula = (rf"(?:{_NUM_REF}\s*(?:A|ATE|-)\s*{_NUM_REF}|(?:<\s?=?|INFERIOR A|MENOR QUE|ATE)\s*{_NUM_REF})"
+              rf"(?![\d.,]?\d)(?:\s*(?:{p.unidade_rx}))?")
+    for m in _RX_FAIXA_ETARIA.finditer(resto):
+        if not _idade_na_linha(m, idade, resto):
+            continue
+        linha = re.match(rf"\W*(?P<c1>{celula})\W*(?P<c2>{celula})", resto[m.end():])
+        if not linha:
+            return None
+        primeira = (sexo == "M") == bool(cab.group("hm"))
+        propria, outra = (linha.group("c1"), linha.group("c2")) if primeira else (linha.group("c2"), linha.group("c1"))
+        faixa = _faixa_da_celula(p, propria)
+        return faixa if faixa is not None and _faixa_da_celula(p, outra) is not None else None
     return None
 
 
