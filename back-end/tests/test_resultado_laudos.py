@@ -270,3 +270,29 @@ def test_eeg_so_na_lista_do_aso_continua_sem_laudo():
     assert qual_eeg.ler("Exames agendados\n## - ELETROENCEFALOGRAMA\n## ESPIROMETRIA\n")["eeg"] is None
 
 
+_PARECER_NORMAL = """{titulo}
+## CONFIDENCIAL
+## II-DEMANDA:
+Avaliação Psicossocial RETORNO AO TRABALHO, com finalidade de comprovar
+## V. PARECER:
+Após o processo e análise do evento, consideramos que o Sr. FULANO
+DE TAL, no momento está NORMAL a exercer a função de
+"""
+
+
+@pytest.mark.parametrize("titulo, chave", [("Laudo Psicossocial", "psicossocial"), ("Laudo Psicológico", "psicologica")])
+def test_parecer_normal_a_exercer_a_funcao(titulo, chave):
+    """O modelo do laudo deixa o parecer em branco e o psicólogo escreve "NORMAL" (21/12/2026); "Laudo Psicossocial"
+    não era título."""
+    from app.services.conduta.leitores import qual_psico
+    assert qual_psico.ler(_PARECER_NORMAL.format(titulo=titulo))[chave] == "favoravel"
+
+
+def test_parecer_sem_o_nome_do_avaliado():
+    assert rl._sem_sujeito("DE TAL, no momento está NORMAL a exercer a função de") == \
+        "No momento está NORMAL a exercer a função de"
+    assert rl._sem_sujeito("encontra-se apto psicologicamente") == "encontra-se apto psicologicamente"
+    frase = "De acordo com a avaliação realizada, conclui-se que o candidato encontra-se, no momento apto"
+    assert rl._sem_sujeito(frase) == frase
+
+

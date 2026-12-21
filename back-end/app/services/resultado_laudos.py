@@ -285,6 +285,21 @@ def _topo_do_laudo(i0: int, exame: str, linhas: list, outros: Iterable[int]) -> 
     return topo
 
 
+# "LIMA E SENA, no momento está NORMAL a exercer a função" (21/12/2026): a linha do parecer começa no fim do nome do
+# avaliado, que não vai para a célula. Só o nome em maiúsculas antes da vírgula sai; o resto do parecer fica como está
+# ("concluímos que o analisado encontra-se...", que a tela já mostra encurtado).
+_RX_NOME_NO_INICIO = re.compile(r"^[A-ZÀ-Ý][A-ZÀ-Ý .'-]{2,60},\s*"
+                                r"(?=(?:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se)\b)")
+
+
+def _sem_sujeito(trecho: str) -> str:
+    m = _RX_NOME_NO_INICIO.match(trecho)
+    if not m:
+        return trecho
+    resto = trecho[m.end():]
+    return resto[:1].upper() + resto[1:]
+
+
 def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
                       inicios: Iterable[int] = (), exame: str = "") -> tuple[Optional[dict], Optional[str]]:
     """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
@@ -412,7 +427,7 @@ def _parametros(exame: str, f: dict, laudo_medico: dict[str, dict], ocorrencias:
                                             exame)
     if trecho and situacao == "normal":
         # O valor do laudo normal é a frase dele, que leva ao PDF como o número do laboratório.
-        texto = trecho
+        texto = _sem_sujeito(trecho) if exame in ("avaliacao_psicologica", "avaliacao_psicossocial") else trecho
     elif trecho and situacao == "alterado":
         detalhe = [f"No laudo: \u201c{trecho}\u201d", *detalhe]
     parametros = [{
