@@ -48,6 +48,18 @@ _NORMAL = re.compile(r"(?:TRACADO|EXAME|EEG|ELETROENCEFALOGRAMA)\w* (?:\w+ ){0,2
                      r"|\bNORMAL PARA A IDADE|PADROES NORMAIS|SEM ANORMALIDADES|LIMITES DA NORMALIDADE|CONCLUSAO:? NORMAL")
 
 
+def _antes_na_pagina(linhas: list[str], i: int, limite: int = 15) -> list[str]:
+    """As linhas antes da `i` na mesma página. Laudo sem título legível (o cabeçalho é imagem): o "EEG" só aparece na
+    própria conclusão ("CONCLUSÃO: EEG dentro dos limites normais") e a descrição do traçado vem acima dela
+    (21/12/2026)."""
+    out = []
+    for k in range(i - 1, max(-1, i - 1 - limite), -1):
+        if _PAGINA.search(linhas[k]):
+            break
+        out.append(linhas[k])
+    return out
+
+
 def _janelas(linhas: list[str]) -> list[str]:
     out, i = [], 0
     while i < len(linhas):
@@ -65,7 +77,7 @@ def _janelas(linhas: list[str]) -> list[str]:
                     fim_ass = j + 3
                 j += 1
             texto = " | ".join(jan)
-            if _CORPO.search(texto):
+            if _CORPO.search(texto) or (_CONCLUSAO.search(l) and _CORPO.search(" | ".join(_antes_na_pagina(linhas, i)))):
                 out.append(texto)
             i = j
         else:

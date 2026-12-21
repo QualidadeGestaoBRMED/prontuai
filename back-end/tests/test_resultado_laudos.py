@@ -253,3 +253,20 @@ def test_acuidade_marca_deformada_colada_continua_marca():
     texto = ("ACUIDADE VISUAL\nOlho direito: 20/20\nOlho esquerdo: 20/20\nConclusão:\n())\nExame Normal\n"
              "Necessita de avaliação oftalmológica.\n")
     assert qual_acuidade.ler(texto)["acuidade_visual"] == "normal"
+
+
+def test_eeg_sem_titulo_so_na_conclusao():
+    """Laudo de EEG com o cabeçalho em imagem (21/12/2026): o "EEG" só aparece na conclusão, a descrição vem acima."""
+    from app.services.conduta.leitores import qual_eeg
+    texto = ("<!-- pagina 18 -->\nCONVÊNIO: GRUPO BRMED\n"
+             "O registro da atividade elétrica cerebral revela, nas áreas posteriores, um ritmo de base alfa dominante.\n"
+             "As provas de hiperpneia, audio e fotoestímulo não modificam significativamente o traçado.\n"
+             "CONCLUSÃO: EEG dentro dos limites normais.\nObs: O EEG normal, não significa ausência de patologia.\n")
+    assert qual_eeg.ler(texto)["eeg"] == "normal"
+
+
+def test_eeg_so_na_lista_do_aso_continua_sem_laudo():
+    from app.services.conduta.leitores import qual_eeg
+    assert qual_eeg.ler("Exames agendados\n## - ELETROENCEFALOGRAMA\n## ESPIROMETRIA\n")["eeg"] is None
+
+
