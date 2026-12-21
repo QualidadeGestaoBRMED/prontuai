@@ -96,6 +96,10 @@ def test_laudo_da_coluna_na_mesma_linha_nao_entra_no_torax():
 @pytest.mark.parametrize("b1, esperado", [
     # "RADIOLOGIA NORMAL" no lugar de "RADIOGRAFIA NORMAL"
     ("1B RADIOLOGIA NORMAL: 1 2 3 4 COMENTARIO: X SIM (FINALIZAR A LEITURA) NAO (PASSE PARA A SECAO 2)", "normal"),
+    # caixa entre a opção e a instrução dela
+    ("1B RADIOGRAFIA NORMAL 1(X ),2( ),3( ),4() COMENTARIO: SIM ( X )(FINALIZAR A LEITURA) NAO ( (PASSE PARA A SECAO 2)",
+     "normal"),
+    ("1B RADIOGRAFIA NORMAL COMENTARIO: SIM ( ) (FINALIZAR A LEITURA) NAO (X) (PASSE PARA A SECAO 2)", "alterado"),
 ])
 def test_marca_da_1b_em_outros_formatos(b1, esperado):
     assert _rx(b1 + "\n2A ALGUMA ANORMALIDADE DE PARENQUIMA CONSISTENTE COM PNEUMOCONIOSE:")["oit"] == esperado

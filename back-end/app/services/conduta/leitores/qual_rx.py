@@ -157,6 +157,10 @@ _OIT_SECAO_4 = re.compile(r"OUTRAS ANORMALIDADES")
 _OIT_SIM_X_NAO = re.compile(r"^[\s#:]*SIM[\s#]+X[\s#]+NAO\b")
 # Caixa depois da opção, a do NAO vazia: "SIM (X) NAO ( )".
 _OIT_CAIXA_DEPOIS = re.compile(r"^[\s#:]*SIM\s*[(\[]\s*X\s*[)\]]\s*NAO\s*[(\[]\s*[)\]]")
+# Caixa entre a opção e a instrução dela (21/12/2026): "SIM ( X )(FINALIZAR A LEITURA) NAO ( ) (PASSE PARA A SECAO 2)".
+# A instrução logo depois prende a caixa à opção; sem ela ("( ) SIM (X) NAO") a caixa pode ser a da opção seguinte.
+_OIT_SIM_CAIXA = re.compile(r"\bSIM\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*FINALIZ")
+_OIT_NAO_CAIXA = re.compile(r"\bNAO\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*PASSE")
 _OIT_2A = re.compile(r"\b2A\W{0,3}ALGUMA ANORMALIDADE DE PARENQUIM\w*\s+CONSISTENTE COM PNEUMOCONIOSE\W{0,5}(SIM\W+NAO\W+X|SIM\W+X\W+NAO)\b")
 _OIT_CONCLUSAO_NORMAL = re.compile(
     r"\bCONCLUSAO\W{0,6}(?:RADIOGRAFIA (?:DE TORAX )?)?(?:DENTRO DA NORMALIDADE|NORMAL\b|SEM ALTERACO\w*|NADA DIGNO)")
@@ -191,6 +195,9 @@ def _oit(texto: str) -> Optional[str]:
             if r2a:
                 return "normal" if r2a.group(1).endswith("X") else "alterado"
             continue
+        sim_caixa, nao_caixa = _OIT_SIM_CAIXA.search(resp), _OIT_NAO_CAIXA.search(resp)
+        if bool(sim_caixa) != bool(nao_caixa):
+            return "normal" if sim_caixa else "alterado"
         sim = re.search(_MARCA + r"\s*SIM", resp)
         nao = re.search(_MARCA + r"\s*NAO", resp)
         if sim and not nao:
