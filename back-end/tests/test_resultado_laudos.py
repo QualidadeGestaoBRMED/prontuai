@@ -434,3 +434,14 @@ def test_audiometria_frases_da_conclusao(frase, esperado):
     from app.services.conduta.leitores import qual_audiometria
     texto = "\n".join(["## AUDIOMETRIA TONAL OCUPACIONAL", "Meatoscopia: sem obstrução", "Conclusão", frase])
     assert qual_audiometria.ler(texto)["audiometria"] == esperado
+
+
+@pytest.mark.parametrize("texto, apto", [
+    ("## ATESTADO DE SAÚDE BUCAL\nDeclaro que o paciente foi examinado\nRECOMENDADO PARA 0 TRABALHO\n", "apto"),
+    ("## EXAME CLÍNICO ODONTOLÓGICO\nO paciente encontra-se apto ao exercício da função\n", "apto"),
+    ("## AVALIAÇÃO ODONTOLÓGICA\n(X) APTO ao exercício profissional\n) INAPTO ao exercício profissional\n", "apto"),
+    ("## AVALIAÇÃO ODONTOLÓGICA\nNÃO RECOMENDADO PARA 0 TRABALHO\n", "inapto"),
+])
+def test_odonto_formatos_sem_leitura(texto, apto):
+    from app.services.conduta.leitores import qual_odonto
+    assert qual_odonto.ler(texto)["odonto"] == apto
