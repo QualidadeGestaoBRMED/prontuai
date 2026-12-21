@@ -83,8 +83,11 @@ def _filtro_busca_documento(termo: str):
     do Histórico fazia essa normalização quando ainda filtrava no cliente; ao
     passar para o banco ela se perdeu, e com ela a busca por CPF.
 
-    O `regexp_replace` impede uso de índice nessa condição, mas isso não muda
-    nada na prática: `ILIKE '%...%'` já não usa índice btree.
+    Os dígitos do termo são comparados direto com a coluna, sem tirar a
+    pontuação dela: assim as cinco condições usam os índices trigram da
+    migration 033 (com `regexp_replace` na coluna, o OR inteiro virava
+    varredura, 175 ms → 0,8 ms na cópia de 14/12). Fora dos dígitos, a coluna só
+    tem o texto "Não encontrado", que não casa com dígito nenhum.
     """
     like = f"%{termo}%"
     condicoes = [
@@ -96,7 +99,7 @@ def _filtro_busca_documento(termo: str):
     digitos = re.sub(r"\D", "", termo)
     if digitos:
         condicoes.append(
-            func.regexp_replace(DocumentModel.cpf, r"\D", "", "g").ilike(f"%{digitos}%")
+            DocumentModel.cpf.ilike(f"%{digitos}%")
         )
     return or_(*condicoes)
 
