@@ -114,6 +114,8 @@ export function OrdemDasPaginas({
     tipo: reordenacao.tipos[original - 1] ?? "outro",
   }))
   const exibidos = comoChegou ? [...cartoes].sort((a, b) => a.original - b.original) : cartoes
+  // O PDF que não foi regravado continua na ordem em que chegou: a miniatura e o clique usam a posição original.
+  const paginaNoArquivo = (c: Cartao) => (reordenacao.arquivo_reordenado === false ? c.original : c.novaPosicao)
   const mudaram = cartoes.filter((c) => c.novaPosicao !== c.original).length
 
   return (
@@ -175,7 +177,7 @@ export function OrdemDasPaginas({
                 <li key={c.novaPosicao}>
                   <button
                     type="button"
-                    onClick={() => onAbrirPagina?.(c.novaPosicao)}
+                    onClick={() => onAbrirPagina?.(paginaNoArquivo(c))}
                     title="Abrir esta página no documento"
                     className={cn(
                       "flex w-full flex-col items-center gap-1.5 rounded-md border bg-white p-2 text-left hover:border-[#0f2a44]",
@@ -183,7 +185,9 @@ export function OrdemDasPaginas({
                     )}
                   >
                     <div className="overflow-hidden rounded-sm border shadow-sm">
-                      {c.novaPosicao <= documento.numPages && <Miniatura documento={documento} numero={c.novaPosicao} />}
+                      {paginaNoArquivo(c) <= documento.numPages && (
+                        <Miniatura documento={documento} numero={paginaNoArquivo(c)} />
+                      )}
                     </div>
                     <span className="w-full text-xs font-medium">
                       {i + 1}. {ROTULO_TIPO[c.tipo] ?? c.tipo}
