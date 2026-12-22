@@ -793,6 +793,15 @@ def test_audiometria_com_a_conclusao_em_folha_sem_titulo():
     assert local["pagina"] == 19 and local["caixas"] == [rl.layout_ocr.caixa_json(linhas[6].caixa)]
 
 
+def test_acuidade_alterada_pelo_valor_leva_a_medida():
+    texto = "## ACUIDADE VISUAL\nLonge\nOlho direito: 20/20\nOlho esquerdo: 20/70\n(X) EXAME NORMAL\n"
+    linhas = _linhas(texto.replace("## ", "").strip().split("\n"))
+    p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
+                   layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
+    assert p["situacao"] == "alterado" and "Protocolo BR MED: normal até 20/40" in p["detalhe"]
+    assert p["localizacao"]["caixas"] == [rl.layout_ocr.caixa_json(linhas[3].caixa)]
+
+
 @pytest.mark.parametrize("laudo, esperado", [
     ("Longe\nOD: 20/40\nOE: 20/20", "normal"),
     ("Longe\nOD: 20/50\nOE: 20/20", "alterado"),

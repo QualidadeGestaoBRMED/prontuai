@@ -430,6 +430,9 @@ def _sem_sujeito(trecho: str) -> str:
     return resto[:1].upper() + resto[1:]
 
 
+_RX_SNELLEN = re.compile(r"(?<!\d)20\s?/\s?(\d{2,3})(?!\d)")
+
+
 def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
                       inicios: Iterable[int] = (), exame: str = "") -> tuple[Optional[dict], Optional[str]]:
     """(localização, trecho): a linha da conclusão a partir do início do laudo, ou o início dele quando nenhuma linha
@@ -495,6 +498,10 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
                     break
     if not candidatas:
         i0 = starts[0]
+        if exame == "acuidade_visual" and situacao == "alterado":
+            # Alterado pelo valor (pior que 20/40), sem frase que o diga: o clique vai para a medida do olho.
+            i0 = next((i for i in range(i0, min(i0 + 60, len(linhas))) if linhas[i].pagina == linhas[i0].pagina
+                       and any(CORTE_PIOR_OLHO < int(v) <= 400 for v in _RX_SNELLEN.findall(linhas[i].texto))), i0)
         return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None
     nivel, _, i = min(candidatas)
     escolhida = linhas[i]
