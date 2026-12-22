@@ -199,8 +199,16 @@ def _opcoes(linhas: list[str]) -> list[str]:
     return [l for l in out if l and not l.startswith("\x00")]
 
 
+# "[ ] / Deficiência na identificação de cores / [ ] / Daltonismo identificado" com a caixa vazia: opção impressa, e o
+# senso cromático com "Normal" marcado saía alterado (22/12/2026).
+# O "Normal" dele também com a caixa vazia: nenhuma marca legível, e o exame fica sem conclusão.
+_COR_NAO_MARCADA = re.compile(r"[\(\[]\s*[\)\]]\s*(?:DEFICIENCIA NA IDENTIFICACAO D[EA]S? CORES|DALTONISMO IDENTIFICADO"
+                              r"|NORMAL(?=\s*[\(\[]\s*[\)\]]\s*DEFICIENCIA NA IDENTIFICACAO))")
+
+
 def _limpar(corpo: list[str]) -> list[str]:
     """Tira opções sem marca, legenda e frase de atestado; junta caixa solta à opção seguinte."""
+    corpo = _COR_NAO_MARCADA.sub("\n", "\n".join(corpo)).split("\n")
     pre: list[str] = []
     k = 0
     while k < len(corpo):

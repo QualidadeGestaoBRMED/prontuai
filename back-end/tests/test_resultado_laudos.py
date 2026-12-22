@@ -651,6 +651,27 @@ def test_acuidade_formulario_com_diagnostico_abaixo_do_ishihara(od, diagnostico,
     assert (lido["acuidade_visual"], lido["acuidade_pior_olho"], lido["senso_cromatico"]) == (esperado, pior, "normal")
 
 
+def test_opcao_de_cor_com_caixa_vazia_nao_e_resultado():
+    """"Normal" marcado e "Deficiência"/"Daltonismo" com a caixa vazia em linhas separadas (22/12/2026)."""
+    from app.services.conduta.leitores import qual_acuidade
+    md = """ACUIDADE VISUAL - MODELO BRMED - PERIÓDICO
+Olho Direito: 20/20 ( ) 20/25 () 20/30 ( ) 20/40 ( ) Outro:
+4) Percepção de Cores (Ishihara):
+[ ] Não realizado
+Normal
+[
+]
+Deficiência na identificação de cores
+[ ]
+Daltonismo identificado
+5) Conclusão:
+Apto sem restrições [ ] Necessita de avaliação oftalmológica
+"""
+    assert qual_acuidade.ler(md)["senso_cromatico"] == "normal"
+    # Todas as caixas vazias: a marca não foi lida.
+    assert qual_acuidade.ler(md.replace("\nNormal\n", "\n[\n]\nNormal\n"))["senso_cromatico"] is None
+
+
 def test_nao_recomendado_nunca_e_frase_de_normal():
     from types import SimpleNamespace
     linhas = [SimpleNamespace(texto=t, pagina=1) for t in (
