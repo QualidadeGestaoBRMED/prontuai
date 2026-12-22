@@ -96,12 +96,9 @@ def _get_client_ip(request: Request) -> str:
     if not _is_trusted_proxy(peer_ip):
         return peer_ip
 
-    # Cloudflare preserva o IP original neste header (mantido por
-    # compatibilidade caso um proxy da Cloudflare volte a ser usado).
-    cf_ip = _normalize_ip(request.headers.get("cf-connecting-ip"))
-    if cf_ip != "unknown":
-        return cf_ip
-
+    # CF-Connecting-IP não é lido: não há Cloudflare na frente, e o nginx da
+    # EC2 repassa esse header como o cliente mandou. Lido aqui, qualquer um
+    # escolheria o próprio IP e escaparia do rate limit do login.
     x_forwarded_for = request.headers.get("x-forwarded-for")
     if x_forwarded_for:
         candidates = [_normalize_ip(item) for item in x_forwarded_for.split(",") if item.strip()]

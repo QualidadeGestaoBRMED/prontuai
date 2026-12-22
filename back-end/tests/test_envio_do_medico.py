@@ -35,12 +35,13 @@ def origem_do_envio(monkeypatch):
     return v1_brmed._origem_do_envio
 
 
-@pytest.mark.parametrize("papeis", [(UserRole.MEDICO,), (UserRole.ADMIN,), (UserRole.MANAGER,)])
+@pytest.mark.parametrize("papeis", [(UserRole.MEDICO,), (UserRole.ADMIN,)])
 def test_quem_usa_a_conduta_envia_para_ela(origem_do_envio, papeis):
     assert origem_do_envio("medico", _usuario(*papeis)) == "medico"
 
 
-@pytest.mark.parametrize("papeis", [(UserRole.SENDER,), (UserRole.CHECKER, UserRole.SENDER)])
+# O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026).
+@pytest.mark.parametrize("papeis", [(UserRole.SENDER,), (UserRole.CHECKER, UserRole.SENDER), (UserRole.MANAGER,)])
 def test_clinica_nao_envia_para_a_conduta(origem_do_envio, papeis):
     with pytest.raises(HTTPException) as erro:
         origem_do_envio("medico", _usuario(*papeis))
@@ -152,11 +153,11 @@ def test_filtro_origem_chega_ao_banco(monkeypatch):
     banco = BancoFalso()
     mod = carregar(monkeypatch, banco)
     admin = _usuario(UserRole.ADMIN)
-    aio.run(mod.list_documents_paged(
+    mod.list_documents_paged(
         current_user=admin, queue=mod.DocumentQueue.MEDICO, compact=True, page=1, page_size=10, search=None,
         status_filter=None, sort_by="reviewed_at", sort_dir="desc", filter_clinic_id=None, uploaded_from=None,
         uploaded_to=None, previsao_from=None, previsao_to=None, origem="medico",
-    ))
+    )
     assert banco.recebido["origem"] == "medico"
 
 
@@ -186,9 +187,9 @@ def test_situacao_vem_da_decisao_gravada(monkeypatch, situacao, esperado):
 def test_filtro_situacao_chega_ao_banco(monkeypatch):
     banco = BancoFalso()
     mod = carregar(monkeypatch, banco)
-    asyncio.run(mod.list_documents_paged(
+    mod.list_documents_paged(
         current_user=_usuario(UserRole.ADMIN), queue=mod.DocumentQueue.MEDICO, compact=True, page=1, page_size=10,
         search=None, status_filter=None, sort_by="reviewed_at", sort_dir="desc", filter_clinic_id=None,
         uploaded_from=None, uploaded_to=None, previsao_from=None, previsao_to=None, situacao_conduta="registrado",
-    ))
+    )
     assert banco.recebido["situacao_conduta"] == "registrado"

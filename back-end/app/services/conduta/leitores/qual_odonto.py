@@ -40,7 +40,7 @@ def _norm(t: str) -> str:
 
 
 _TITULO = re.compile(r"LAUDO ODONTOLOGIC|AVALIA\w{0,4}O ODONTOLOGIC|FICHA DE AVALIA\w* ODONTO|ATESTADO ODONTOLOGIC|EXAME ODONTOLOGIC"
-                     r"|PARECER ODONTOLOGIC")
+                     r"|PARECER ODONTOLOGIC|ATESTADO DE SAUDE BUCAL|EXAME CLINICO ODONTOLOGIC")
 _DATA = re.compile(r"\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2,4}")
 _NAO_TITULO = re.compile(r"\?|DENTAL ASSESSMENT|PROCEDIMENTOS|EXAMES COMPLEMENTARES|PREPARO|AGENDA")
 # Título de outro exame só no começo da linha ("Descrição: sugiro avaliação RADIOGRÁFICA" não fecha a janela).
@@ -56,10 +56,11 @@ _OPC_INAPTO = re.compile(r"\bINAPTO (?:AO|PARA O) EXERCICIO|COM RISCO IMINENTE")
 
 _PERGUNTA_DOR = re.compile(r"RISCO IMINENTE DE DOR\s*\?\s*(SIM|N.?O)\b")
 _PERGUNTA_TRAT = re.compile(r"TRATAMENTO ELETIVO\s*\?\s*(SIM|N.?O)\b")
-_INAPTO_TXT = re.compile(r"NAO RECOMENDAD\w* PARA O TRAB|NAO (?:ESTA )?APTO PARA O EXERCICIO|\bINAPTO PARA O EXERCICIO DE SUA")
+# "PARA 0 TRABALHO": o OCR lê o "O" como zero (21/12/2026).
+_INAPTO_TXT = re.compile(r"NAO RECOMENDAD\w* ?PARA (?:[O0A] )?TRAB|NAO (?:ESTA )?APTO PARA [O0] EXERCICIO|\bINAPTO PARA [O0] EXERCICIO DE SUA")
 _RESTRICAO_TXT = re.compile(r"APTO COM (?:NECESSIDADE DE TRATAMENTO|RESTRIC|RESSALV|RECOMENDAC)|RECOMENDADO COM RESSALV")
-_APTO_TXT = re.compile(r"(?<!NAO )RECOMENDAD\w* PARA O TRAB|(?<!NAO )(?<!NAO ESTA )\bESTA APTO PARA O EXERCICIO|CONSIDERADO APTO"
-                       r"|^(?:RESULTADO\W*)?APTO\.?$")
+_APTO_TXT = re.compile(r"(?<!NAO )RECOMENDAD\w* ?PARA (?:[O0CA] )?TRAB|(?<!NAO )(?<!NAO ESTA )\bESTA APTO PARA [O0] EXERCICIO"
+                       r"|CONSIDERADO APTO|^(?:RESULTADO\W*)?APTO\.?$|(?<!NAO )ENCONTRA-SE APTO\b|SEM INAPTIDAO")
 _TRAT_SIM = re.compile(r"SUGIRO (?:A )?(?:AVALIACAO E )?(?:TRATAMENTO|INTERVENCAO|EXODONTIA|RESTAURA|ENDODON|RASPAGEM|PROFILAXIA|REABILITA)"
                        r"|SUGIRO TRATAMENTO|NECESSIDADE DE TRATAMENTO|NECESSITA (?:DE )?TRATAMENTO|REQUER CUIDADOS"
                        r"|RECOMENDA-SE (?:AVALIACAO E )?TRATAMENTO|INDICAD\w* (?:PARA )?TRATAMENTO|CONDENADO A EXODONTIA|CARIES? ATIVA")
@@ -91,7 +92,8 @@ def _opcao(jan: list[str]) -> Optional[str]:
         return "inapto"
     if any(re.match(r"\W*" + _MARCA, l) for l in apto):
         return "apto"
-    vazia = lambda l: re.match(r"\W*" + _VAZIA, l) is not None
+    # ") INAPTO ao exercício profissional": o OCR comeu o "(" da caixa vazia (21/12/2026).
+    vazia = lambda l: re.match(r"\W*" + _VAZIA, l) is not None or re.match(r"\s*\)\s*(?:IN)?APTO", l) is not None
     sem_caixa = lambda l: not re.match(r"\W*[\(\[\{]", l)
     if apto and inapto:
         if all(vazia(l) for l in inapto) and any(sem_caixa(l) for l in apto):

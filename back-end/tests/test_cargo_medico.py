@@ -10,6 +10,7 @@ Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
     PYTHONPATH=back-end pytest back-end/tests/test_cargo_medico.py -q --noconftest
 """
 import pytest
+from fastapi import HTTPException
 
 from app.models.user import CARGOS_CONTIDOS, GLOBAL_READ_ROLES, UserRole
 from tests.test_multiplos_cargos import BancoFalso, _passa, carregar, criar, usuario
@@ -44,20 +45,22 @@ def test_medico_usa_a_conduta_e_nada_alem(monkeypatch):
     assert not _passa(auth, medico, (CH, A, M))          # aprovar/rejeitar na Checagem
     assert not _passa(auth, medico, (A, CU))             # catálogo de exames
     assert not _passa(auth, medico, (A, M))              # gestão
-    assert not _passa(auth, medico, auth.DASHBOARD_ROLES)
+    from app.models.user import pode_ver_dashboard
+    assert not pode_ver_dashboard(medico)                # dashboard só com o checkbox (STC-1333)
     assert not _passa(auth, medico, (S, A, M))           # envio
 
 
-def test_conduta_e_de_admin_gestor_e_medico(monkeypatch):
+def test_conduta_e_de_admin_e_medico(monkeypatch):
+    """O Gestor saiu da Conduta Médica na STC-1333 (17/12/2026)."""
     auth = carregar(monkeypatch, BancoFalso(), "app.core.auth")
-    assert set(auth.CONDUTA_ROLES) == {A, M, ME}
-    for outro in (CH, CU, S, V):
+    assert set(auth.CONDUTA_ROLES) == {A, ME}
+    for outro in (M, CH, CU, S, V):
         assert not _passa(auth, usuario("u", outro), auth.CONDUTA_ROLES)
 
 
-def test_gestor_contem_o_medico():
-    """Tudo o que o MEDICO acessa o MANAGER já acessa; somar os dois não acrescenta nada."""
-    assert ME in CARGOS_CONTIDOS[M]
+def test_gestor_nao_contem_o_medico():
+    """Desde a STC-1333 o Gestor não acessa a Conduta Médica; o ADMIN continua contendo tudo."""
+    assert ME not in CARGOS_CONTIDOS[M]
     assert ME in CARGOS_CONTIDOS[A]
 
 
@@ -79,8 +82,11 @@ def test_admin_cria_medico_sem_clinica(monkeypatch):
     assert banco.criado["clinic_id"] is None
 
 
-def test_medico_e_checker_somam(monkeypatch):
+def test_medico_e_checker_nao_somam_mais(monkeypatch):
+    """Um cargo por usuário desde a STC-1333 (17/12/2026); não havia Médico com outro cargo em produção."""
     banco = BancoFalso()
     users = carregar(monkeypatch, banco, "app.api.v1.users")
-    criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["MEDICO", "CHECKER"]}, ADMIN)
-    assert banco.criado["roles"] == [CH, ME]
+    with pytest.raises(HTTPException) as exc:
+        criar(users, {"email": "n@grupobrmed.com.br", "name": "n", "roles": ["MEDICO", "CHECKER"]}, ADMIN)
+    assert exc.value.status_code == 400
+    assert banco.criado is None

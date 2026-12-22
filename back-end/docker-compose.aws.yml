@@ -24,8 +24,19 @@ services:
       - RATE_LIMIT_NOTIFICATIONS_PER_MINUTE=${RATE_LIMIT_NOTIFICATIONS_PER_MINUTE:-240}
       - RATE_LIMIT_UPLOAD_TOKEN_PER_MINUTE=${RATE_LIMIT_UPLOAD_TOKEN_PER_MINUTE:-240}
       # Headers X-Forwarded-For/X-Real-IP só são aceitos vindos destas origens
-      # (nginx no host chega ao container pelo gateway da rede do Docker)
-      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
+      # (nginx no host chega ao container pelo gateway da rede do Docker).
+      # A porta publicada entra pela prontuai-db-net, cujo gateway é 192.168.16.1:
+      # só ele, não a faixa, para os outros contêineres da rede do banco não
+      # poderem forjar o IP. Se a rede for recriada com outro gateway, o login
+      # volta a contar todos como um IP só (não abre nada) — conferir o `ip=`
+      # dos eventos recon.path.blocked no Loki.
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12,192.168.16.1/32}
+      # Cópia de cada PDF aprovado para o Drive, desligada (dez/2026): a credencial
+      # do .env apontava para um caminho de notebook, nada subiu desde agosto e
+      # cada aprovação gerava um aviso. Quem leva os PDFs ao Drive é o arquivamento
+      # semanal (ops/deploy/archive_documents_to_drive.sh). Fica aqui, e não só no
+      # .env, porque `environment` vence o env_file.
+      - GOOGLE_DRIVE_ENABLED=false
     depends_on:
       prontuai-redis:
         condition: service_started

@@ -1,7 +1,9 @@
 "use client";
 
 /**
- * Painel de curadoria do catálogo de exames similares.
+ * Painel de curadoria do catálogo de exames similares (refeito na STC-1338, 17/12/2026: abas com
+ * sublinhado, Base de exames com painel lateral de variações, filtros reunidos em "Status", paginação,
+ * renomear variação, "Desfazer" ao vincular e ordenação dos novos do BRNET).
  *
  * Modelo de dois níveis: um exame pai (nome canônico, o mesmo que o BRNET usa)
  * e N variações — os nomes alternativos que aparecem nos documentos.
@@ -10,7 +12,7 @@
  * artefatos de disco; a geração de vetor e a troca da fonte vêm depois.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { AppSidebar } from "@/components/app-sidebar";
 import {
@@ -22,7 +24,35 @@ import UserDropdown from "@/components/user-dropdown";
 import { RequireRole } from "@/components/require-role";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  ArrowDownWideNarrow,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  GitFork,
+  Info,
+  Link2,
+  ListFilter,
+  MoreHorizontal,
+  Plus,
+  Search,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -102,19 +132,6 @@ interface CatalogStats {
   terms_without_vector?: number;
   pendencies_total?: number;
   brnet_never_found?: number;
-}
-
-/**
- * Classe de aba/filtro ligado ou desligado.
- *
- * O `variant="default"` do Button pinta com `--primary`, que é a mesma cor do
- * fundo da página: a aba ativa ficava invisível e a inativa (outline, branca)
- * parecia a selecionada.
- */
-function classeAlternancia(ligado: boolean): string {
-  return ligado
-    ? "bg-white text-[#193B4F] border border-white font-semibold shadow hover:bg-white/90"
-    : "bg-transparent text-white border border-white/40 hover:bg-white/10 hover:text-white";
 }
 
 /**
@@ -303,6 +320,66 @@ function CamposVariacao({
   );
 }
 
+/** Exames por página na Base de exames (a lista vem inteira do servidor, até 500). */
+const POR_PAGINA = 50;
+
+type Situacao = "ativos" | "inativos" | "todos";
+type Origem = "todas" | "ativo" | "quarentena";
+type OrdemPendencias = "mais_pedidos" | "mais_recentes" | "alfabetica";
+
+const ROTULO_SITUACAO: Record<Situacao, string> = { ativos: "Ativos", inativos: "Inativos", todos: "Todos" };
+const ROTULO_ORIGEM: Record<"ativo" | "quarentena", string> = {
+  ativo: "Confirmado no BRNET",
+  quarentena: "Não encontrado",
+};
+
+/** Aba com sublinhado e contador. */
+function Aba({
+  ativa,
+  rotulo,
+  contador,
+  destaque = false,
+  onClick,
+}: {
+  ativa: boolean;
+  rotulo: string;
+  contador?: number;
+  destaque?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={ativa}
+      onClick={onClick}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-3.5 pb-2.5 pt-1 text-sm transition-colors ${
+        ativa ? "border-[#0f2a44] font-semibold text-gray-900" : "border-transparent text-gray-600 hover:text-gray-900"
+      }`}
+    >
+      {rotulo}
+      {typeof contador === "number" && (
+        <span
+          className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+            destaque && contador > 0 ? "bg-amber-100 text-amber-800" : "bg-gray-100 text-gray-600"
+          }`}
+        >
+          {contador.toLocaleString("pt-BR")}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Ponto colorido + texto: a situação sem virar um selo chamativo. */
+function Situacao({ ativo }: { ativo: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-xs ${ativo ? "text-green-700" : "text-gray-500"}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${ativo ? "bg-green-600" : "bg-gray-400"}`} />
+      {ativo ? "Ativo" : "Inativo"}
+    </span>
+  );
+}
 
 export default function ExamesAdminPage() {
   const { data: session, status: statusSessao } = useSession();
@@ -321,13 +398,16 @@ export default function ExamesAdminPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
+  // Filtros da Base de exames. "Status" reúne a situação (ativo/inativo), o
+  // "sem variações" e a origem (confirmado no BRNET / não encontrado), que eram
+  // quatro controles soltos na barra.
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
-  const [filtroStatus, setFiltroStatus] = useState<"todos" | "ativo" | "quarentena">("todos");
+  const [situacao, setSituacao] = useState<Situacao>("ativos");
   const [somenteSemVariacao, setSomenteSemVariacao] = useState(false);
-  // Desativar some com o exame da listagem padrão; sem este filtro não haveria
-  // como reativá-lo pelo painel.
-  const [incluirInativos, setIncluirInativos] = useState(false);
+  const [origem, setOrigem] = useState<Origem>("todas");
+  const [pagina, setPagina] = useState(1);
+
   const [paraDesativar, setParaDesativar] = useState<ExamParent | null>(null);
   // Remover variação é exclusão definitiva: sempre passa por confirmação.
   const [paraRemover, setParaRemover] = useState<{
@@ -339,14 +419,17 @@ export default function ExamesAdminPage() {
   const [removendo, setRemovendo] = useState(false);
   const [alterandoSituacao, setAlterandoSituacao] = useState(false);
 
-  // Detalhe expandido: pai -> variações carregadas
+  // Exame aberto no painel lateral.
   const [expandido, setExpandido] = useState<string | null>(null);
   // Espelho síncrono de `expandido`, lido quando uma resposta chega.
   const expandidoRef = useRef<string | null>(null);
   const [detalhe, setDetalhe] = useState<ExamParentDetail | null>(null);
-  const [novasVariacoes, setNovasVariacoes] = useState<string[]>([""]);
-  const [errosVariacao, setErrosVariacao] = useState<(string | null)[]>([]);
-  const [adicionandoVariacoes, setAdicionandoVariacoes] = useState(false);
+  const [novaVariacao, setNovaVariacao] = useState("");
+  const [erroNovaVariacao, setErroNovaVariacao] = useState<string | null>(null);
+  const [adicionandoVariacao, setAdicionandoVariacao] = useState(false);
+  const campoNovaVariacao = useRef<HTMLInputElement | null>(null);
+  const [renomeando, setRenomeando] = useState<{ id: string; nome: string } | null>(null);
+  const [salvandoNome, setSalvandoNome] = useState(false);
 
   const [modalCriar, setModalCriar] = useState(false);
   const [modalEditar, setModalEditar] = useState(false);
@@ -360,17 +443,20 @@ export default function ExamesAdminPage() {
 
   const [pendencias, setPendencias] = useState<ExamPendency[]>([]);
   const [carregandoPendencias, setCarregandoPendencias] = useState(true);
+  const [buscaPendencia, setBuscaPendencia] = useState("");
+  const [ordemPendencias, setOrdemPendencias] = useState<OrdemPendencias>("mais_pedidos");
   const [conflitos, setConflitos] = useState<ExamConflict[]>([]);
   const [todosPais, setTodosPais] = useState<ExamParent[]>([]);
   const [escolhaConflito, setEscolhaConflito] = useState<Record<string, string>>({});
+  // Conflito em que o curador escolheu "Outro exame da base": abre o seletor completo.
+  const [conflitoComOutro, setConflitoComOutro] = useState<Record<string, boolean>>({});
   const [escolhaPendencia, setEscolhaPendencia] = useState<Record<string, string>>({});
   const [vinculando, setVinculando] = useState<string | null>(null);
 
   const carregarStats = useCallback(async () => {
     try {
       const response = await authFetch(API_ENDPOINTS.EXAM_STATS);
-      if (!response.ok) return;
-      setStats(await response.json());
+      if (response.ok) setStats(await response.json());
     } catch (error) {
       console.error("Erro ao carregar estatísticas:", error);
     }
@@ -386,29 +472,25 @@ export default function ExamesAdminPage() {
     try {
       const params = new URLSearchParams({ limit: "500" });
       if (buscaAplicada) params.set("search", buscaAplicada);
-      if (filtroStatus !== "todos") params.set("status", filtroStatus);
+      if (origem !== "todas") params.set("status", origem);
       if (somenteSemVariacao) params.set("only_without_variations", "true");
-      if (incluirInativos) params.set("include_inactive", "true");
+      // Inativos só vêm com include_inactive; "Inativos" filtra aqui, os ativos saem.
+      if (situacao !== "ativos") params.set("include_inactive", "true");
 
       const response = await authFetch(`${API_ENDPOINTS.EXAMS}?${params.toString()}`);
       if (!response.ok) throw new Error("Erro ao carregar exames");
       const data = await response.json();
-      setParents(data.items || []);
-      setTotal(data.total || 0);
+      const itens: ExamParent[] = data.items || [];
+      const filtrados = situacao === "inativos" ? itens.filter((p) => !p.is_active) : itens;
+      setParents(filtrados);
+      setTotal(situacao === "inativos" ? filtrados.length : data.total || 0);
     } catch (error) {
       console.error("Erro:", error);
       toast.error("Erro ao carregar catálogo de exames");
     } finally {
       setLoading(false);
     }
-  }, [
-    podeCarregar,
-    statusSessao,
-    buscaAplicada,
-    filtroStatus,
-    somenteSemVariacao,
-    incluirInativos,
-  ]);
+  }, [podeCarregar, statusSessao, buscaAplicada, origem, somenteSemVariacao, situacao]);
 
   const carregarPendencias = useCallback(async () => {
     if (!podeCarregar) {
@@ -417,7 +499,7 @@ export default function ExamesAdminPage() {
     }
     setCarregandoPendencias(true);
     try {
-      // Os pais alimentam as sugestões e o seletor de "Vincular como variação".
+      // Os pais alimentam as sugestões e o seletor de "Vincular".
       const [response, respPais] = await Promise.all([
         authFetch(`${API_ENDPOINTS.EXAM_PENDENCIES}?limit=300`),
         authFetch(`${API_ENDPOINTS.EXAMS}?limit=500`),
@@ -469,11 +551,22 @@ export default function ExamesAdminPage() {
     if (aba === "conflitos") carregarConflitos();
   }, [aba, carregarConflitos]);
 
+  // A busca da base dispara sozinha, sem botão: espera o curador parar de digitar.
+  useEffect(() => {
+    const espera = setTimeout(() => setBuscaAplicada(busca.trim()), 350);
+    return () => clearTimeout(espera);
+  }, [busca]);
+
+  // Filtro novo, lista nova: volta para a primeira página.
+  useEffect(() => {
+    setPagina(1);
+  }, [buscaAplicada, situacao, somenteSemVariacao, origem]);
+
   /**
-   * Busca o detalhe e só o aplica se o pai ainda for o expandido.
+   * Busca o detalhe e só o aplica se o pai ainda for o aberto.
    *
    * Sem essa checagem, abrir dois pais em sequência deixava a resposta mais
-   * lenta vencer: a linha de um exame mostrava as variações de outro, e o
+   * lenta vencer: o painel de um exame mostrava as variações de outro, e o
    * "Remover" dali apagava a variação errada.
    */
   const recarregarDetalhe = async (parentId: string): Promise<boolean> => {
@@ -488,8 +581,9 @@ export default function ExamesAdminPage() {
     expandidoRef.current = parentId;
     setExpandido(parentId);
     setDetalhe(null);
-    setNovasVariacoes([""]);
-    setErrosVariacao([]);
+    setNovaVariacao("");
+    setErroNovaVariacao(null);
+    setRenomeando(null);
   };
 
   const abrirDetalhe = async (parent: ExamParent) => {
@@ -515,6 +609,16 @@ export default function ExamesAdminPage() {
     setEmEdicao(null);
   };
 
+  /** Leva da aba de novos para o exame na base, já filtrado pela busca. */
+  const verNaBase = (nome: string) => {
+    setBusca(nome);
+    setBuscaAplicada(nome);
+    setSituacao("ativos");
+    setSomenteSemVariacao(false);
+    setOrigem("todas");
+    setAba("catalogo");
+  };
+
   const criarExame = async () => {
     const problema = problemaNoNome(formNome);
     if (problema) {
@@ -532,9 +636,7 @@ export default function ExamesAdminPage() {
     }
     setSalvando(true);
     try {
-      const variacoes = formVariacoes
-        .map((valor) => valor.trim())
-        .filter(Boolean);
+      const variacoes = formVariacoes.map((valor) => valor.trim()).filter(Boolean);
 
       const response = await authFetch(API_ENDPOINTS.EXAMS, {
         method: "POST",
@@ -581,14 +683,12 @@ export default function ExamesAdminPage() {
   };
 
   /**
-   * Pendência que já tem pai: leva ao catálogo com o pai aberto, onde o
-   * curador acrescenta as variações. Abrir "Novo Exame" aqui só rendia 409.
+   * Pendência que já tem pai: leva à base com o pai aberto, onde o curador
+   * acrescenta as variações. Abrir "Novo exame" aqui só rendia 409.
    */
   const abrirPaiDaPendencia = async (pendencia: ExamPendency) => {
     if (!pendencia.parent_id) return;
-    setBusca(pendencia.name);
-    setBuscaAplicada(pendencia.name);
-    setAba("catalogo");
+    verNaBase(pendencia.name);
     expandir(pendencia.parent_id);
     try {
       if (!(await recarregarDetalhe(pendencia.parent_id))) throw new Error();
@@ -597,7 +697,7 @@ export default function ExamesAdminPage() {
     }
   };
 
-  /** Abre "Novo Exame" com o nome do BRNET já preenchido: o curador só acrescenta variações. */
+  /** Abre "Novo exame" com o nome do BRNET já preenchido: o curador só acrescenta variações. */
   const cadastrarPendencia = (pendencia: ExamPendency) => {
     limparFormulario();
     setFormNome(pendencia.name);
@@ -660,9 +760,8 @@ export default function ExamesAdminPage() {
    *
    * Desativar não apaga: a linha continua no banco, mas o back tira o exame e
    * as variações dele do vocabulário do motor e do índice de vetores.
-   *
-   * Mesmo fluxo da tela de usuários — desativar pede confirmação, ativar vai
-   * direto, porque só um dos dois lados tira algo do ar.
+   * Desativar pede confirmação; reativar vai direto, porque só um dos dois
+   * lados tira algo do ar.
    */
   const alternarAtivo = (parent: ExamParent) => {
     if (parent.is_active) {
@@ -685,13 +784,12 @@ export default function ExamesAdminPage() {
         return;
       }
 
-      toast.success(
-        ativando ? "Exame ativado com sucesso!" : "Exame desativado com sucesso!"
-      );
+      toast.success(ativando ? "Exame reativado" : "Exame desativado");
       setParaDesativar(null);
-      // O desativado sai da listagem padrão; fechar o detalhe evita deixar as
-      // variações de um exame que não está mais na tabela abertas embaixo.
-      if (!ativando && expandidoRef.current === parent.id) expandir(null);
+      // O desativado sai da listagem de ativos; o painel não pode ficar aberto
+      // sobre um exame que sumiu da tabela.
+      if (!ativando && situacao === "ativos" && expandidoRef.current === parent.id) expandir(null);
+      else if (expandidoRef.current === parent.id) await recarregarDetalhe(parent.id);
       carregarParents();
       carregarStats();
     } catch (error) {
@@ -702,71 +800,67 @@ export default function ExamesAdminPage() {
     }
   };
 
-  /**
-   * Envia todos os campos preenchidos de uma vez.
-   *
-   * Cada variação é um POST próprio, então o resultado é parcial por natureza:
-   * as que entraram saem do formulário, as que falharam (409 de colisão, em
-   * geral) permanecem com o motivo embaixo do campo, para corrigir sem
-   * redigitar o resto.
-   */
-  const adicionarVariacoes = async (parentId: string) => {
-    const entradas = novasVariacoes.map((valor) => valor.trim()).filter(Boolean);
-    if (entradas.length === 0) {
-      toast.error("Preencha ao menos uma variação");
+  /** Adiciona a variação digitada; o campo fica aberto para a próxima (Enter). */
+  const adicionarVariacao = async (parentId: string) => {
+    const nome = novaVariacao.trim();
+    const problema = problemaNoNome(nome, "A variação");
+    if (problema) {
+      setErroNovaVariacao(problema);
       return;
     }
-
-    setAdicionandoVariacoes(true);
-    const falhas: { valor: string; erro: string }[] = [];
-    let sucessos = 0;
-
+    setAdicionandoVariacao(true);
     try {
-      for (const nome of entradas) {
-        const problema = problemaNoNome(nome, "A variação");
-        if (problema) {
-          falhas.push({ valor: nome, erro: problema });
-          continue;
-        }
-        try {
-          const response = await authFetch(API_ENDPOINTS.EXAM_VARIATIONS(parentId), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: nome }),
-          });
-          if (response.ok) {
-            sucessos += 1;
-          } else {
-            falhas.push({
-              valor: nome,
-              erro: await mensagemDeErro(response, "Erro ao adicionar"),
-            });
-          }
-        } catch {
-          falhas.push({ valor: nome, erro: "Falha de rede" });
-        }
+      const response = await authFetch(API_ENDPOINTS.EXAM_VARIATIONS(parentId), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nome }),
+      });
+      if (!response.ok) {
+        // 409 de colisão em geral: o motivo fica embaixo do campo, sem redigitar.
+        setErroNovaVariacao(await mensagemDeErro(response, "Erro ao adicionar"));
+        return;
       }
-
-      setNovasVariacoes(falhas.length > 0 ? falhas.map((f) => f.valor) : [""]);
-      setErrosVariacao(falhas.map((f) => f.erro));
-
-      if (sucessos > 0) {
-        toast.success(
-          sucessos === 1 ? "Variação adicionada" : `${sucessos} variações adicionadas`
-        );
-        await recarregarDetalhe(parentId);
-        carregarParents();
-        carregarStats();
-      }
-      if (falhas.length > 0) {
-        toast.error(
-          falhas.length === 1
-            ? falhas[0].erro
-            : `${falhas.length} variações não entraram — veja o motivo em cada campo`
-        );
-      }
+      setNovaVariacao("");
+      setErroNovaVariacao(null);
+      toast.success("Variação adicionada");
+      await recarregarDetalhe(parentId);
+      carregarParents();
+      carregarStats();
+      campoNovaVariacao.current?.focus();
+    } catch {
+      setErroNovaVariacao("Falha de rede");
     } finally {
-      setAdicionandoVariacoes(false);
+      setAdicionandoVariacao(false);
+    }
+  };
+
+  /** Corrige o nome de uma variação (o PATCH do back já aceitava `name`). */
+  const renomearVariacao = async (parentId: string) => {
+    if (!renomeando) return;
+    const problema = problemaNoNome(renomeando.nome, "A variação");
+    if (problema) {
+      toast.error(problema);
+      return;
+    }
+    setSalvandoNome(true);
+    try {
+      const response = await authFetch(API_ENDPOINTS.EXAM_VARIATION_BY_ID(renomeando.id), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: renomeando.nome.trim() }),
+      });
+      if (!response.ok) {
+        toast.error(await mensagemDeErro(response, "Erro ao renomear variação"));
+        return;
+      }
+      toast.success("Variação renomeada");
+      setRenomeando(null);
+      await recarregarDetalhe(parentId);
+    } catch (error) {
+      console.error("Erro:", error);
+      toast.error("Erro ao renomear variação");
+    } finally {
+      setSalvandoNome(false);
     }
   };
 
@@ -774,10 +868,7 @@ export default function ExamesAdminPage() {
     if (removendo) return;
     setRemovendo(true);
     try {
-      const response = await authFetch(
-        API_ENDPOINTS.EXAM_VARIATION_BY_ID(variationId),
-        { method: "DELETE" }
-      );
+      const response = await authFetch(API_ENDPOINTS.EXAM_VARIATION_BY_ID(variationId), { method: "DELETE" });
       if (!response.ok) {
         toast.error(await mensagemDeErro(response, "Erro ao remover variação"));
         return;
@@ -796,8 +887,8 @@ export default function ExamesAdminPage() {
   };
 
   /**
-   * Desativa ou reativa uma variação. O motor já ignorava variação inativa,
-   * mas o painel não tinha como mudar isso nem mostrava a diferença.
+   * Desativa ou reativa uma variação. O motor ignora variação inativa, e ela
+   * continua no histórico — ao contrário de Remover, que apaga de vez.
    */
   const alternarVariacao = async (variacao: ExamVariation, parentId: string) => {
     try {
@@ -810,7 +901,7 @@ export default function ExamesAdminPage() {
         toast.error(await mensagemDeErro(response, "Erro ao atualizar variação"));
         return;
       }
-      toast.success(variacao.is_active ? "Variação desativada" : "Variação ativada");
+      toast.success(variacao.is_active ? "Variação desativada" : "Variação reativada");
       await recarregarDetalhe(parentId);
       carregarParents();
       carregarStats();
@@ -820,10 +911,7 @@ export default function ExamesAdminPage() {
     }
   };
 
-  const resolverConflito = async (
-    conflito: ExamConflict,
-    resolucao: "atribuida" | "descartada"
-  ) => {
+  const resolverConflito = async (conflito: ExamConflict, resolucao: "atribuida" | "descartada") => {
     const parentId = escolhaConflito[conflito.id];
     if (resolucao === "atribuida" && !parentId) {
       toast.error("Escolha o exame pai antes de atribuir");
@@ -844,9 +932,7 @@ export default function ExamesAdminPage() {
         return;
       }
 
-      toast.success(
-        resolucao === "atribuida" ? "Variação atribuída" : "Termo descartado"
-      );
+      toast.success(resolucao === "atribuida" ? "Variação atribuída" : "Termo descartado");
       carregarConflitos();
       carregarStats();
     } catch (error) {
@@ -855,18 +941,27 @@ export default function ExamesAdminPage() {
     }
   };
 
-  /** Leva da aba de novos para o exame na base, já filtrado pela busca. */
-  const verNaBase = (nome: string) => {
-    setBusca(nome);
-    setBuscaAplicada(nome);
-    setAba("catalogo");
+  /** Desfaz um "Vincular": apaga a variação recém-criada e a pendência volta. */
+  const desfazerVinculo = async (variationId: string, nome: string) => {
+    try {
+      const response = await authFetch(API_ENDPOINTS.EXAM_VARIATION_BY_ID(variationId), { method: "DELETE" });
+      if (!response.ok) {
+        toast.error(await mensagemDeErro(response, "Não foi possível desfazer"));
+        return;
+      }
+      toast.success(`"${nome}" voltou para os novos do BRNET`);
+      carregarPendencias();
+      carregarStats();
+    } catch {
+      toast.error("Não foi possível desfazer");
+    }
   };
 
   /** O nome pedido pelo BRNET vira variação de um exame que já existe. */
   const vincularPendencia = async (pendencia: ExamPendency) => {
     const parentId = escolhaPendencia[pendencia.name_normalized];
     if (!parentId) {
-      toast.error("Escolha o exame pai antes de vincular");
+      toast.error("Escolha o exame da base antes de vincular");
       return;
     }
     setVinculando(pendencia.name_normalized);
@@ -880,9 +975,13 @@ export default function ExamesAdminPage() {
         toast.error(await mensagemDeErro(response, "Erro ao vincular"));
         return;
       }
+      const criada: ExamVariation | null = await response.json().catch(() => null);
       const pai = todosPais.find((p) => p.id === parentId);
-      toast.success(`${pendencia.name} vinculado a ${pai?.name ?? "exame da base"}`, {
-        action: { label: "Ver na base", onClick: () => verNaBase(pendencia.name) },
+      toast.success(`"${pendencia.name}" vinculado como variação de ${pai?.name ?? "exame da base"}.`, {
+        duration: 8000,
+        action: criada?.id
+          ? { label: "Desfazer", onClick: () => desfazerVinculo(criada.id, pendencia.name) }
+          : { label: "Ver na base", onClick: () => verNaBase(pendencia.name) },
       });
       carregarPendencias();
       carregarStats();
@@ -899,193 +998,207 @@ export default function ExamesAdminPage() {
     [todosPais]
   );
 
+  const pendenciasVisiveis = useMemo(() => {
+    const termo = buscaPendencia.trim().toLowerCase();
+    const filtradas = termo ? pendencias.filter((p) => p.name.toLowerCase().includes(termo)) : pendencias;
+    const ordenadas = [...filtradas];
+    if (ordemPendencias === "mais_pedidos") ordenadas.sort((a, b) => b.documents - a.documents);
+    else if (ordemPendencias === "mais_recentes")
+      ordenadas.sort((a, b) => (b.last_requested_at ?? "").localeCompare(a.last_requested_at ?? ""));
+    else ordenadas.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+    return ordenadas;
+  }, [pendencias, buscaPendencia, ordemPendencias]);
+
+  const totalPaginas = Math.max(1, Math.ceil(parents.length / POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const paginaDeExames = parents.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
+
+  const rotuloStatus = [
+    ROTULO_SITUACAO[situacao],
+    somenteSemVariacao ? "sem variações" : null,
+    origem !== "todas" ? ROTULO_ORIGEM[origem].toLowerCase() : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <RequireRole allowedRoles={["ADMIN", "CURATOR"]}>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset className="bg-sidebar">
-          <header className="flex h-16 shrink-0 items-center gap-2 px-4 md:px-6 lg:px-8 bg-sidebar text-sidebar-foreground">
-            <SidebarTrigger className="-ms-2 text-sidebar-foreground" />
-            <h1 className="text-lg font-semibold">Catálogo de Exames</h1>
+        <SidebarInset className="bg-slate-100">
+          <header className="flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-4 text-gray-700 md:px-6 lg:px-8">
+            <SidebarTrigger className="-ms-2 text-gray-600" />
+            <nav aria-label="Caminho" className="flex items-center gap-2 text-sm">
+              <span className="text-gray-500">Catálogo de Exames</span>
+              <ChevronRight className="h-3.5 w-3.5 text-gray-400" />
+              <span className="font-medium text-gray-900">Exames e Variações</span>
+            </nav>
             <div className="ml-auto">
               <UserDropdown />
             </div>
           </header>
 
           <main className="p-4 md:p-6 lg:p-8">
-            <div className="mb-6 flex items-center justify-between">
+            <div className="mb-5 flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-2xl font-bold text-white">Exames e Variações</h2>
-                <p className="text-sm text-white/80 mt-1">
-                  Gerencie o catálogo de exames e suas variações de nome.
+                <h2 className="text-2xl font-bold text-gray-900">Exames e Variações</h2>
+                <p className="mt-1 text-sm text-gray-600">
+                  Cada exame pai é o nome que o BRNET usa. As variações são os outros nomes que aparecem nos
+                  documentos.
                 </p>
-                {stats && (
-                  <p className="text-sm text-white mt-2">
-                    <span className="font-semibold">{stats.parents_total.toLocaleString("pt-BR")}</span>{" "}
-                    exames e{" "}
-                    <span className="font-semibold">{stats.variations_total.toLocaleString("pt-BR")}</span>{" "}
-                    variações na base
-                    {stats.pendencies_total ? (
-                      <>
-                        {" · "}
-                        <span className="font-semibold">{stats.pendencies_total.toLocaleString("pt-BR")}</span>{" "}
-                        novos do BRNET aguardando
-                      </>
-                    ) : null}
-                  </p>
-                )}
               </div>
               <Button
+                className="shrink-0 bg-[#0f2a44] hover:bg-[#0f2a44]/90"
                 onClick={() => {
                   limparFormulario();
                   setModalCriar(true);
                 }}
-                className="hover:scale-105 transition-transform"
               >
-                + Novo Exame
+                <Plus className="h-4 w-4" />
+                Novo exame
               </Button>
             </div>
 
-            {/* Abas */}
-            <div className="mb-4 flex gap-2">
-              <Button
-                size="sm"
-                className={classeAlternancia(aba === "pendencias")}
+            <div role="tablist" className="mb-5 flex gap-1 border-b border-gray-200">
+              <Aba
+                ativa={aba === "pendencias"}
+                rotulo="Novos do BRNET"
+                contador={stats?.pendencies_total}
+                destaque
                 onClick={() => setAba("pendencias")}
-              >
-                Novos do BRNET
-                {stats?.pendencies_total ? ` (${stats.pendencies_total})` : ""}
-              </Button>
-              <Button
-                size="sm"
-                className={classeAlternancia(aba === "catalogo")}
+              />
+              <Aba
+                ativa={aba === "catalogo"}
+                rotulo="Base de exames"
+                contador={stats?.parents_total}
                 onClick={() => setAba("catalogo")}
-              >
-                Base de exames
-                {stats?.parents_total ? ` (${stats.parents_total})` : ""}
-              </Button>
-              <Button
-                size="sm"
-                className={classeAlternancia(aba === "conflitos")}
+              />
+              <Aba
+                ativa={aba === "conflitos"}
+                rotulo="Conflitos de importação"
+                contador={stats?.conflicts_pending}
+                destaque
                 onClick={() => setAba("conflitos")}
-              >
-                Conflitos de importação
-                {stats?.conflicts_pending ? ` (${stats.conflicts_pending})` : ""}
-              </Button>
+              />
             </div>
 
             {aba === "pendencias" ? (
-              /* Pendências: sem pai no catálogo, ou nunca encontrado em documento algum */
-              <div className="bg-white rounded-lg shadow p-6">
-                <div className="mb-5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-gray-700">
-                  <p className="font-medium text-gray-900 mb-1">Como funciona</p>
-                  <ol className="list-decimal pl-5 space-y-0.5">
-                    <li>O BRNET pede um exame num documento processado pelo ProntuAI.</li>
-                    <li>
-                      Se esse nome não está na{" "}
-                      <button
-                        type="button"
-                        className="underline font-medium"
-                        onClick={() => setAba("catalogo")}
-                      >
-                        Base de exames
-                      </button>
-                      , ele aparece aqui.
-                    </li>
-                    <li>
-                      Para cada exame da lista:
-                      <ul className="list-disc pl-5 mt-0.5 space-y-0.5">
-                        <li>
-                          Já existe na base com outro nome? Escolha o exame e clique em{" "}
-                          <span className="font-medium">Vincular como variação</span>.{" "}
-                          <span className="text-gray-500">
-                            Ex.: &quot;PSICOSSOCIAL&quot; é o mesmo que &quot;AVALIAÇÃO PSICOSSOCIAL&quot;.
-                          </span>
-                        </li>
-                        <li>
-                          Não existe na base? Clique em{" "}
-                          <span className="font-medium">Criar exame</span>.
-                        </li>
-                      </ul>
-                    </li>
-                  </ol>
-                  <p className="mt-1">
-                    Depois disso o ProntuAI passa a reconhecer o exame nos documentos.
+              /* Novos do BRNET: sem pai no catálogo, ou nunca encontrado em documento algum */
+              <div className="space-y-4">
+                <div className="flex items-start gap-2.5 rounded-lg border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-gray-700">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+                  <p>
+                    Nomes que o BRNET pediu e que ainda não existem na base. Se já existe com outro nome, vincule
+                    como variação; se é um exame novo, crie o exame. Depois disso o ProntuAI passa a reconhecê-lo.
                   </p>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative w-full max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                    <Input
+                      value={buscaPendencia}
+                      onChange={(e) => setBuscaPendencia(e.target.value)}
+                      placeholder="Buscar nome do BRNET"
+                      className="bg-white pl-9"
+                    />
+                  </div>
+                  <Select value={ordemPendencias} onValueChange={(v) => setOrdemPendencias(v as OrdemPendencias)}>
+                    <SelectTrigger className="w-[250px] bg-white">
+                      <ArrowDownWideNarrow className="h-4 w-4 text-gray-500" />
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="mais_pedidos">Ordenar: mais pedidos</SelectItem>
+                      <SelectItem value="mais_recentes">Ordenar: mais recentes</SelectItem>
+                      <SelectItem value="alfabetica">Ordenar: A–Z</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <span className="ml-auto text-sm text-gray-500">
+                    {pendenciasVisiveis.length.toLocaleString("pt-BR")} aguardando decisão
+                  </span>
+                </div>
+
                 {carregandoPendencias ? (
-                  <ul className="space-y-4">
+                  <div className="divide-y rounded-lg border bg-white">
                     {Array.from({ length: 4 }).map((_, i) => (
-                      <li key={i} className="border rounded-lg p-4 space-y-3 animate-pulse">
-                        <div className="h-4 bg-gray-200 rounded w-64" />
-                        <div className="h-8 bg-gray-200 rounded w-96" />
-                      </li>
+                      <div key={i} className="animate-pulse space-y-2 p-4">
+                        <div className="h-4 w-64 rounded bg-gray-200" />
+                        <div className="h-3 w-48 rounded bg-gray-100" />
+                      </div>
                     ))}
-                  </ul>
-                ) : pendencias.length === 0 ? (
-                  <p className="text-sm text-gray-500">
-                    Nenhuma pendência: todo exame que o BRNET pede tem pai no catálogo e
-                    já foi encontrado em algum documento.
-                  </p>
+                  </div>
+                ) : pendenciasVisiveis.length === 0 ? (
+                  <div className="rounded-lg border bg-white p-6 text-sm text-gray-500">
+                    {pendencias.length === 0
+                      ? "Nenhuma pendência: todo exame que o BRNET pede tem pai no catálogo e já foi encontrado em algum documento."
+                      : "Nenhum nome do BRNET com essa busca."}
+                  </div>
                 ) : (
-                  <ul className="space-y-4">
-                    {pendencias.map((pendencia) => {
+                  <ul className="divide-y rounded-lg border bg-white">
+                    {pendenciasVisiveis.map((pendencia) => {
                       const chave = pendencia.name_normalized;
                       const sugeridos = sugerirPais(pendencia.name, paisOrdenados);
                       const idsSugeridos = new Set(sugeridos.map((pai) => pai.id));
                       const demais = paisOrdenados.filter((pai) => !idsSugeridos.has(pai.id));
+                      const escolhido = escolhaPendencia[chave] || "";
+                      const escolher = (valor: string) =>
+                        setEscolhaPendencia((atual) => ({ ...atual, [chave]: valor }));
                       return (
                         <li
                           key={chave}
-                          className={`border rounded-lg p-4 space-y-3 ${
-                            pendencia.never_found ? "bg-red-50 border-red-200" : ""
+                          className={`flex flex-wrap items-start gap-4 px-4 py-3.5 ${
+                            pendencia.never_found ? "bg-red-50/60" : ""
                           }`}
                         >
-                          <div>
-                            <div className="flex flex-wrap items-baseline gap-x-3">
-                              <span className="font-medium text-sm">{pendencia.name}</span>
-                              <span className="text-xs text-gray-500">
-                                pedido pelo BRNET em {pendencia.documents.toLocaleString("pt-BR")}{" "}
-                                documento{pendencia.documents === 1 ? "" : "s"}
-                                {pendencia.last_requested_at &&
-                                  ` · último em ${new Date(pendencia.last_requested_at).toLocaleDateString("pt-BR")}`}
-                              </span>
+                          <div className="min-w-[260px] flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-gray-900">{pendencia.name}</span>
                               {pendencia.never_found && (
-                                <span className="text-xs text-red-700">
+                                <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700">
                                   nunca encontrado em documento
                                 </span>
                               )}
                             </div>
+                            <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+                              <FileText className="h-3.5 w-3.5" />
+                              {pendencia.documents.toLocaleString("pt-BR")} documento
+                              {pendencia.documents === 1 ? "" : "s"}
+                              {pendencia.last_requested_at &&
+                                ` · último em ${new Date(pendencia.last_requested_at).toLocaleDateString("pt-BR")}`}
+                            </p>
                             {!pendencia.parent_id && sugeridos.length > 0 && (
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                <span className="text-xs text-gray-500 mr-1">sugestões:</span>
-                                {sugeridos.map((pai) => (
-                                  <Badge key={pai.id} variant="outline" className="text-xs">
-                                    {pai.name}
-                                  </Badge>
-                                ))}
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs text-gray-500">Parece com:</span>
+                                {sugeridos.map((pai) => {
+                                  const marcado = escolhido === pai.id;
+                                  return (
+                                    <button
+                                      key={pai.id}
+                                      type="button"
+                                      onClick={() => escolher(marcado ? "" : pai.id)}
+                                      className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                                        marcado
+                                          ? "border-[#0f2a44] bg-[#0f2a44] text-white"
+                                          : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
+                                      }`}
+                                    >
+                                      {marcado && <Check className="h-3 w-3" />}
+                                      {pai.name}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
-
                           {pendencia.parent_id ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => abrirPaiDaPendencia(pendencia)}
-                            >
+                            <Button size="sm" variant="outline" onClick={() => abrirPaiDaPendencia(pendencia)}>
                               Ver variações
                             </Button>
                           ) : (
                             <div className="flex flex-wrap items-center gap-2">
-                              <Select
-                                value={escolhaPendencia[chave] || ""}
-                                onValueChange={(valor) =>
-                                  setEscolhaPendencia((atual) => ({ ...atual, [chave]: valor }))
-                                }
-                              >
-                                <SelectTrigger className="w-[340px]">
+                              <Select value={escolhido} onValueChange={escolher}>
+                                <SelectTrigger className="w-[280px] bg-white">
                                   <SelectValue placeholder="Escolha o exame da base..." />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1112,16 +1225,16 @@ export default function ExamesAdminPage() {
                               </Select>
                               <Button
                                 size="sm"
+                                className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"
                                 onClick={() => vincularPendencia(pendencia)}
-                                disabled={vinculando === chave}
+                                disabled={!escolhido || vinculando === chave}
                               >
-                                {vinculando === chave ? "Vinculando..." : "Vincular como variação"}
+                                <Link2 className="h-4 w-4" />
+                                {vinculando === chave ? "Vinculando..." : "Vincular"}
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => cadastrarPendencia(pendencia)}
-                              >
+                              <span className="text-xs text-gray-400">ou</span>
+                              <Button size="sm" variant="outline" onClick={() => cadastrarPendencia(pendencia)}>
+                                <Plus className="h-4 w-4" />
                                 Criar exame
                               </Button>
                             </div>
@@ -1133,599 +1246,692 @@ export default function ExamesAdminPage() {
                 )}
               </div>
             ) : aba === "catalogo" ? (
-              <>
-                {/* Filtros */}
-                <div className="mb-4 flex flex-wrap items-center gap-2">
-                  <Input
-                    placeholder="Buscar por exame ou variação..."
-                    value={busca}
-                    onChange={(e) => setBusca(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") setBuscaAplicada(busca);
-                    }}
-                    className="max-w-xs bg-white"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setBuscaAplicada(busca)}
-                  >
-                    Buscar
-                  </Button>
-                  {buscaAplicada && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setBusca("");
-                        setBuscaAplicada("");
-                      }}
-                    >
-                      Limpar
-                    </Button>
-                  )}
-                  <Select
-                    value={filtroStatus}
-                    onValueChange={(v) => setFiltroStatus(v as typeof filtroStatus)}
-                  >
-                    <SelectTrigger className="w-[200px] bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="todos">Todos os status</SelectItem>
-                      <SelectItem value="ativo">Confirmado no BRNET</SelectItem>
-                      <SelectItem value="quarentena">Não encontrado</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    size="sm"
-                    className={classeAlternancia(somenteSemVariacao)}
-                    onClick={() => setSomenteSemVariacao((v) => !v)}
-                  >
-                    Sem variações
-                  </Button>
-                  <Button
-                    size="sm"
-                    className={classeAlternancia(incluirInativos)}
-                    onClick={() => setIncluirInativos((v) => !v)}
-                    title="Exames desativados ficam fora da listagem padrão"
-                  >
-                    Incluir inativos
-                  </Button>
-                  <span className="ml-auto text-sm text-white/70">
-                    {total} exame{total === 1 ? "" : "s"}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative w-full max-w-md">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                    <Input
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      placeholder="Buscar exame ou variação"
+                      className="bg-white pl-9"
+                    />
+                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="bg-white">
+                        <ListFilter className="h-4 w-4" />
+                        Status: {rotuloStatus}
+                        <ChevronDown className="h-4 w-4 text-gray-500" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-64">
+                      <DropdownMenuLabel>Situação</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup value={situacao} onValueChange={(v) => setSituacao(v as Situacao)}>
+                        <DropdownMenuRadioItem value="ativos">Ativos</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="inativos">Inativos</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="todos">Todos</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuCheckboxItem
+                        checked={somenteSemVariacao}
+                        onCheckedChange={(v) => setSomenteSemVariacao(v === true)}
+                      >
+                        Sem variações
+                        {stats?.parents_sem_variacao ? (
+                          <span className="ml-auto text-xs text-gray-400">{stats.parents_sem_variacao}</span>
+                        ) : null}
+                      </DropdownMenuCheckboxItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>Origem</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup value={origem} onValueChange={(v) => setOrigem(v as Origem)}>
+                        <DropdownMenuRadioItem value="todas">Todas</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="ativo">{ROTULO_ORIGEM.ativo}</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="quarentena">{ROTULO_ORIGEM.quarentena}</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <span className="ml-auto text-sm text-gray-500">
+                    {total.toLocaleString("pt-BR")} exame{total === 1 ? "" : "s"}
+                    {stats ? ` · ${stats.variations_total.toLocaleString("pt-BR")} variações na base` : ""}
                   </span>
                 </div>
 
-                <div className="bg-white rounded-lg shadow overflow-hidden">
-                  <table className="w-full">
-                    <thead className="bg-gray-50 border-b">
-                      <tr>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                          Exame pai
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                          Variações
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                          Situação
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                          Ações
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {loading ? (
-                        Array.from({ length: 5 }).map((_, i) => (
-                          <tr key={i} className="animate-pulse">
-                            <td className="px-6 py-4">
-                              <div className="h-4 bg-gray-200 rounded w-48" />
-                            </td>
-                            <td className="px-6 py-4">
-                              <div className="h-4 bg-gray-200 rounded w-8" />
-                            </td>
-                            <td className="px-6 py-4">
-                              <div className="h-6 bg-gray-200 rounded-full w-16" />
-                            </td>
-                            <td className="px-6 py-4">
-                              <div className="h-8 bg-gray-200 rounded w-32" />
-                            </td>
-                          </tr>
-                        ))
-                      ) : parents.length === 0 ? (
+                <div className={`grid items-start gap-4 ${expandido ? "lg:grid-cols-[minmax(0,1fr)_420px]" : ""}`}>
+                  <div className="overflow-hidden rounded-lg border bg-white">
+                    <table className="w-full">
+                      <thead className="border-b bg-gray-50">
                         <tr>
-                          <td
-                            colSpan={4}
-                            className="px-6 py-12 text-center text-gray-500"
-                          >
-                            {/* Lista vazia quase sempre é filtro, não catálogo
-                                vazio. A instrução de rodar o script de importação
-                                aparecia aqui para o curador, que não tem como
-                                rodá-lo — e era enganosa numa busca sem resultado. */}
-                            {buscaAplicada || filtroStatus !== "todos" || somenteSemVariacao ? (
-                              <>
-                                Nenhum exame corresponde à busca ou aos filtros.
-                                {!incluirInativos && (
-                                  <>
-                                    {" "}Exames desativados só aparecem com{" "}
-                                    <span className="font-medium">Incluir inativos</span>.
-                                  </>
-                                )}
-                              </>
-                            ) : incluirInativos ? (
-                              "O catálogo ainda está vazio. Cadastre o primeiro exame em + Novo Exame."
-                            ) : (
-                              <>
-                                Nenhum exame ativo. Exames desativados aparecem com{" "}
-                                <span className="font-medium">Incluir inativos</span>.
-                              </>
-                            )}
-                          </td>
+                          <th className="px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
+                            Exame pai
+                          </th>
+                          <th className="w-28 px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
+                            Variações
+                          </th>
+                          <th className="w-28 px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
+                            Situação
+                          </th>
                         </tr>
-                      ) : (
-                        parents.map((parent) => (
-                          <Fragment key={parent.id}>
-                            <tr className="hover:bg-gray-50">
-                              <td className="px-6 py-4 text-sm font-medium">
-                                {parent.name}
-                                {parent.is_external && (
-                                  <Badge variant="outline" className="ml-2 text-xs">
-                                    externo
-                                  </Badge>
-                                )}
+                      </thead>
+                      <tbody className="divide-y">
+                        {loading ? (
+                          Array.from({ length: 8 }).map((_, i) => (
+                            <tr key={i} className="animate-pulse">
+                              <td className="px-4 py-3">
+                                <div className="h-4 w-64 rounded bg-gray-200" />
                               </td>
-                              <td className="px-6 py-4 text-sm text-gray-600">
-                                {parent.variation_count}
+                              <td className="px-4 py-3">
+                                <div className="h-4 w-6 rounded bg-gray-200" />
                               </td>
-                              <td className="px-6 py-4 whitespace-nowrap">
-                                <span
-                                  className={`px-2 py-1 text-xs rounded-full ${
-                                    parent.is_active
-                                      ? "bg-green-100 text-green-800"
-                                      : "bg-red-100 text-red-800"
-                                  }`}
-                                >
-                                  {parent.is_active ? "Ativo" : "Inativo"}
-                                </span>
-                              </td>
-                              <td className="px-6 py-4 text-sm space-x-2">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => abrirDetalhe(parent)}
-                                >
-                                  {expandido === parent.id ? "Fechar" : "Variações"}
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => abrirEdicao(parent)}
-                                >
-                                  Editar
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => alternarAtivo(parent)}
-                                >
-                                  {parent.is_active ? "Desativar" : "Ativar"}
-                                </Button>
+                              <td className="px-4 py-3">
+                                <div className="h-4 w-14 rounded bg-gray-200" />
                               </td>
                             </tr>
-
-                            {expandido === parent.id && (
-                              <tr className="bg-gray-50">
-                                <td colSpan={4} className="px-6 py-4">
-                                  {!detalhe ? (
-                                    <p className="text-sm text-gray-500">
-                                      Carregando variações...
-                                    </p>
-                                  ) : (
-                                    <div className="space-y-3">
-                                      {detalhe.variations.length === 0 ? (
-                                        <p className="text-sm text-gray-500">
-                                          Nenhuma variação cadastrada.
-                                        </p>
-                                      ) : (
-                                        <ul className="space-y-1">
-                                          {detalhe.variations.map((variacao) => (
-                                            <li
-                                              key={variacao.id}
-                                              className="flex items-center gap-2 text-sm"
-                                            >
-                                              <span
-                                                className={`flex-1 ${variacao.is_active ? "" : "text-gray-400 line-through"}`}
-                                              >
-                                                {variacao.name}
-                                                {!variacao.is_active && (
-                                                  <span
-                                                    className="ml-2 px-2 py-0.5 text-xs rounded-full bg-red-100 text-red-800 no-underline inline-block"
-                                                    title="Variação desativada: a comparação não a usa"
-                                                  >
-                                                    Inativa
-                                                  </span>
-                                                )}
-                                                {variacao.occurrences != null && (
-                                                  <span className="ml-2 text-xs text-gray-500">
-                                                    {variacao.occurrences} ocorrência
-                                                    {variacao.occurrences === 1 ? "" : "s"}
-                                                  </span>
-                                                )}
-                                              </span>
-                                              <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => alternarVariacao(variacao, parent.id)}
-                                              >
-                                                {variacao.is_active ? "Desativar" : "Ativar"}
-                                              </Button>
-                                              <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() =>
-                                                  setParaRemover({
-                                                    id: variacao.id,
-                                                    nome: variacao.name,
-                                                    parentId: parent.id,
-                                                    ocorrencias: variacao.occurrences ?? null,
-                                                  })
-                                                }
-                                              >
-                                                Remover
-                                              </Button>
-                                            </li>
-                                          ))}
-                                        </ul>
-                                      )}
-
-                                      <div className="pt-3 border-t space-y-2">
-                                        <Label className="text-xs text-gray-500">
-                                          Novas variações
-                                        </Label>
-                                        <div className="max-w-md">
-                                          <CamposVariacao
-                                            valores={novasVariacoes}
-                                            erros={errosVariacao}
-                                            onChange={(valores) => {
-                                              setNovasVariacoes(valores);
-                                              setErrosVariacao([]);
-                                            }}
-                                            disabled={adicionandoVariacoes}
-                                          />
-                                        </div>
-                                        <Button
-                                          size="sm"
-                                          onClick={() => adicionarVariacoes(parent.id)}
-                                          disabled={
-                                            adicionandoVariacoes ||
-                                            novasVariacoes.every((v) => !v.trim())
-                                          }
-                                        >
-                                          {adicionandoVariacoes
-                                            ? "Salvando..."
-                                            : "Salvar variações"}
-                                        </Button>
-                                      </div>
-                                    </div>
+                          ))
+                        ) : paginaDeExames.length === 0 ? (
+                          <tr>
+                            <td colSpan={3} className="px-4 py-10 text-center text-sm text-gray-500">
+                              Nenhum exame encontrado
+                            </td>
+                          </tr>
+                        ) : (
+                          paginaDeExames.map((parent) => {
+                            const aberto = expandido === parent.id;
+                            return (
+                              <tr
+                                key={parent.id}
+                                onClick={() => abrirDetalhe(parent)}
+                                className={`cursor-pointer transition-colors ${
+                                  aberto ? "bg-sky-50 shadow-[inset_3px_0_0_#0f2a44]" : "hover:bg-gray-50"
+                                }`}
+                              >
+                                <td className="px-4 py-2.5 text-sm">
+                                  <span
+                                    className={`${parent.is_active ? "text-gray-900" : "text-gray-400"} ${
+                                      aberto ? "font-semibold" : ""
+                                    }`}
+                                  >
+                                    {parent.name}
+                                  </span>
+                                  {parent.is_external && (
+                                    <span className="ml-2 text-xs text-gray-400">externo</span>
                                   )}
                                 </td>
+                                <td
+                                  className={`px-4 py-2.5 text-sm ${
+                                    parent.variation_count === 0 ? "text-gray-400" : "text-gray-700"
+                                  }`}
+                                >
+                                  {parent.variation_count}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <Situacao ativo={parent.is_active} />
+                                </td>
                               </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                    {!loading && parents.length > POR_PAGINA && (
+                      <div className="flex items-center justify-between border-t px-4 py-2.5 text-sm text-gray-500">
+                        <span>
+                          Mostrando {((paginaAtual - 1) * POR_PAGINA + 1).toLocaleString("pt-BR")}–
+                          {Math.min(paginaAtual * POR_PAGINA, parents.length).toLocaleString("pt-BR")} de{" "}
+                          {parents.length.toLocaleString("pt-BR")}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Página anterior"
+                            disabled={paginaAtual === 1}
+                            onClick={() => setPagina(paginaAtual - 1)}
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </Button>
+                          {Array.from({ length: totalPaginas }).map((_, i) => (
+                            <Button
+                              key={i}
+                              variant={paginaAtual === i + 1 ? "default" : "outline"}
+                              size="icon"
+                              className={`h-8 w-8 ${paginaAtual === i + 1 ? "bg-[#0f2a44] hover:bg-[#0f2a44]/90" : ""}`}
+                              onClick={() => setPagina(i + 1)}
+                            >
+                              {i + 1}
+                            </Button>
+                          ))}
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Próxima página"
+                            disabled={paginaAtual === totalPaginas}
+                            onClick={() => setPagina(paginaAtual + 1)}
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {expandido && (
+                    <aside className="h-fit rounded-lg border bg-white lg:sticky lg:top-4">
+                      {!detalhe ? (
+                        <div className="animate-pulse space-y-3 p-5">
+                          <div className="h-3 w-20 rounded bg-gray-200" />
+                          <div className="h-5 w-56 rounded bg-gray-200" />
+                          <div className="h-8 w-full rounded bg-gray-100" />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="border-b p-5">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
+                                  Exame pai
+                                </p>
+                                <h3 className="mt-0.5 break-words text-lg font-semibold text-gray-900">
+                                  {detalhe.name}
+                                </h3>
+                                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
+                                  <Situacao ativo={detalhe.is_active} />
+                                  <span>{ROTULO_ORIGEM[detalhe.status]}</span>
+                                  <span>
+                                    · {detalhe.variations.length} varia
+                                    {detalhe.variations.length === 1 ? "ção" : "ções"}
+                                  </span>
+                                  {detalhe.is_external && <span>· externo</span>}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                aria-label="Fechar"
+                                onClick={() => expandir(null)}
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                            {detalhe.notes && <p className="mt-2 text-xs text-gray-600">{detalhe.notes}</p>}
+                            <div className="mt-3 flex items-center gap-2">
+                              <Button size="sm" variant="outline" onClick={() => abrirEdicao(detalhe)}>
+                                Editar exame
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={alterandoSituacao}
+                                className={detalhe.is_active ? "text-red-700 hover:bg-red-50 hover:text-red-800" : "text-green-700 hover:bg-green-50"}
+                                onClick={() => alternarAtivo(detalhe)}
+                              >
+                                {detalhe.is_active ? "Desativar" : "Reativar"}
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="p-5">
+                            <form
+                              className="flex items-start gap-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                adicionarVariacao(detalhe.id);
+                              }}
+                            >
+                              <div className="flex-1">
+                                <Input
+                                  ref={campoNovaVariacao}
+                                  value={novaVariacao}
+                                  onChange={(e) => {
+                                    setNovaVariacao(e.target.value);
+                                    setErroNovaVariacao(null);
+                                  }}
+                                  placeholder="Nova variação"
+                                  disabled={adicionandoVariacao}
+                                  className={erroNovaVariacao ? "border-red-500" : ""}
+                                />
+                                {erroNovaVariacao && <p className="mt-1 text-xs text-red-600">{erroNovaVariacao}</p>}
+                              </div>
+                              <Button
+                                type="submit"
+                                className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                                disabled={adicionandoVariacao || !novaVariacao.trim()}
+                              >
+                                <Plus className="h-4 w-4" />
+                                Adicionar
+                              </Button>
+                            </form>
+
+                            {detalhe.variations.length === 0 ? (
+                              <p className="mt-4 text-sm text-gray-500">Nenhuma variação ainda.</p>
+                            ) : (
+                              <ul className="mt-3 divide-y">
+                                {detalhe.variations.map((variacao) => {
+                                  const editando = renomeando?.id === variacao.id;
+                                  return (
+                                    <li key={variacao.id} className="flex min-h-11 items-center gap-2 py-1.5">
+                                      {editando ? (
+                                        <form
+                                          className="flex flex-1 items-center gap-1.5"
+                                          onSubmit={(e) => {
+                                            e.preventDefault();
+                                            renomearVariacao(detalhe.id);
+                                          }}
+                                        >
+                                          <Input
+                                            autoFocus
+                                            value={renomeando.nome}
+                                            onChange={(e) => setRenomeando({ id: variacao.id, nome: e.target.value })}
+                                            onKeyDown={(e) => {
+                                              if (e.key === "Escape") setRenomeando(null);
+                                            }}
+                                            className="h-8"
+                                          />
+                                          <Button
+                                            type="submit"
+                                            size="icon"
+                                            className="h-8 w-8 bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                                            aria-label="Salvar nome"
+                                            disabled={salvandoNome}
+                                          >
+                                            <Check className="h-4 w-4" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-8 w-8"
+                                            aria-label="Cancelar"
+                                            onClick={() => setRenomeando(null)}
+                                          >
+                                            <X className="h-4 w-4" />
+                                          </Button>
+                                        </form>
+                                      ) : (
+                                        <>
+                                          <span
+                                            className={`flex-1 break-words text-sm ${
+                                              variacao.is_active ? "text-gray-800" : "text-gray-400"
+                                            }`}
+                                          >
+                                            {variacao.name}
+                                          </span>
+                                          {variacao.is_active ? (
+                                            <DropdownMenu>
+                                              <DropdownMenuTrigger asChild>
+                                                <Button
+                                                  size="icon"
+                                                  variant="ghost"
+                                                  className="h-7 w-7 text-gray-500"
+                                                  aria-label={`Ações da variação ${variacao.name}`}
+                                                >
+                                                  <MoreHorizontal className="h-4 w-4" />
+                                                </Button>
+                                              </DropdownMenuTrigger>
+                                              <DropdownMenuContent align="end" className="w-60">
+                                                <DropdownMenuItem
+                                                  onSelect={() => setRenomeando({ id: variacao.id, nome: variacao.name })}
+                                                >
+                                                  Renomear
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => alternarVariacao(variacao, detalhe.id)}>
+                                                  <div>
+                                                    <div>Desativar</div>
+                                                    <div className="text-xs text-gray-500">
+                                                      Fica no histórico, pode reativar
+                                                    </div>
+                                                  </div>
+                                                </DropdownMenuItem>
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem
+                                                  className="text-red-700 focus:text-red-700"
+                                                  onSelect={() =>
+                                                    setParaRemover({
+                                                      id: variacao.id,
+                                                      nome: variacao.name,
+                                                      parentId: detalhe.id,
+                                                      ocorrencias: variacao.occurrences,
+                                                    })
+                                                  }
+                                                >
+                                                  <div>
+                                                    <div>Remover</div>
+                                                    <div className="text-xs text-gray-500">Apaga a variação de vez</div>
+                                                  </div>
+                                                </DropdownMenuItem>
+                                              </DropdownMenuContent>
+                                            </DropdownMenu>
+                                          ) : (
+                                            <>
+                                              <span className="text-xs text-gray-400">Inativa</span>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-7 px-2.5 text-xs"
+                                                onClick={() => alternarVariacao(variacao, detalhe.id)}
+                                              >
+                                                Reativar
+                                              </Button>
+                                            </>
+                                          )}
+                                        </>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
                             )}
-                          </Fragment>
-                        ))
+                          </div>
+                        </>
                       )}
-                    </tbody>
-                  </table>
+                    </aside>
+                  )}
                 </div>
-              </>
+              </div>
             ) : (
               /* Conflitos de importação */
-              <div className="bg-white rounded-lg shadow p-6">
-                <p className="text-sm text-gray-600 mb-4">
-                  Termos que a importação viu sob mais de um exame pai, ou que já
-                  existem como pai. Nenhuma escolha automática foi feita: cada um
-                  espera decisão. Atribuir cria a variação sob o pai escolhido;
-                  descartar apenas encerra o conflito.
-                </p>
-
-                {conflitos.length === 0 ? (
-                  <p className="text-sm text-gray-500">
-                    Nenhum conflito aberto.
+              <div className="space-y-4">
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-gray-700">
+                  <GitFork className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <p>
+                    A importação encontrou estes termos sob mais de um exame pai, ou já existentes como pai. Nada foi
+                    decidido automaticamente: escolha a qual exame cada termo pertence, ou descarte o termo.
                   </p>
+                </div>
+                {conflitos.length === 0 ? (
+                  <div className="rounded-lg border bg-white p-6 text-sm text-gray-500">Nenhum conflito aberto.</div>
                 ) : (
-                  <ul className="space-y-4">
-                    {conflitos.map((conflito) => (
-                      <li
-                        key={conflito.id}
-                        className="border rounded-lg p-4 space-y-3"
-                      >
-                        <div>
-                          <div className="font-medium text-sm">{conflito.name}</div>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            <span className="text-xs text-gray-500 mr-1">
-                              candidatos:
-                            </span>
-                            {conflito.candidate_parents.map((nome) => (
-                              <Badge key={nome} variant="outline" className="text-xs">
-                                {nome}
-                              </Badge>
-                            ))}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {conflitos.map((conflito) => {
+                      const ehMesmoNome = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+                      const candidatos = paisOrdenados.filter((pai) =>
+                        conflito.candidate_parents.some((nome) => ehMesmoNome(nome, pai.name))
+                      );
+                      const jaEhPai = paisOrdenados.some((pai) => ehMesmoNome(pai.name, conflito.name));
+                      const escolhido = escolhaConflito[conflito.id] || "";
+                      const outro = !!conflitoComOutro[conflito.id];
+                      const paiEscolhido = paisOrdenados.find((pai) => pai.id === escolhido);
+                      const escolher = (valor: string, comOutro: boolean) => {
+                        setEscolhaConflito((atual) => ({ ...atual, [conflito.id]: valor }));
+                        setConflitoComOutro((atual) => ({ ...atual, [conflito.id]: comOutro }));
+                      };
+                      return (
+                        <div
+                          key={conflito.id}
+                          className={`rounded-lg border bg-white p-4 ${escolhido ? "border-[#0f2a44]/40" : ""}`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Termo</p>
+                              <p className="text-base font-semibold text-gray-900">{conflito.name}</p>
+                            </div>
+                            {jaEhPai ? (
+                              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+                                Já existe como exame pai
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                {conflito.candidate_parents.length} candidato
+                                {conflito.candidate_parents.length === 1 ? "" : "s"}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mb-2 mt-3 text-xs text-gray-500">Pertence a qual exame pai?</p>
+                          <div role="radiogroup" className="space-y-1.5">
+                            {candidatos.map((pai) => {
+                              const marcado = !outro && escolhido === pai.id;
+                              return (
+                                <button
+                                  key={pai.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={marcado}
+                                  onClick={() => escolher(pai.id, false)}
+                                  className={`flex w-full items-center gap-2.5 rounded-md border px-3 py-2 text-left text-sm ${
+                                    marcado ? "border-[#0f2a44] bg-sky-50/60 font-medium" : "hover:bg-gray-50"
+                                  }`}
+                                >
+                                  <span
+                                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                      marcado ? "border-[#0f2a44]" : "border-gray-300"
+                                    }`}
+                                  >
+                                    {marcado && <span className="h-2 w-2 rounded-full bg-[#0f2a44]" />}
+                                  </span>
+                                  {pai.name}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={outro}
+                              onClick={() => escolher("", true)}
+                              className={`flex w-full items-center gap-2.5 rounded-md border px-3 py-2 text-left text-sm ${
+                                outro ? "border-[#0f2a44] bg-sky-50/60 font-medium" : "text-gray-600 hover:bg-gray-50"
+                              }`}
+                            >
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                  outro ? "border-[#0f2a44]" : "border-gray-300"
+                                }`}
+                              >
+                                {outro && <span className="h-2 w-2 rounded-full bg-[#0f2a44]" />}
+                              </span>
+                              Outro exame da base...
+                            </button>
+                            {outro && (
+                              <Select value={escolhido} onValueChange={(v) => escolher(v, true)}>
+                                <SelectTrigger className="w-full">
+                                  <SelectValue placeholder="Escolha o exame pai..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {paisOrdenados.map((pai) => (
+                                    <SelectItem key={pai.id} value={pai.id}>
+                                      {pai.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            )}
+                          </div>
+                          <div className="mt-4 flex flex-wrap items-center gap-2">
+                            <Button
+                              size="sm"
+                              className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                              disabled={!escolhido}
+                              onClick={() => resolverConflito(conflito, "atribuida")}
+                            >
+                              Atribuir
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-red-700 hover:text-red-800"
+                              onClick={() => resolverConflito(conflito, "descartada")}
+                            >
+                              Descartar termo
+                            </Button>
+                            {paiEscolhido && (
+                              <span className="ml-auto text-xs text-gray-500">
+                                Cria a variação sob &quot;{paiEscolhido.name}&quot;
+                              </span>
+                            )}
                           </div>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Select
-                            value={escolhaConflito[conflito.id] || ""}
-                            onValueChange={(valor) =>
-                              setEscolhaConflito((atual) => ({
-                                ...atual,
-                                [conflito.id]: valor,
-                              }))
-                            }
-                          >
-                            <SelectTrigger className="w-[340px]">
-                              <SelectValue placeholder="Escolha o exame pai..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {/* Candidatos primeiro: numa disputa entre 2 ou 3
-                                  nomes, obrigar o curador a rolar ~140 exames em
-                                  ordem alfabética para achá-los era o gargalo. O
-                                  resto continua disponível abaixo (e a digitação
-                                  do Select salta direto para o item). */}
-                              {(() => {
-                                const ehCandidato = (nome: string) =>
-                                  conflito.candidate_parents.some(
-                                    (candidato) =>
-                                      candidato.trim().toLowerCase() === nome.trim().toLowerCase()
-                                  );
-                                const candidatos = paisOrdenados.filter((pai) => ehCandidato(pai.name));
-                                const demais = paisOrdenados.filter((pai) => !ehCandidato(pai.name));
-                                return (
-                                  <>
-                                    {candidatos.length > 0 && (
-                                      <SelectGroup>
-                                        <SelectLabel>Candidatos</SelectLabel>
-                                        {candidatos.map((pai) => (
-                                          <SelectItem key={pai.id} value={pai.id}>
-                                            {pai.name}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectGroup>
-                                    )}
-                                    {candidatos.length > 0 && demais.length > 0 && <SelectSeparator />}
-                                    <SelectGroup>
-                                      <SelectLabel>Todos os exames</SelectLabel>
-                                      {demais.map((pai) => (
-                                        <SelectItem key={pai.id} value={pai.id}>
-                                          {pai.name}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  </>
-                                );
-                              })()}
-                            </SelectContent>
-                          </Select>
-                          <Button
-                            size="sm"
-                            onClick={() => resolverConflito(conflito, "atribuida")}
-                          >
-                            Atribuir
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => resolverConflito(conflito, "descartada")}
-                          >
-                            Descartar termo
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             )}
           </main>
         </SidebarInset>
 
-        {/* Modal: novo exame */}
-        <Dialog open={modalCriar} onOpenChange={setModalCriar}>
-          <DialogContent>
+        {/* Novo exame */}
+        <Dialog
+          open={modalCriar}
+          onOpenChange={(aberto) => {
+            setModalCriar(aberto);
+            if (!aberto) limparFormulario();
+          }}
+        >
+          <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Novo Exame</DialogTitle>
-              <DialogDescription>
-                O nome do exame pai deve ser o mesmo que o BRNET usa — é por ele que
-                a comparação acontece.
-              </DialogDescription>
+              <DialogTitle>Novo exame</DialogTitle>
+              <DialogDescription>Use o nome exatamente como o BRNET envia.</DialogDescription>
             </DialogHeader>
-
             <div className="space-y-4">
               <div>
-                <Label htmlFor="nome">Nome do exame pai</Label>
+                <Label htmlFor="novo-nome">Nome do exame pai</Label>
                 <Input
-                  id="nome"
+                  id="novo-nome"
+                  value={formNome}
+                  onChange={(e) => setFormNome(e.target.value)}
                   placeholder="ex: TGP (ALT)"
-                  value={formNome}
-                  onChange={(e) => setFormNome(e.target.value)}
-                />
-                {formNome.trim() && problemaNoNome(formNome) && (
-                  <p className="mt-1 text-xs text-red-600">{problemaNoNome(formNome)}</p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  id="externo"
-                  type="checkbox"
-                  checked={formExterno}
-                  onChange={(e) => setFormExterno(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="externo" className="font-normal">
-                  Exame realizado externamente
-                </Label>
-              </div>
-
-              <div>
-                <Label>Variações</Label>
-                <div className="mt-2">
-                  <CamposVariacao
-                    valores={formVariacoes}
-                    onChange={setFormVariacoes}
-                    disabled={salvando}
-                  />
-                </div>
-                <p className="text-xs text-gray-500 mt-2">
-                  Campos vazios são ignorados. Enter abre o próximo.
-                </p>
-              </div>
-
-              <div>
-                <Label htmlFor="notas">Observações</Label>
-                <Textarea
-                  id="notas"
-                  rows={2}
-                  value={formNotas}
-                  onChange={(e) => setFormNotas(e.target.value)}
                 />
               </div>
-            </div>
-
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setModalCriar(false)}
-                disabled={salvando}
-              >
-                Cancelar
-              </Button>
-              <Button onClick={criarExame} disabled={salvando || problemaNoNome(formNome) !== null}>
-                {salvando ? "Criando..." : "Criar Exame"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* Modal: editar exame */}
-        <Dialog open={modalEditar} onOpenChange={setModalEditar}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Editar Exame</DialogTitle>
-              <DialogDescription>
-                Renomear o exame pai muda a chave de comparação do catálogo.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-4">
               <div>
-                <Label htmlFor="edit-nome">Nome do exame pai</Label>
-                <Input
-                  id="edit-nome"
-                  value={formNome}
-                  onChange={(e) => setFormNome(e.target.value)}
-                />
-                {formNome.trim() && problemaNoNome(formNome) && (
-                  <p className="mt-1 text-xs text-red-600">{problemaNoNome(formNome)}</p>
-                )}
-              </div>
-
-              <div>
-                <Label htmlFor="edit-status">Status</Label>
-                <Select
-                  value={formStatus}
-                  onValueChange={(v) => setFormStatus(v as typeof formStatus)}
-                >
-                  <SelectTrigger id="edit-status">
+                <Label>Status</Label>
+                <Select value={formStatus} onValueChange={(v) => setFormStatus(v as "ativo" | "quarentena")}>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ativo">Confirmado no BRNET</SelectItem>
-                    <SelectItem value="quarentena">Não encontrado</SelectItem>
+                    <SelectItem value="ativo">{ROTULO_ORIGEM.ativo}</SelectItem>
+                    <SelectItem value="quarentena">{ROTULO_ORIGEM.quarentena}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  id="edit-externo"
-                  type="checkbox"
-                  checked={formExterno}
-                  onChange={(e) => setFormExterno(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="edit-externo" className="font-normal">
-                  Exame realizado externamente
-                </Label>
-              </div>
-
+              <label htmlFor="novo-externo" className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox id="novo-externo" checked={formExterno} onCheckedChange={(v) => setFormExterno(v === true)} />
+                Exame realizado externamente
+              </label>
               <div>
-                <Label htmlFor="edit-notas">Observações</Label>
+                <Label htmlFor="novo-notas">Observações</Label>
                 <Textarea
-                  id="edit-notas"
-                  rows={2}
+                  id="novo-notas"
                   value={formNotas}
                   onChange={(e) => setFormNotas(e.target.value)}
+                  placeholder="Notas internas sobre o exame (opcional)"
                 />
               </div>
+              <div>
+                <Label>Variações</Label>
+                <p className="mb-2 text-xs text-gray-500">Outros nomes com que o exame aparece nos documentos.</p>
+                <CamposVariacao valores={formVariacoes} onChange={setFormVariacoes} disabled={salvando} />
+              </div>
             </div>
-
             <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setModalEditar(false)}
-                disabled={salvando}
-              >
+              <Button variant="outline" onClick={() => setModalCriar(false)} disabled={salvando}>
                 Cancelar
               </Button>
-              <Button onClick={salvarEdicao} disabled={salvando || problemaNoNome(formNome) !== null}>
-                {salvando ? "Salvando..." : "Salvar"}
+              <Button
+                className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                onClick={criarExame}
+                disabled={salvando || !formNome.trim()}
+              >
+                {salvando ? "Criando..." : "Criar exame"}
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
-        {/* Remoção de variação: ao contrário de desativar, apaga de vez. Sem
-            esta confirmação um clique bastava — e depois que a linha sumia, o
-            botão da variação seguinte ficava exatamente sob o cursor. */}
+        {/* Editar exame */}
         <Dialog
-          open={paraRemover !== null}
+          open={modalEditar}
           onOpenChange={(aberto) => {
-            if (!aberto && !removendo) setParaRemover(null);
+            setModalEditar(aberto);
+            if (!aberto) limparFormulario();
           }}
         >
-          <DialogContent>
+          <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Remover variação</DialogTitle>
-              <DialogDescription>
-                Tem certeza que deseja remover esta variação?
-              </DialogDescription>
+              <DialogTitle>Editar exame</DialogTitle>
+              {emEdicao && (
+                <DialogDescription>
+                  {emEdicao.name} · {emEdicao.variation_count} varia{emEdicao.variation_count === 1 ? "ção" : "ções"}
+                </DialogDescription>
+              )}
             </DialogHeader>
-            <div className="py-4">
-              <div className="bg-red-50 border border-red-200 rounded-md p-4 text-sm text-red-800">
-                <p>
-                  <span className="font-semibold">{paraRemover?.nome}</span> deixa de
-                  ser reconhecida na comparação
-                  {paraRemover?.ocorrencias
-                    ? ` (aparece em ${paraRemover.ocorrencias} documento${paraRemover.ocorrencias === 1 ? "" : "s"})`
-                    : ""}
-                  .
-                </p>
-                <p className="mt-2">
-                  A remoção <span className="font-semibold">não pode ser desfeita</span>:
-                  para usar esse nome de novo, será preciso cadastrá-lo outra vez.
-                </p>
+            <div className="space-y-4">
+              <div>
+                <Label htmlFor="editar-nome">Nome do exame pai</Label>
+                <Input id="editar-nome" value={formNome} onChange={(e) => setFormNome(e.target.value)} />
+                {emEdicao && formNome.trim() !== emEdicao.name && (
+                  <div className="mt-2 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    Renomear muda a chave de comparação com o BRNET. Use o nome exatamente como o BRNET envia.
+                  </div>
+                )}
+              </div>
+              <div>
+                <Label>Status</Label>
+                <Select value={formStatus} onValueChange={(v) => setFormStatus(v as "ativo" | "quarentena")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ativo">{ROTULO_ORIGEM.ativo}</SelectItem>
+                    <SelectItem value="quarentena">{ROTULO_ORIGEM.quarentena}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <label htmlFor="editar-externo" className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox id="editar-externo" checked={formExterno} onCheckedChange={(v) => setFormExterno(v === true)} />
+                Exame realizado externamente
+              </label>
+              <div>
+                <Label htmlFor="editar-notas">Observações</Label>
+                <Textarea
+                  id="editar-notas"
+                  value={formNotas}
+                  onChange={(e) => setFormNotas(e.target.value)}
+                  placeholder="Notas internas sobre o exame (opcional)"
+                />
               </div>
             </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setModalEditar(false)} disabled={salvando}>
+                Cancelar
+              </Button>
+              <Button
+                className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                onClick={salvarEdicao}
+                disabled={salvando || !formNome.trim()}
+              >
+                {salvando ? "Salvando..." : "Salvar alterações"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Remover variação */}
+        <Dialog open={!!paraRemover} onOpenChange={(aberto) => !aberto && setParaRemover(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Remover variação?</DialogTitle>
+              {paraRemover && <DialogDescription>{paraRemover.nome}</DialogDescription>}
+            </DialogHeader>
+            <p className="text-sm text-gray-700">
+              A variação é apagada de vez e o ProntuAI deixa de reconhecer esse nome nos documentos.
+              {paraRemover?.ocorrencias
+                ? ` Ela apareceu em ${paraRemover.ocorrencias.toLocaleString("pt-BR")} documento${
+                    paraRemover.ocorrencias === 1 ? "" : "s"
+                  }.`
+                : ""}{" "}
+              Para só tirar de uso e manter no histórico, use Desativar.
+            </p>
             <DialogFooter>
               <Button variant="outline" onClick={() => setParaRemover(null)} disabled={removendo}>
                 Cancelar
               </Button>
               <Button
                 variant="destructive"
-                onClick={() => paraRemover && removerVariacao(paraRemover.id, paraRemover.parentId)}
                 disabled={removendo}
+                onClick={() => paraRemover && removerVariacao(paraRemover.id, paraRemover.parentId)}
               >
                 {removendo ? "Removendo..." : "Remover variação"}
               </Button>
@@ -1733,73 +1939,32 @@ export default function ExamesAdminPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Confirmação de desativação, no mesmo formato da tela de usuários. */}
-        <Dialog
-          open={paraDesativar !== null}
-          onOpenChange={(aberto) => {
-            if (!aberto && !alterandoSituacao) setParaDesativar(null);
-          }}
-        >
-          <DialogContent>
+        {/* Desativar exame */}
+        <Dialog open={!!paraDesativar} onOpenChange={(aberto) => !aberto && setParaDesativar(null)}>
+          <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Desativar Exame</DialogTitle>
-              <DialogDescription>
-                Tem certeza que deseja desativar este exame?
-              </DialogDescription>
+              <DialogTitle>Desativar exame?</DialogTitle>
+              {paraDesativar && <DialogDescription>{paraDesativar.name}</DialogDescription>}
             </DialogHeader>
-
-            <div className="py-4">
-              <div className="bg-yellow-50 border border-yellow-200 rounded-md p-4">
-                <div className="flex items-start">
-                  <div className="flex-shrink-0">
-                    <svg
-                      className="h-5 w-5 text-yellow-400"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </div>
-                  <div className="ml-3">
-                    <h3 className="text-sm font-medium text-yellow-800">Atenção</h3>
-                    <div className="mt-2 text-sm text-yellow-700">
-                      <p>
-                        O exame{" "}
-                        <span className="font-semibold">{paraDesativar?.name}</span>
-                        {paraDesativar && paraDesativar.variation_count > 0 && (
-                          <>
-                            {" "}e as {paraDesativar.variation_count} variaç
-                            {paraDesativar.variation_count === 1 ? "ão" : "ões"} dele
-                          </>
-                        )}{" "}
-                        deixam de ser usados na comparação. Nada é apagado: use{" "}
-                        <span className="font-semibold">Incluir inativos</span> para
-                        encontrá-lo e ativar de novo.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
+            <p className="text-sm text-gray-700">
+              {paraDesativar?.variation_count === 0
+                ? "O exame deixa de ser reconhecido"
+                : paraDesativar?.variation_count === 1
+                  ? "O exame e sua variação deixam de ser reconhecidos"
+                  : `O exame e suas ${paraDesativar?.variation_count ?? 0} variações deixam de ser reconhecidos`}{" "}
+              nos documentos novos. O histórico é mantido e você pode reativá-lo depois filtrando por Status:
+              Inativos.
+            </p>
             <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setParaDesativar(null)}
-                disabled={alterandoSituacao}
-              >
+              <Button variant="outline" onClick={() => setParaDesativar(null)} disabled={alterandoSituacao}>
                 Cancelar
               </Button>
               <Button
                 variant="destructive"
-                onClick={() => paraDesativar && aplicarSituacao(paraDesativar, false)}
                 disabled={alterandoSituacao}
+                onClick={() => paraDesativar && aplicarSituacao(paraDesativar, false)}
               >
-                {alterandoSituacao ? "Desativando..." : "Desativar Exame"}
+                {alterandoSituacao ? "Desativando..." : "Desativar exame"}
               </Button>
             </DialogFooter>
           </DialogContent>

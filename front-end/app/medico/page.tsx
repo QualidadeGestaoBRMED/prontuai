@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { AppSidebar } from "@/components/app-sidebar"
 import { NotificationBell } from "@/components/notification-bell"
 import { NotificationCenter } from "@/components/notification-center"
+import { CONDUTA_ROLES } from "@/hooks/usePermissions";
 import { RequireRole } from "@/components/require-role"
 import { paraDocumentoAprovado } from "@/components/tela-medico/documento-medico"
 import { ListaAnalises } from "@/components/tela-medico/lista-analises"
@@ -28,7 +29,7 @@ import { useNotifications } from "@/hooks/use-notifications"
  * aprovado só pela IA não chegam aqui. O documento que o próprio médico envia
  * ("Enviar documento para conduta", `/medico/enviar`) entra direto, sem Checagem. A normalidade é a leitura que já existe;
  * a sugestão de conduta ainda não (a API não existe), e a decisão fica só na
- * memória da página. ADMIN, MANAGER e MEDICO (`CONDUTA_ROLES`).
+ * memória da página. ADMIN e MEDICO (`CONDUTA_ROLES`).
  */
 /**
  * `?viewId=<id>` (o "Copiar link" da Revisão do ASO) abre o documento. À parte,
@@ -91,7 +92,7 @@ export default function Page() {
       : undefined
 
   return (
-    <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
+    <RequireRole allowedRoles={CONDUTA_ROLES}>
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="bg-sidebar group/sidebar-inset min-w-0">

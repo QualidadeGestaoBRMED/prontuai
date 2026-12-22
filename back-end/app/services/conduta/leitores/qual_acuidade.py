@@ -24,8 +24,10 @@ Regras de decisão
    oftalmológica", "recomendamos avaliação com o oftalmologista", "insatisfatória") vence normal no
    mesmo laudo. Frases do teste de cores (Ishihara/cromático) vão para `senso_cromatico`, não para a
    acuidade; um laudo de Ishihara separado também abre janela própria, só para o senso cromático.
-4. Laudo com 20/xx e sem conclusão escrita: decide o valor do pior olho — 20/30 ou melhor (denominador
-   <= 30) = normal; 20/40 ou pior (denominador >= 40) = alterado. Sem valor e sem conclusão:
+   Exceção (22/12/2026): "normal" escrito com o pior olho pior que 20/40 na visão de longe é alterado, pelo
+   Protocolo BR MED ("Até 20/40 e J3 → Apto; inferior → oftalmologista"). Com medida com correção, vale ela.
+4. Laudo com 20/xx e sem conclusão escrita: decide o valor do pior olho — até 20/40 (denominador <= 40) =
+   normal; pior que 20/40 = alterado, o corte do Protocolo BR MED. Sem valor e sem conclusão:
    "sem_conclusao".
 5. Pior olho = maior denominador 20/xx da janela; se o laudo traz medidas sem e com correção, valem as
    sem correção. Se não há janela de laudo mas a ficha médica relata o resultado ("realizou acuidade
@@ -78,14 +80,19 @@ _OPCAO = re.compile(r"^(?:CONCLUSAO:?\s*)?(?P<caixa>[\(\[]\s*[^\s\)\]]?\s*[\)\]]
                     r"|PACIENTE RELATA|DALTONICO)")
 
 _COR = re.compile(r"ISHIHARA|ISHIRA|CROMATIC|CORES|COLOR|DALTON|DISCROMAT")
-_COR_ALT = re.compile(r"ANORMAL|ALTERAD|NAO IDENTIFIC|DISCROMATOPSIA|^\(X\) DALTONICO|DEFICIENCIA|INSATISF")
+_COR_ALT = re.compile(r"ANORMAL|ALTERAD|NAO IDENTIFIC|DISCROMATOPSIA|^\(X\) DALTONICO|DEFICIENCIA|INSATISF"
+                      r"|^\(X\) ALTERACAO DA VISAO CROMATICA")
 _COR_NORMAL = re.compile(r"NORMAL|SEM ALTERAC|ACERTOU|IDENTIFICOU TODAS|SATISFAT|DENTRO D")
 
 _AV_ALT = re.compile(r"ANORMAL|ALTERAD|NECESSITA DE AVALIACAO|RECOMENDA\w* (?:A )?AVALIACAO|PROCURAR (?:UM |O )?OFTALMO|ENCAMINHAD[OA] (?:AO|PARA) OFTALMO|REDUCAO DA ACUIDADE"
-                     r"|BAIXA (?:DA )?ACUIDADE|INSATISFATORIA|DEFICIT VISUAL|AMBLIOPIA")
+                     r"|BAIXA (?:DA )?ACUIDADE|INSATISFATORIA|DEFICIT VISUAL|AMBLIOPIA"
+                     r"|^\(X\) ALTERACAO DA VISAO PARA (?:LONGE|PERTO)")
 _AV_NORMAL = re.compile(r"LAUDO NORMAL|EXAME NORMAL|ACUIDADE (?:VISUAL )?(?:NORMAL|DENTRO|SATISFATORIA)|VISAO NORMAL"
                         r"|DENTRO DOS? (?:LIMITES|PADROES|PARAMETROS)|DENTRO DA NORMALIDADE|BOA VISAO|SATISFATORIA|^NORMAL\.?$"
-                        r"|^\(X\) ?NORMAL|RESULTADO:? NORMAL|CONCLUSAO:? NORMAL")
+                        r"|^\(X\) ?NORMAL|RESULTADO:? NORMAL|CONCLUSAO:? NORMAL"
+                        # "Impressão ao exame oftalmológico:" / "Sem anormalidades"; "XNORMAL" com a marca colada
+                        # (21/12/2026).
+                        r"|^\W*SEM ANORMALIDADES?\b|^X ?NORMAL\.?$")
 _NEGACAO = re.compile(r"\b(?:AUSENCIA DE|SEM|NAO HA|NAO APRESENTA|NAO SE OBSERVA|NEGA)\b[^.;]{0,60}")
 _LEGENDA = re.compile(r"BOA VISAO|RECOMENDA-?SE|MONOCULAR|20\s*/\s*\d{2,3}\s*,\s*(?:20\s*/|J\d)")
 _RELATO = re.compile(r"ACUIDADE VISUAL[^.]{0,80}?(?<![\d/])20\s*/\s*\d{2,3}")
@@ -194,8 +201,16 @@ def _opcoes(linhas: list[str]) -> list[str]:
     return [l for l in out if l and not l.startswith("\x00")]
 
 
+# "[ ] / Deficiência na identificação de cores / [ ] / Daltonismo identificado" com a caixa vazia: opção impressa, e o
+# senso cromático com "Normal" marcado saía alterado (22/12/2026).
+# O "Normal" dele também com a caixa vazia: nenhuma marca legível, e o exame fica sem conclusão.
+_COR_NAO_MARCADA = re.compile(r"[\(\[]\s*[\)\]]\s*(?:DEFICIENCIA NA IDENTIFICACAO D[EA]S? CORES|DALTONISMO IDENTIFICADO"
+                              r"|NORMAL(?=\s*[\(\[]\s*[\)\]]\s*DEFICIENCIA NA IDENTIFICACAO))")
+
+
 def _limpar(corpo: list[str]) -> list[str]:
     """Tira opções sem marca, legenda e frase de atestado; junta caixa solta à opção seguinte."""
+    corpo = _COR_NAO_MARCADA.sub("\n", "\n".join(corpo)).split("\n")
     pre: list[str] = []
     k = 0
     while k < len(corpo):
@@ -286,7 +301,9 @@ def _separar_cor(linhas: list[str]) -> tuple[list[str], list[str]]:
             cor.append(l)
             resta_cor = 3 if len(l) <= 40 else 0  # cabeçalho curto ("Teste Cromático:"): opções seguem
             continue
-        if resta_cor and len(l) <= 40 and not re.search(r"CONCLUS|OBS|LONGE|PERTO|OLHO|EXAME|NECESSIT|RECOMEND|PACIENTE|ACUIDADE|LAUDO", l):
+        # O diagnóstico logo abaixo do Ishihara é da acuidade ("DIAGNÓSTICO / Dentro dos padrões de normalidade: (x)"):
+        # contado como cor, sobrava o valor da régua, e 1 em 5 laudos normais da Protegy saía alterado (22/12/2026).
+        if resta_cor and len(l) <= 40 and not re.search(r"DIAGNOST|PADROES DE NORMALIDADE|VISAO PARA (?:LONGE|PERTO)|CONCLUS|OBS|LONGE|PERTO|OLHO|EXAME|NECESSIT|RECOMEND|PACIENTE|ACUIDADE|LAUDO", l):
             cor.append(l)
             resta_cor -= 1
             continue
@@ -298,8 +315,50 @@ def _separar_cor(linhas: list[str]) -> tuple[list[str], list[str]]:
 _OUTRO_ACHADO = re.compile(r"FUNDOSCOP|BIOMICROSCOP|TONOMETR|TONO \d|DECRETO|DETALHES DO EXAME")
 
 
+# Pergunta do formulário com a resposta marcada na mesma linha ou logo abaixo: "AVALIACAO NORMAL: / (X) SIM" e
+# "NECESSITA DE AVALIACAO / OFTALMOLOGICA: / (X) NAO" (Vitalab, 21/12/2026). A pergunta não é a conclusão: o
+# "NECESSITA DE AVALIACAO" com o "NÃO" marcado dava alterado num laudo 20/20 nos dois olhos.
+_PERGUNTA_NORMAL = re.compile(r"\b(?:AVALIACAO|EXAME|ACUIDADE(?: VISUAL)?|VISAO) NORMAL\b")
+_RESPOSTA = re.compile(r"[\(\[]\s*[XK]\s*[\)\]]\s*(SIM|NAO)\b")
+_MARCA_NO_INICIO = re.compile(r"^\W*(?:[\(\[]\s*[XK]\s*[\)\]]|X\b)")
+
+
+def _perguntas_respondidas(linhas: list[str]) -> tuple[list[str], list[str]]:
+    """(as linhas sem as perguntas respondidas, a conclusão de cada uma: "normal" ou "alterado"). "Necessita de
+    avaliação?" com SIM é alterado e com NÃO não diz nada; "Avaliação normal?" com SIM é normal e com NÃO, alterado."""
+    resto: list[str] = []
+    conclusoes: list[str] = []
+    i = 0
+    while i < len(linhas):
+        l = linhas[i]
+        normal, alt = _PERGUNTA_NORMAL.search(l), _AV_ALT.search(l)
+        resposta = None
+        if (normal or alt) and not _MARCA_NO_INICIO.match(l):
+            # A resposta na mesma linha ou até duas linhas abaixo (a pergunta quebrada: "NECESSITA DE AVALIACAO" /
+            # "OFTALMOLOGICA:"), sem outra pergunta no meio.
+            for j in range(i, min(i + 3, len(linhas))):
+                r = _RESPOSTA.search(linhas[j], (normal or alt).end() if j == i else 0)
+                if r:
+                    resposta = (j, r.group(1))
+                    break
+                if j > i and (_PERGUNTA_NORMAL.search(linhas[j]) or _AV_ALT.search(linhas[j]) or len(linhas[j]) > 40):
+                    break
+        if resposta is None:
+            resto.append(l)
+            i += 1
+            continue
+        j, sim_nao = resposta
+        if normal:
+            conclusoes.append("normal" if sim_nao == "SIM" else "alterado")
+        elif sim_nao == "SIM":
+            conclusoes.append("alterado")
+        i = j + 1
+    return resto, conclusoes
+
+
 def _conclusao_av(linhas: list[str]) -> Optional[str]:
-    alt = norm = False
+    linhas, respondidas = _perguntas_respondidas(linhas)
+    alt, norm = "alterado" in respondidas, "normal" in respondidas
     for l in linhas:
         if _OUTRO_ACHADO.search(l):  # fundo de olho, pressão ocular, texto legal: não é a acuidade
             continue
@@ -336,12 +395,15 @@ def _cor_por_colunas(corpo: list[str]) -> Optional[str]:
     return None
 
 
+# Protocolo BR MED (artifact "Conduta ASO por Empresa", conferido em 22/12/2026): até 20/40 é apto; pior que isso,
+# oftalmologista. Antes o corte era 20/30, da legenda de alguns laudos. Condutor C/D/E tem limite próprio, na conduta.
+CORTE_PIOR_OLHO = 40
+
+
 def _por_valor(pior: Optional[int]) -> Optional[str]:
-    # Régua de Snellen usada pelos próprios laudos: 20/30 ou melhor = boa visão; 20/40 ou pior =
-    # "recomenda-se procurar um oftalmologista".
     if pior is None:
         return None
-    return "normal" if pior <= 30 else "alterado"
+    return "normal" if pior <= CORTE_PIOR_OLHO else "alterado"
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -368,8 +430,13 @@ _OPCAO_20 = re.compile(r"[\(\[]\s*[XK]?\s*[\)\]]\s*20\s*/\s*\d{2,3}")
 _OPCAO_20_MARCADA = re.compile(r"[\(\[]\s*[XK]\s*[\)\]]\s*20\s*/\s*(\d{2,3})")
 
 
-def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional[str]]:
+def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional[str], Optional[int]]:
+    """OD, OE, correção e o pior olho para o corte do protocolo: só visão de longe, com correção quando foi medida."""
     vals: dict[str, list[tuple[Optional[str], int]]] = {"od": [], "oe": []}
+    # 20/xx escrito na parte de "Perto": só vale para o olho sem valor de longe (o OCR às vezes junta os dois títulos
+    # antes dos valores). "Longe 20/30 / Perto 20/50" saía com o olho em 20/50 (22/12/2026).
+    de_perto: dict[str, list[tuple[Optional[str], int]]] = {"od": [], "oe": []}
+    ambos_com: list[int] = []
     estado = None
     olho_rotulo = None
     corr = None
@@ -417,12 +484,26 @@ def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional
             antes = [o for p, o in marcas if p < pos]
             olho = antes[-1] if antes else (olho_rotulo if not marcas else None)
             # "20/20 EM OLHO DIREITO E <20/400 EM OLHO ESQUERDO": o olho vem logo depois do valor.
-            dep = re.match(r"[^A-Z]{0,4}\s*(?:EM|NO|NA|DO|DA)?\s*(OLHO DIREITO|OLHO ESQUERDO|\bO\.?\s?[DE]\b)", l[pos + 5:pos + 30])
+            # Com um olho já dito antes, só com a preposição: em "OD 20/40 OE 20/30" o 40 é do OD (22/12/2026).
+            prep = r"(?:EM|NO|NA|DO|DA)" + ("" if antes else "?")
+            dep = re.match(rf"[^A-Z]{{0,4}}\s*{prep}\s*(OLHO DIREITO|OLHO ESQUERDO|\bO\.?\s?[DE]\b)", l[pos + 5:pos + 30])
             if dep:
                 olho = "od" if ("DIREITO" in dep.group(1) or dep.group(1).replace(".", "").replace(" ", "").endswith("D")) else "oe"
             if olho and 10 <= v <= 400:
-                vals[olho].append((estado, v))
+                (de_perto if zona == "perto" else vals)[olho].append((estado, v))
+            elif estado == "com" and zona == "longe" and 10 <= v <= 400 and re.search(r"\bAO\b|AMBOS", l):
+                ambos_com.append(v)  # "Longe: 20/25 AO", com correção
         olho_rotulo = None
+
+    def do_corte(lst):
+        com = [v for e, v in lst if e == "com"] or ambos_com
+        # Só linha que existe na tabela de Snellen: 20/57 é letra de mão lida errado.
+        lidos = [v for v in com or [v for _, v in lst] if v % 5 == 0 or v == 63]
+        return max(lidos) if lidos else None
+
+    for olho in vals:
+        vals[olho] = vals[olho] or de_perto[olho]
+    corte = max((v for v in (do_corte(vals["od"]), do_corte(vals["oe"])) if v is not None), default=None)
 
     def pior(lst):
         if not lst:
@@ -440,7 +521,7 @@ def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional
             corr = "sem"
         elif estados == {"sem", "com"}:
             corr = "com"  # mediu também com correção: usa correção
-    return pior(vals["od"]), pior(vals["oe"]), corr
+    return pior(vals["od"]), pior(vals["oe"]), corr, corte
 
 
 _ERROS = [
@@ -538,10 +619,15 @@ def ler(texto_entrada: str, linhas: Optional[list] = None) -> dict[str, Any]:
         a, k = _separar_cor(c)
         av += a
         cor += k
-    od, oe, corr = _por_olho(av) if av else (None, None, None)
+    od, oe, corr, corte = _por_olho(av) if av else (None, None, None, None)
     if grade:
         od = od if od is not None else grade.get("od")
         oe = oe if oe is not None else grade.get("oe")
+    if any(l.startswith("(X) DENTRO DOS PADROES DE NORMALIDADE") for l in av) and None not in (od, oe):
+        # Formulário com a régua em caixas: o pior olho é o marcado, não o número solto de uma opção em branco.
+        out["acuidade_pior_olho"] = max(od, oe)
+    if out["acuidade_visual"] == "normal" and _por_valor(corte) == "alterado":
+        out["acuidade_visual"] = "alterado"  # "normal" escrito com o olho pior que 20/40: vale o Protocolo BR MED
     for c in _janelas(linhas, _eh_titulo_cor, contexto=3):
         cor += _limpar(c)
     out.update(acuidade_od=od, acuidade_oe=oe, acuidade_correcao=corr,
@@ -562,6 +648,10 @@ def _marcas_antes_da_limpeza(l: str, regua: bool = False) -> str:
     - régua de opções ("(X) 20/20 ( ) 20/25 ... ( ) 20/200", numa linha ou em coluna): só fica o valor marcado, com a
       marca (0a36072f, c1cb0760, 797b4646); a linha que é só opção vazia ou fim de opção quebrada some;
     - "OD: () 20/20" fora de régua: o valor foi escrito à mão e a caixa é só o formato do campo (41aa9fe1)."""
+    # "( ) ) 20/200": parêntese repetido pelo OCR (Holos, 18/12/2026). Sem virar opção da régua, o 20/200 ficava solto
+    # e era lido como o valor medido do olho; o laudo com 20/30 nos dois olhos saía alterado.
+    # Só "( ) )" com espaço e a opção na mesma linha: "())" colado é a marca "(X)" deformada (7cb511f2, 2eea14b4).
+    l = re.sub(r"([\(\[]\s*[XK]?\s*[\)\]])(?:\s+[\)\]])+(?=\s*[A-Z0-9])", r"\1", l)
     l = re.sub(r"(?:^|\s)X\s+((?:SEM|COM) CORREC)", r" (X) \1", l)
     l = re.sub(r"[\(\[]\s*[\)\]]\s*(COM|SEM) (CORREC\w*)\s*\((?!\s*[\)X])\s*(SEM|COM) (CORREC)",
                r"( ) \1 \2 (X) \3 \4", l)
@@ -591,10 +681,39 @@ def _marcas_antes_da_limpeza(l: str, regua: bool = False) -> str:
     return re.sub(r"\s+", " ", resto + " " + " ".join(f"(X) 20/{v}" for v in marcados)).strip()
 
 
+def _juntar_caixa_da_regua(brutas: list[str]) -> list[str]:
+    """A caixa da régua que o OCR soltou em outra linha ("(" / ")" / "20/40") volta para o valor dela: "( ) 20/40".
+    Solto, o 20/40 da opção em branco virava o pior olho de quem marcou 20/20 (Protegy, 22/12/2026). Só vale com a
+    régua já reconhecida: as opções inteiras do mesmo laudo mostram que a caixa vem antes do valor."""
+    out: list[str] = []
+    for l in brutas:
+        if re.fullmatch(r"20\s*/\s*\d{2,3}", l):
+            k = len(out)
+            while k and not out[k - 1]:  # linhas em branco do markdown
+                k -= 1
+            if k and re.fullmatch(r"[\(\[]\s*[XK]?\s*[\)\]]", out[k - 1]):
+                out[k - 1:] = [f"{out[k - 1]} {l}"]
+                continue
+            if k and re.search(r"20\s*/\s*\d{2,3}\s*[\(\[]\s*[XK]?\s*[\)\]]$", out[k - 1]):  # "... ( ) 20/100 ( )" / "20/200"
+                out[k - 1:] = [f"{out[k - 1]} {l}"]
+                continue
+            if k and out[k - 1] == ")":
+                j = k - 1
+                while j and not out[j - 1]:
+                    j -= 1
+                if j and out[j - 1] == "(":
+                    out[j - 1:] = [f"( ) {l}"]
+                    continue
+        out.append(l)
+    return out
+
+
 def _linhas(texto_entrada: str) -> list[str]:
     # "(×)20/25": o RapidOCR lê a marca como sinal de multiplicação, que a normalização para ASCII apagaria.
     brutas = [_norm(x.replace("×", "X").replace("✕", "X").replace("✗", "X")) for x in (texto_entrada or "").splitlines()]
     regua = sum(bool(_OPCAO_20.search(l)) for l in brutas) >= 3
+    if regua:
+        brutas = _juntar_caixa_da_regua(brutas)
     # "Exame(s) realizado(s) com lente(s) de correção: ( ) Sim (x) Não" (a resposta pode vir até 3 linhas abaixo):
     # é a condição do exame de longe, como "(X) Sem correção". "Usa lentes de correção" não: usar óculos não diz
     # se o exame foi feito com eles.

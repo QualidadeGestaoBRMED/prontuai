@@ -51,7 +51,12 @@ _RE_COMENTARIO = re.compile(r"^<!--.*-->$")
 # uma rebaixava o laudo inteiro para depois da lista.
 _RE_LISTA = re.compile(
     r"^\W*(?:\w{1,2}\W+)?(?:Additional\s+Exams\W+)?(?:Procedimentos\s+Realizados|Exames\s+complementares)\b"
-    r"|\bVoucher\b",
+    r"|\bVoucher\b"
+    # Orientação de preparo do e-mail de agendamento ("TGO (AST) / TGO (AST)" / "Não requer preparo prévio / No
+    # previous preparation"): cita só os exames daquela página, às vezes menos de MIN_EXAMES_LISTA, e o clique do TGO
+    # caía nela antes do laudo (21/12/2026). Nas 315 páginas com a frase desde 15/11, nenhuma tem resultado de
+    # laboratório.
+    r"|\bN[ãa]o\s+requer\s+preparo\b|\bNo\s+previous\s+preparation\b|\bPreparation\s+guidelines\b",
     re.I,
 )
 # Página que cita esse tanto de exames diferentes da tabela também é lista: a
@@ -348,6 +353,9 @@ def localizar_termos(
     cabeçalho, e elas passavam na frente da "Folha de leitura radiológica"
     (15/12/2026).
 
+    A anamnese do exame ("ANAMNESE AUDIOLÓGICA") vem depois do laudo com o mesmo peso: é o questionário, e sendo
+    cabeçalho passava na frente da "Avaliação Audiológica" com a conclusão (22/12/2026).
+
     As `linhas_lista` (`linhas_de_lista`) vêm depois das outras linhas e antes
     das páginas de lista: quando a única outra ocorrência é a lista do ASO, a
     linha na página do laudo ainda leva para mais perto dele.
@@ -376,8 +384,8 @@ def localizar_termos(
         if e_titulo or e_principal or e_nome:
             forte = e_nome or e_principal
             em_lista = 2 if linha.pagina in paginas_lista else int(ordem in linhas_lista)
-            achados.append((em_lista, not forte, not linha.cabecalho, ordem, linha))
-    achados.sort(key=lambda a: a[:4])
+            achados.append((em_lista, not forte, "ANAMNESE" in texto, not linha.cabecalho, ordem, linha))
+    achados.sort(key=lambda a: a[:5])
     return [
         {"pagina": linha.pagina, "caixas": [caixa_json(linha.caixa)]}
         for *_, linha in achados[:MAX_OCORRENCIAS]

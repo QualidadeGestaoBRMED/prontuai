@@ -224,7 +224,7 @@ def test_vdrl_qualitativo():
     ("TGP (ALT)", ("tgp",)),
     ("GGT (GAMA-GT)", ("ggt",)),
     ("VDRL", ("vdrl",)),
-    ("CARBOXI-HEMOGLOBINA", ()),
+    ("CARBOXI-HEMOGLOBINA", ("ibe_carboxi_hb",)),
     ("AUDIOMETRIA TONAL", ()),
     ("CLÍNICO OCUPACIONAL", ()),
 ])
@@ -1314,3 +1314,400 @@ def test_romberg_so_na_lista_ou_opcao_vazia_nao_tem_valor():
           "Realizar Normal O teste de Romberg. Alterado — Observações:\n")
     assert "romberg" not in ne.ler_valores(md)
     assert ne.parametros_do_exame("ROMBERG") == ("romberg",)
+
+
+_CENTROLAB_TGP = """## ALANINA AMINOTRANSFERASE TGP
+Método
+Resultado:
+## 70 U/L
+Ultravioleta
+Valor de Referência
+Homens
+Mulheres
+1 a 30 dias
+## 20 a 54 U/L
+## 21 a 54 U/L
+12 a 15 anos
+## 24 a 59 U/L
+## 19 a 44 U/L
+adultos
+## < 45 U/L
+## < 34 U/L
+Resultados anteriores:
+"""
+
+_CENTROLAB_GGT = """## GAMA GT
+Resultado: 26 U/L
+Método IFCC-Cinético
+Valor de Referência Mulheres Homens
+1 dia a 6 Meses 15 a 132 U/L 12 a 122 U/L
+13 a 18 anos 4 a 24 U/L 2 a 42 U/L
+dultos < 38 U/L < 55 U/L
+Resultados anteriores:
+"""
+
+
+@pytest.mark.parametrize("sexo, teto", [("M", 45.0), ("F", 34.0)])
+def test_tabela_centrolab_coluna_do_sexo_na_linha_de_adulto(sexo, teto):
+    """Centrolab (18/12/2026): cabeçalho "Homens Mulheres" no alto e uma linha por idade; TGP ficava sem faixa."""
+    l = ne.ler_valores(_CENTROLAB_TGP, sexo, 54)["tgp"]
+    assert (l.valor, l.faixa.minimo, l.faixa.maximo) == (70.0, None, teto)
+
+
+def test_tabela_centrolab_mulheres_primeiro_e_adulto_sem_a():
+    """GGT com "Mulheres Homens" e o "A" de "Adultos" perdido no OCR: homem ficava com o < 38 das mulheres."""
+    assert ne.ler_valores(_CENTROLAB_GGT, "M", 54)["ggt"].faixa.maximo == 55.0
+    assert ne.ler_valores(_CENTROLAB_GGT, "F", 54)["ggt"].faixa.maximo == 38.0
+
+
+# --- 21/12/2026: TSH, PSA com sinal, hepatites e fezes ---
+
+def test_tsh_unidade_lida_como_ulu():
+    texto = ("TSH Ultra sensível\n0,99 ulU/mL\nVide abaixo\nIntervalo de referência:\nAdultos\n: De 0,35 a 4,94 µUI/mL\n"
+             "Crianças:\nDe 2 a 12 anos : De 0,70 a 6,55 µUI/mL\n")
+    l = ne.ler_valores(texto)["tsh"]
+    assert (l.valor, l.faixa.minimo, l.faixa.maximo) == (0.99, 0.35, 4.94)
+
+
+def test_psa_abaixo_do_limite_de_deteccao():
+    texto = ("PSA total\n<0.02 ng/mL\nVide abaixo\nIntervalo de referência:\nHomens : Até 4,0 ng/mL\n"
+             "Mulheres Menor que 0,50 ng/mL\nLimite de detecção: <0,02\n")
+    l = ne.ler_valores(texto, "M", 58)["psa"]
+    assert l.valor_texto == "< 0,02" and l.valor < 0.02
+    assert ne.classificar(l) == ne.NORMAL
+
+
+_MED_BRETAS_SOROLOGIAS = """HBsAg Antigeno Australia Hepatite "B"
+Material biológico: Soro TB Amar
+Método: Enzima Imunoensaio.
+Valores de Referência
+Resultado:
+Não Reagente
+Não Reagente: Ausência de antígeno
+Reagente: Presença do antígeno
+HCV Hepatite "C", Anti
+Material biológico: Soro TB Amar
+Valores de Referência
+Resultado:
+Não Reagente
+Não reagente.: ausência de anticorpos
+Biologia Molecular (HCV - RNA).
+HBs Hepatite "B" (Anti HBS)
+Material biológico: Soro
+Valores de Referência
+Resultado:
+Superior a 1000,0
+## mUI/mL
+Inferior a 10 mUI/mIL: Indica ausência de proteção
+Superior ou Igual 10 mUI/mL: Indica proteção
+"""
+
+
+def test_sorologias_de_hepatite_med_bretas():
+    l = ne.ler_valores(_MED_BRETAS_SOROLOGIAS)
+    assert (l["hbsag"].valor_texto, l["anti_hcv"].valor_texto) == ("Não reagente", "Não reagente")
+    hbs = l["anti_hbs"]
+    assert (hbs.valor_texto, hbs.faixa.minimo, ne.classificar(hbs)) == ("> 1000,0", 10.0, ne.NORMAL)
+
+
+@pytest.mark.parametrize("texto, esperado, situacao", [
+    ("ANTICORPOS ANTI-HBS\nMÉTODO ELETROQUIMIOLUMINESCÊNCIA\nRESULTADO < 2,00 UI/L NÃO REAGENTE\nVALOR DE REFERÊNCIA\n"
+     "NÃO REAGENTE MENOR QUE 10,00 UI/L\nREAGENTE MAIOR OU IGUAL A 10,00 UI/L\n", "< 2,00", ne.ABAIXO),
+    ("HEPATITE B - ANTI-HBS\nVALOR DE REFERENCIA\nLEITURA 602,66 MUI/ML\nNAO REAGENTE INFERIOR A 10,00 MUI/ML\n"
+     "REAGENTE SUPERIOR OU IGUAL A 10,00 MUI/ML\nRESULTADO REAGENTE\n", "602,66", ne.NORMAL),
+    ("HEPATITE B - ANTI HBS\nVALORES REFERENCIAIS\nRESULTADO: REAGENTE\n", "Reagente", ne.NORMAL),
+    ("HEPATITE B - ANTI HBS\nRESULTADO: NÃO REAGENTE\n", "Não reagente", ne.ALTERADO),
+    ("ANTI-HBS\nMATERIAL SORO\nRESULTADO 46,40 UI/L\nVALORES DE REFERENCIA\nNAO REAGENTE INFERIOR A 10,0 UI/L\n", "46,40",
+     ne.NORMAL),
+    ("ANTI-HBS RESULTADO 101.1 MUI ML VALOR DE REFERENCIA NAO REAGENTE INFERIOR A 10,00 MUI/ML\n", "101.1", ne.NORMAL),
+])
+def test_anti_hbs_numero_ou_reagente(texto, esperado, situacao):
+    l = ne.ler_valores(texto)["anti_hbs"]
+    assert (l.valor_texto, ne.classificar(l)) == (esperado, situacao)
+
+
+def test_parasitologico_achado_antes_da_referencia():
+    """Med Bretas (21/12/2026): o OCR põe "Cistos de Endolimax nana" e depois o "Negativo" da referência."""
+    texto = ("EPF Parasitológico de Fezes\nMaterial biológico: Fezes\nMétodo: Hoffman, Baerman, Willis & Faust,\n"
+             "Resultado:\nValores de Referência\nCistos de Endolimax nana\nNegativo\nLiberado Eletronicamente por\n")
+    l = ne.ler_valores(texto)["parasitologico"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Cistos de Endolimax nana", ne.ALTERADO)
+
+
+@pytest.mark.parametrize("texto", [
+    "PARASITOLOGICO DE FEZES\nMATERIAL FEZES\nRESULTADO NAO FORAM OBSERVADOS CISTOS E/OU TROFOZOITOS DE PROTOZOARIOS.\n"
+    "NAO FORAM OBSERVADOS LARVAS E/OU OVOS DE HELMINTOS.\n",
+    "PARASITOLOGICO\nVALOR DE REFERENCIA RESULTADO NEGATIVO NEGATIVO\nCONSIDERAR RESULTADOS NEGATIVOS COMO A NAO "
+    "VISUALIZACAO DE OVOS OU LARVAS DE HELMINTOS, CISTOS E TROFOZOITOS DE PROTOZOARIOS NA AMOSTRA.\n",
+    "PARASITOLOGICO DE FEZES\nMATERIAL FEZES\nPROTOZOARIOS NEGATIVO\nHELMINTOS NEGATIVO\n",
+    "PARASITOLOGICO DE FEZES\nRESULTADO EXAME MICROSCOPICO DAS FEZES\nPROTOZOARIOS NAO FORAM VISTOS.\n",
+    "PARASITOLOGICO DE FEZES NEGATIVO PARA OVOS, CISTOS E LARVAS NA AMOSTRA ANALISADA.\nMATERIAL FEZES METODO HPJ\n",
+])
+def test_parasitologico_negativo(texto):
+    l = ne.ler_valores(texto)["parasitologico"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Negativo", ne.NORMAL)
+
+
+def test_coprocultura_negativa_e_lista_do_aso_nao_conta():
+    texto = ("Exames: COPROCULTURA PARASITOLOGICO DE FEZES ROMBERG NEGATIVO\n"
+             "Cultura de Fezes (Coprocultura)\nMaterial biológico: Fezes\nConclusão:\nValores de Referência\n"
+             "Cultura Negativa\nCultura Negativa\n")
+    l = ne.ler_valores(texto)["coprocultura"]
+    assert (l.valor_texto, ne.classificar(l)) == ("Negativo", ne.NORMAL)
+    assert l.valor_em[0] > texto.upper().index("CULTURA DE FEZES") - 5
+
+
+@pytest.mark.parametrize("exame, chaves", [
+    ("AVALIAÇÃO LABORATORIAL", ne._TOXICOLOGICO), ("HEPATITE B ANTI-HBS", ("anti_hbs",)), ("HBSAG", ("hbsag",)),
+    ("HEPATITE C- ANTI HCV", ("anti_hcv",)), ("COPROCULTURA", ("coprocultura",)),
+    ("PARASITOLÓGICO DE FEZES", ("parasitologico",)), ("PESQUISA DE SANGUE OCULTO NAS FEZES", ("sangue_oculto",)),
+])
+def test_exames_novos_do_brnet(exame, chaves):
+    assert ne.parametros_do_exame(exame) == chaves
+
+
+@pytest.mark.parametrize("texto", [
+    "COPROCULTURA\nMETODO\nRESULTADO\nAUSENCIA DE PATOGENOS\nCULTIVO EM MEIOS ESPECIFICOS\n",
+    "COPROCULTURA NEGATIVO PESQUISA DE SALMONELLA SP NEGATIVO PESQUISA DE SHIGELLA BOYDII NEGATIVO\nMATERIAL FEZES\n",
+])
+def test_coprocultura_negativa_por_extenso(texto):
+    assert ne.ler_valores(texto)["coprocultura"].valor_texto == "Negativo"
+
+
+# --- Ácido úrico e indicadores biológicos da NR-7 (21/12/2026) ------------------------------------------------------
+
+def test_acido_urico_com_faixa_por_sexo():
+    texto = ("ÁCIDO ÚRICO\nMaterial: Soro\nResultado: 8,8 mg/dL\nValores de referência:\n"
+             "Masculino: 3,7 a 7,8 mg/dL\nFeminino: 2,8 a 6,5 mg/dL\n")
+    l = ne.ler_valores(texto, sexo_paciente="M")["acido_urico"]
+    assert (l.valor, ne.classificar(l)) == (8.8, ne.ACIMA)
+    assert "acido_urico" not in ne.ler_valores("ÁCIDO ÚRICO NA URINA\nResultado: 600 mg/24h\n")
+
+
+@pytest.mark.parametrize("exame, chaves", [
+    ("ÁCIDO ÚRICO", ("acido_urico",)), ("ÁCIDO TRANS-TRANS-MUCÔNICO", ("ibe_ttma",)),
+    ("ÁCIDO METIL-HIPÚRICO", ("ibe_metil_hipurico",)), ("ÁCIDO HIPÚRICO", ("ibe_hipurico",)),
+    ("ÁCIDO MANDÉLICO + ÁCIDO FENILGLIOXÍLICO", ("ibe_mandelico", "ibe_fenilglioxilico")),
+    ("2,5 HEXANODIONA", ("ibe_hexanodiona",)), ("DOSAGEM DE ÁLCOOL ETÍLICO", ("ibe_etanol",)),
+    ("CARBOXIHEMOGLOBINA", ("ibe_carboxi_hb",)), ("CHUMBO NO SANGUE", ("ibe_chumbo",)),
+])
+def test_indicadores_biologicos_do_brnet(exame, chaves):
+    assert ne.parametros_do_exame(exame) == chaves
+
+
+@pytest.mark.parametrize("texto, chave, valor_texto, referencia, situacao", [
+    # O IBE/EE rotulado, depois do resultado.
+    ("ÁCIDO METIL HIPÚRICO\nMaterial: Urina\nResultado: < 0,03 g/g de creatinina\n"
+     "Valor do IBE/EE: até 1,5 g/g de creatinina\n",
+     "ibe_metil_hipurico", "< 0,03 g/g de creatinina", "IBE/EE: até 1,5 g/g de creatinina", ne.NORMAL),
+    # O µ some na normalização: "135 G/G" é µg/g.
+    ("ÁCIDO TRANS, TRANS-MUCÔNICO\nResultado: 135 µg/g de creatinina\nIBE/EE: até 750 µg/g de creatinina\n",
+     "ibe_ttma", "135 µg/g de creatinina", "IBE/EE: até 750 µg/g de creatinina", ne.NORMAL),
+    # Layout em colunas: o número depois de "RESULTADO" é o resultado, não a referência.
+    ("ORTO-CRESOL EM URINA\nVALOR DE REFERÊNCIA RESULTADO 0,40 MG/G DE CREATININA IBE/EE 0,30 MG/G CREATININA\n",
+     "ibe_orto_cresol", "0,40 mg/g de creatinina", "IBE/EE: até 0,3 mg/g de creatinina", ne.ACIMA),
+    # Teto logo depois do resultado, sem rótulo.
+    ("ÁCIDO HIPÚRICO 0,73 G/G DE CREATININA ATÉ 1,5 G/G DE CREATININA IBMP ATÉ 2,5 G/G DE CREATININA\n",
+     "ibe_hipurico", "0,73 g/g de creatinina", "até 1,5 g/g de creatinina", ne.NORMAL),
+    # Indetectável antes do número da referência.
+    ("ÁCIDO METIL HIPÚRICO INDETECTÁVEL G/G CREATININA EXPOSIÇÃO A XILENOS INFERIOR A 1,50 G/G CREATININA\n",
+     "ibe_metil_hipurico", "Indetectável", "IBE/EE: abaixo de 1,5 g/g de creatinina", ne.NORMAL),
+    # Etanol: "negativo inferior a 10" é a referência.
+    ("ETANOL URINA RECENTE\nRESULTADO 220,0 MG/L\nVALOR DE REFERÊNCIA NEGATIVO INFERIOR A 10,0 MG/L\n",
+     "ibe_etanol", "220,0 mg/l", "abaixo de 10 mg/l", ne.ACIMA),
+    ("CARBOXIHEMOGLOBINA\nResultado: 5,0 %\nIBE/EE: inferior a 3,5 %\n",
+     "ibe_carboxi_hb", "5,0 %", "IBE/EE: abaixo de 3,5 %", ne.ACIMA),
+])
+def test_indicador_biologico(texto, chave, valor_texto, referencia, situacao):
+    l = ne.ler_valores(texto)[chave]
+    assert (l.valor_texto, ne.texto_referencia(l, l.chave), ne.classificar(l)) == (valor_texto, referencia, situacao)
+
+
+def test_indicador_biologico_prefixos_diferentes():
+    """"< 1,0 g/g" contra o IBE de 240 mg/g: menor que um número acima do limite não diz de que lado está."""
+    l = ne.ler_valores("ÁCIDO FENILGLIOXÍLICO\nResultado: < 1,0 g/g de creatinina\n"
+                       "IBE/EE: até 240 mg/g de creatinina\n")["ibe_fenilglioxilico"]
+    assert l.faixa is None and "só diz que é menor que" in ne.texto_referencia(l, l.chave)
+    l = ne.ler_valores("ÁCIDO HIPÚRICO\nResultado: 450 mg/g de creatinina\n"
+                       "IBE/EE: até 1,5 g/g de creatinina\n")["ibe_hipurico"]
+    assert (l.valor, ne.classificar(l)) == (0.45, ne.NORMAL)
+
+
+def test_indicador_biologico_sem_ibe_na_nr7():
+    l = ne.ler_valores("ÁCIDO HIPÚRICO\nResultado: 0,14 g/g de creatinina\n"
+                       "A NR-7 não estabelece IBE/EE para esta amostra.\n")["ibe_hipurico"]
+    assert (ne.texto_referencia(l, l.chave), ne.classificar(l)) == ("A NR-7 não estabelece IBE/EE para esta amostra",
+                                                          ne.SEM_REFERENCIA)
+
+
+# Laboratório que imprime a referência à direita do nome, um pouco acima dele (o OCR a entrega antes do nome), e a
+# assinatura eletrônica com o horário entre um exame e outro (21/12/2026). Nomes fictícios.
+_HEPATICO_REFERENCIA_ACIMA = """RESULTADO
+INTERVALO DE REFERÊNCIA
+Transaminase oxalacética TGO
+18 U/L
+13 a 39 U/L
+(Aspartato amino transferase)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 12:43 BRT)
+RESULTADO
+INTERVALO DE REFERÊNCIA
+7 a 52 U/L
+Transaminase pirúvica - TGP
+21 U/L
+(Alanina amino transferase)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 12:43 BRT)
+RESULTADO
+INTERVALO DE REFERÊNCIA
+9 a 64 U/L
+Gama-Glutamil Transferase
+18 U/L
+(Material:Soro)
+Alteração do Intervalo de Referência a partir de 16/11/2026.
+Assinado eletronicamente por FULANA DE TAL (18/12/2026 - 13:19 BRT)
+"""
+
+
+@pytest.mark.parametrize("chave,valor,referencia", [
+    ("tgo", 18, "13 a 39 U/L"),
+    ("tgp", 21, "7 a 52 U/L"),
+    ("ggt", 18, "9 a 64 U/L"),
+])
+def test_referencia_acima_do_nome_e_horario_da_assinatura(chave, valor, referencia):
+    lida = ne.ler_valores(_HEPATICO_REFERENCIA_ACIMA)[chave]
+    assert (lida.valor, ne.texto_referencia(lida, chave), ne.classificar(lida)) == (valor, referencia, ne.NORMAL)
+
+
+def test_faixa_antes_do_nome_sem_o_cabecalho_nao_vale():
+    # A faixa solta antes do nome é a do exame anterior.
+    md = "GLICOSE 90 mg/dL\n70 a 99 mg/dL\nGama GT 18 U/L\n"
+    assert ne.ler_valores(md)["ggt"].faixa is None
+
+
+# ---------------------------------------------------------------------------
+# Tipagem sanguínea (21/12/2026): grupo ABO e fator Rh do laudo do laboratório, sempre normal.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("markdown,esperado", [
+    ("## GRUPO SANGUÍNEO (ABO)\n## RESULTADO:\n## A\n## Metodo: AGLUTINACAO\n## Material: SANGUE EDTA\n"
+     "## FATOR RH\n## FATOR RH:\n## POSITIVO\n## Metodo: AGLUTINAÇÃO", "A Positivo"),
+    ("GRUPO SANGUÍNEO ABO E FATOR RH\nRESULTADO\nGRUPO ABO: TIPO O\nFATOR RH: POSITIVO\nMATERIAL: SANGUE TOTAL",
+     "O Positivo"),
+    ("TIPO SANGUÍNEO: 0\nFATOR RH: NEGATIVO\nPESQUISA DE D FRACO: NEGATIVO\nMétodo: Aglutinação",
+     "O Negativo (D fraco negativo)"),
+    ("GRUPO SANGUÍNEO E FATOR RH\nMaterial: Sangue EDTA\nMétodo: Aglutinação\nGRUPO SANGUÍNEO E FATOR RH: B- NEGATIVO",
+     "B Negativo"),
+    ("GRUPO SANGUINEO E FATOR RH MATERIAL SANGUE TOTAL EDTA GRUPO SANGUINEO B FATOR RHOD NEGATIVO\nD FRACO: POSITIVO",
+     "B Negativo (D fraco positivo)"),
+    ("Método Sistema O Aglutinação ABO Fator Positivo RH", "O Positivo"),
+    ("Material: Sangue Método: Aglutinação em coluna\nResultado: AB\nFATOR RH (D)\nResultado: POSITIVO", "AB Positivo"),
+])
+def test_tipagem_do_laboratorio(markdown, esperado):
+    lida = ne.ler_valores(markdown)["tipagem"]
+    assert (lida.valor_texto, ne.classificar(lida), ne.texto_referencia(lida, "tipagem")) == (
+        esperado, ne.NORMAL, "Sem faixa de normalidade")
+
+
+@pytest.mark.parametrize("markdown", [
+    # A ficha do ASO não é o laudo.
+    "Tipagem Sanguínea / Blood Typing: A\nFator RH / RH Factor: Positivo\n2. TIPO DE EXAME / EXAM TYPE",
+    # Opções do formulário, sem a marcada.
+    "TIPAGEM SANGUÍNEA ( ) A ( ) B ( ) AB ( ) O FATOR RH ( ) POSITIVO ( ) NEGATIVO",
+    # A letra é o artigo da frase seguinte.
+    "GRUPO SANGUÍNEO ABO E FATOR RH\nA interpretação dos resultados deste exame é ato médico. Material: sangue",
+])
+def test_tipagem_fora_do_laudo_nao_e_lida(markdown):
+    assert "tipagem" not in ne.ler_valores(markdown)
+
+
+def test_exame_do_brnet_da_tipagem():
+    assert ne.parametros_do_exame("TIPAGEM SANGUÍNEA / FATOR RH") == ("tipagem",)
+
+
+def test_chumbo_nao_pega_a_referencia_do_ala_u():
+    """"EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS: INFERIOR A 10,0 mg/g" é a referência do ALA-U (22/12/2026)."""
+    md = """ACIDO DELTA AMINO LEVULINICO (URINA AMOST. UNICA)
+Resultado 2,3 mg/g creatinina
+Valor de Referência:
+EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS:
+INFERIOR A 10,0 mg/g creatinina
+
+## CHUMBO (SANGUE)
+
+Material: Sangue
+Resultado: 7,0 mcg/dL
+Valor de referência:
+EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS: INFERIOR A 60,0 mcg/dL
+"""
+    lida = ne.ler_valores(md)["ibe_chumbo"]
+    assert lida.valor == 7.0
+    assert lida.faixa.maximo == 60.0
+
+
+def test_hdl_com_acido_urico_na_coluna_ao_lado():
+    """O exame da outra coluna não encerra a busca antes da tabela de referência do próprio HDL (22/12/2026)."""
+    md = """HDL Colesterol
+58 mg/dL
+(Vide Intervalo de Referência Abaixo)
+Ácido Úrico
+4,7 mg/dL
+2.3 6,6 mg/dL
+(Material:Soro)
+Tabela de Referência HDL Colesterol
+Referência bibliográfica:
+Com jejum: Superior a 40 mg/dL
+"""
+    lida = ne.ler_valores(md)["hdl"]
+    assert (lida.valor, lida.faixa.minimo) == (58.0, 40.0)
+
+
+def test_decimal_separado_pelo_ocr_depois_do_resultado():
+    """"Resultado : 6, 2 mcg/L" é 6,2, não 6 (22/12/2026)."""
+    md = """CROMO (URINA AMOSTRA UNICA/RECENTE)
+Resultado : 6, 2 mcg/L
+Valor de referência: IBE/EE: INFERIOR A 25,0 mcg/L
+"""
+    assert ne.ler_valores(md)["ibe_cromo"].valor == 6.2
+
+
+def test_crm_do_medico_nao_vira_plaquetas():
+    """ASO sem hemograma: o número do CRM logo depois da lista de exames não é resultado (22/12/2026)."""
+    md = """HEMOGRAMA COMPLETO COM PLAQUETAS 10/12/2026
+Dra. FULANA DE TAL
+CRM-PA 12.345
+"""
+    lida = ne.ler_valores(md).get("plaquetas")
+    assert lida is None or lida.valor is None
+
+
+def test_hba1c_meta_terapeutica_nao_e_referencia():
+    """A meta de quem trata diabetes ("Adultos menor que 7,0%") não troca a referência diagnóstica (22/12/2026)."""
+    md = """HEMOGLOBINA GLICADA
+Hb A1c
+:
+5,8 %
+Normal: Menor que 5,7%
+Pré-diabetes: 5,7 a 6,4%
+Diabetes: Maior ou igual a 6,5%
+Meta terapêutica:
+Adultos menor que 7,0%
+Idoso Saudável menor que 7,5%
+"""
+    lida = ne.ler_valores(md, "M", 40)["hba1c"]
+    assert (lida.valor, lida.faixa.maximo) == (5.8, 5.7)
+
+
+def test_hba1c_com_a_referencia_na_pagina_seguinte():
+    # DNA (Salvador, 22/12/2026): "Vide abaixo" e a tabela de risco depois do cabeçalho da página seguinte.
+    cabecalho = "LABORATÓRIO VACINAS GENÉTICA\nSolicitante: AUTO PEDIDO\n" * 12
+    laudo = "Hemoglobina glicada\nResultado\nValor de Referência\nHb A1c Forma estável\n5,9 %\n{}\n" + cabecalho
+    risco = "Risco de desenvolvimento de Diabetes Mellitus\nMenor que 5.7%\n: Baixo risco de diabetes\n"
+
+    def lida(md):
+        return ne.avaliar_documento(md, [{"exame": "HEMOGLOBINA GLICADA", "status": "encontrado"}])[0]["parametros"][0]
+
+    assert lida(laudo.format("Vide abaixo") + risco)["situacao"] == "acima"
+    # Sem mandar ver adiante, ou sem "diabetes" ao lado, a faixa pode ser de outro exame.
+    assert lida(laudo.format("") + risco)["situacao"] == "sem_referencia"
+    assert lida(laudo.format("Vide abaixo") + "Ácido úrico\nMulheres: menor que 5,7 mg/dL\n")["situacao"] == "sem_referencia"

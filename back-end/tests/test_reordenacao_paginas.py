@@ -1,0 +1,188 @@
+"""
+Reordenação das páginas no envio da clínica (STC-1347): o markdown, o layout e
+o PDF saem na mesma ordem nova, e o layout continua pareando com o markdown.
+
+O markdown e o layout são montados com as mesmas funções do OCR por página
+(`textract_to_markdown` e `layout_ocr.linhas_textract`), a partir de respostas
+falsas do Textract. O PDF tem páginas em branco de larguras diferentes, para
+saber qual página foi parar onde.
+
+Rodar sem o conftest, que importa main.py e exige DATABASE_URL:
+    PYTHONPATH=back-end pytest back-end/tests/test_reordenacao_paginas.py -q --noconftest
+"""
+from __future__ import annotations
+
+import io
+
+import pytest
+from PyPDF2 import PdfReader, PdfWriter
+
+from app.services import layout_ocr, reordenacao_paginas
+from app.services.ocr_service import textract_to_markdown
+
+
+def _resposta(linhas: list[str]) -> dict:
+    blocos = []
+    for i, texto in enumerate(linhas):
+        ids = []
+        for j, palavra in enumerate(texto.split()):
+            ids.append(f"w{i}-{j}")
+            blocos.append({"BlockType": "WORD", "Id": f"w{i}-{j}", "Text": palavra, "Confidence": 99.0,
+                           "Geometry": {"BoundingBox": {"Left": 0.1 + j * 0.05, "Top": 0.1, "Width": 0.04, "Height": 0.02}}})
+        blocos.append({"BlockType": "LINE", "Id": f"l{i}", "Text": texto, "Confidence": 99.0,
+                       "Geometry": {"BoundingBox": {"Left": 0.1, "Top": 0.05 + i * 0.03, "Width": 0.5, "Height": 0.02}},
+                       "Relationships": [{"Type": "CHILD", "Ids": ids}]})
+    return {"Blocks": blocos}
+
+
+def _ocr(paginas: list[list[str]]) -> tuple[str, list[list]]:
+    """Markdown e layout como o OCR por página monta (`processar_pdf_textract_sincrono_por_pagina`)."""
+    partes, layout = [], []
+    for numero, linhas in enumerate(paginas, start=1):
+        resposta = _resposta(linhas)
+        partes.append(textract_to_markdown(resposta, pagina=numero))
+        layout.extend(layout_ocr.linhas_textract(resposta, pagina=numero))
+    return "\n\n".join(partes), layout
+
+
+def _pdf(total: int) -> bytes:
+    """Página n com largura 100 + n, para reconhecer cada uma depois de reordenar."""
+    escritor = PdfWriter()
+    for numero in range(1, total + 1):
+        escritor.add_blank_page(width=100 + numero, height=200)
+    saida = io.BytesIO()
+    escritor.write(saida)
+    return saida.getvalue()
+
+
+def _paginas_do_pdf(conteudo: bytes) -> list[int]:
+    return [int(float(p.mediabox.width)) - 100 for p in PdfReader(io.BytesIO(conteudo)).pages]
+
+
+LAB = ["LABORATÓRIO EXEMPLO", "Hemograma completo do paciente", "Hemoglobina 14,2 g/dL valores de referência"]
+ASO = ["ATESTADO DE SAÚDE OCUPACIONAL", "Paciente apto para a função", "Exames complementares realizados na data"]
+FICHA = ["FICHA CLÍNICA", "Anamnese ocupacional do paciente", "Antecedentes pessoais sem alteração"]
+VOUCHER = ["VOUCHER", "Apresente este voucher na clínica credenciada", "Exames do pedido"]
+AUDIO = ["AUDIOMETRIA TONAL", "Limiares auditivos dentro da normalidade", "Orelha direita e esquerda"]
+
+
+def test_aso_primeiro_voucher_por_ultimo_e_tudo_na_mesma_ordem():
+    markdown, layout = _ocr([LAB, VOUCHER, ASO, FICHA, AUDIO])
+    novo_markdown, novo_layout, info = reordenacao_paginas.aplicar(markdown, layout, _pdf(5))
+
+    assert info["alterada"] is True
+    assert info["tipos"] == ["laboratorio", "voucher", "aso", "ficha_clinica", "audiometria"]
+    assert info["ordem"] == [3, 4, 5, 1, 2]
+
+    # Os marcadores saem de 1 a 5 e o comentário de leitura acompanha a página.
+    assert [int(n) for n in reordenacao_paginas._RE_PAGINA.findall(novo_markdown)] == [1, 2, 3, 4, 5]
+    assert [m.group(1) for m in reordenacao_paginas._RE_LEITURA.finditer(novo_markdown)] == ["1", "2", "3", "4", "5"]
+
+    # O layout continua pareando com o markdown, e cada linha está na página nova certa.
+    alinhadas = layout_ocr.alinhar(novo_markdown, layout_ocr.montar(novo_layout))
+    assert alinhadas is not None
+    titulo_por_pagina = {l.pagina: l.texto for l in alinhadas if l.cabecalho}
+    assert titulo_por_pagina[1] == "ATESTADO DE SAÚDE OCUPACIONAL"
+    assert titulo_por_pagina[4] == "LABORATÓRIO EXEMPLO"
+    assert titulo_por_pagina[5] == "VOUCHER"
+
+    # O PDF se deixa regravar nessa ordem.
+    assert _paginas_do_pdf(reordenacao_paginas.reordenar_pdf(_pdf(5), info["ordem"])) == [3, 4, 5, 1, 2]
+
+
+def test_ultima_pagina_levada_para_o_meio_nao_cola_no_marcador_seguinte():
+    markdown, layout = _ocr([LAB, ASO])  # a última página (ASO) vai para o começo
+    novo_markdown, novo_layout, info = reordenacao_paginas.aplicar(markdown, layout, _pdf(2))
+
+    assert info["ordem"] == [2, 1]
+    linhas = [l.strip() for l in novo_markdown.split("\n") if l.strip()]
+    assert "<!-- pagina 2 -->" in linhas  # o marcador segue numa linha própria
+    assert layout_ocr.alinhar(novo_markdown, layout_ocr.montar(novo_layout)) is not None
+
+
+def test_ordem_que_ja_esta_certa_fica_intacta():
+    markdown, layout = _ocr([ASO, FICHA, LAB, VOUCHER])
+    novo_markdown, novo_layout, info = reordenacao_paginas.aplicar(markdown, layout, _pdf(4))
+
+    assert info["alterada"] is False
+    assert info["ordem"] == [1, 2, 3, 4]
+    assert novo_markdown == markdown
+    assert novo_layout == layout
+
+
+def test_pagina_quase_vazia_fica_antes_do_voucher():
+    markdown, layout = _ocr([VOUCHER, ["fim"], ASO])
+    _, _, info = reordenacao_paginas.aplicar(markdown, layout, _pdf(3))
+    assert info["tipos"] == ["voucher", "em_branco", "aso"]
+    assert info["ordem"] == [3, 2, 1]
+
+
+@pytest.mark.parametrize("markdown", ["texto sem marcador de página", "<!-- pagina 1 -->\na\n<!-- pagina 3 -->\nb"])
+def test_sem_numeracao_confiavel_nao_reordena(markdown):
+    assert reordenacao_paginas.aplicar(markdown, [], _pdf(2)) is None
+
+
+def test_pdf_com_outra_quantidade_de_paginas_nao_reordena():
+    markdown, layout = _ocr([LAB, ASO])
+    assert reordenacao_paginas.aplicar(markdown, layout, _pdf(3)) is None
+
+
+def test_pdf_que_nao_abre_levanta_erro_para_o_ocr_seguir_na_ordem_original():
+    markdown, layout = _ocr([LAB, ASO])
+    with pytest.raises(Exception):
+        reordenacao_paginas.aplicar(markdown, layout, b"nao e um pdf")
+
+
+@pytest.mark.parametrize("linhas, tipo", [
+    # O rodapé do laboratório cita o toxicológico; o painel de drogas é que prova o exame.
+    (["LABORATÓRIO EXEMPLO", "Glicose 90 mg/dL", *["Resultado conferido"] * 12, "R.T. Unidade Toxicológico"],
+     "laboratorio"),
+    (["LABORATÓRIO EXEMPLO", "Cocaína negativo", "Maconha negativo", "Anfetamina negativo"], "toxicologico"),
+    # E-mail impresso cita ASO e ficha, mas não é nenhum deles.
+    (["De: clinica@exemplo.com", "Para: agenda@exemplo.com", "Assunto: imprimir o KIT (ASO e ficha médica)"], "outro"),
+])
+def test_tipo_da_pagina(linhas, tipo):
+    texto = "\n".join(linhas)
+    assert reordenacao_paginas.tipo_da_pagina(texto, len(texto.split())) == tipo
+
+
+# ── O arquivo guardado (`v1_brmed._reordenar_arquivo_guardado`) ─────────────
+
+def _v1_brmed():
+    import importlib
+
+    return importlib.import_module("app.api.v1_brmed")
+
+
+def test_arquivo_guardado_e_regravado_na_ordem_e_o_original_fica_ao_lado(tmp_path):
+    guardado = tmp_path / "job_exame.pdf"
+    guardado.write_bytes(_pdf(3))
+    resultado = {"reordenacao_paginas": {"alterada": True, "ordem": [3, 1, 2]}}
+
+    _v1_brmed()._reordenar_arquivo_guardado(str(guardado), resultado, "job")
+
+    assert _paginas_do_pdf(guardado.read_bytes()) == [3, 1, 2]
+    assert _paginas_do_pdf((tmp_path / "original_job_exame.pdf").read_bytes()) == [1, 2, 3]
+    assert resultado["reordenacao_paginas"]["arquivo_reordenado"] is True
+    assert resultado["reordenacao_paginas"]["arquivo_original"] == "original_job_exame.pdf"
+
+
+@pytest.mark.parametrize("resultado", [{}, {"reordenacao_paginas": None},
+                                       {"reordenacao_paginas": {"alterada": False, "ordem": [1, 2, 3]}}])
+def test_sem_ordem_alterada_o_arquivo_nao_muda(tmp_path, resultado):
+    guardado = tmp_path / "job_exame.pdf"
+    guardado.write_bytes(_pdf(3))
+    _v1_brmed()._reordenar_arquivo_guardado(str(guardado), resultado, "job")
+    assert _paginas_do_pdf(guardado.read_bytes()) == [1, 2, 3]
+    assert [p.name for p in tmp_path.iterdir()] == ["job_exame.pdf"]
+
+
+def test_falha_ao_regravar_fica_marcada_e_o_arquivo_continua_inteiro(tmp_path):
+    guardado = tmp_path / "job_exame.pdf"
+    guardado.write_bytes(_pdf(2))
+    resultado = {"reordenacao_paginas": {"alterada": True, "ordem": [3, 1, 2]}}  # 3 páginas num PDF de 2
+
+    _v1_brmed()._reordenar_arquivo_guardado(str(guardado), resultado, "job")
+
+    assert resultado["reordenacao_paginas"]["arquivo_reordenado"] is False
+    assert _paginas_do_pdf(guardado.read_bytes()) == [1, 2]

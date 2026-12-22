@@ -90,7 +90,8 @@ def _get_upload_date(value: datetime | None) -> datetime:
 
 def upload_document_to_drive(document) -> None:
     if not settings.GOOGLE_DRIVE_ENABLED:
-        logger.info("[DRIVE] Upload ignorado (GOOGLE_DRIVE_ENABLED=false)")
+        # DEBUG: desligado é o estado normal da produção; uma linha por aprovação seria ruído.
+        logger.debug("[DRIVE] Upload ignorado (GOOGLE_DRIVE_ENABLED=false)")
         return
     if not settings.GOOGLE_DRIVE_FOLDER_ID:
         logger.warning("[DRIVE] GOOGLE_DRIVE_FOLDER_ID não configurado; upload ignorado")
@@ -120,7 +121,7 @@ def upload_document_to_drive(document) -> None:
         logger.info(
             "[DRIVE] Iniciando upload doc_id=%s arquivo=%s",
             getattr(document, "id", "-"),
-            file_path,
+            mask_filename(file_path),  # o nome do arquivo pode trazer o nome do paciente
         )
         service = _get_drive_service()
     except Exception as exc:

@@ -1,5 +1,5 @@
 from enum import Enum
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Iterable, List, Optional
 from datetime import datetime
 
@@ -57,7 +57,7 @@ PRECEDENCIA_PAPEIS = (
 # Cargo que outro já contém não se acumula com ele: "Gestor + Visualizador"
 # não dá nada além do Gestor sozinho, e a lista dizia o contrário a quem a lia.
 # O ADMIN contém todos; o MANAGER contém checagem, envio, dashboard e conduta
-# (`require_checker`, `require_sender`, `DASHBOARD_ROLES` e `require_conduta` em
+# (`require_checker`, `require_sender`, `require_dashboard` e `require_conduta` em
 # core/auth.py).
 #
 # O SENDER entra mesmo prendendo o usuário a uma clínica: decisão de produto
@@ -68,12 +68,17 @@ PRECEDENCIA_PAPEIS = (
 # juntos — e ao dar acesso novo ao MANAGER, veja se ele passou a conter mais um.
 CARGOS_CONTIDOS: dict[UserRole, frozenset[UserRole]] = {
     UserRole.ADMIN: frozenset(UserRole) - {UserRole.ADMIN},
-    # O MANAGER contém o MEDICO: a tela Conduta Médica e as regras de conduta
-    # (`require_conduta` em core/auth.py) já são dele.
+    # O MANAGER não contém o MEDICO desde a STC-1333 (17/12/2026): a Conduta
+    # Médica (`require_conduta` em core/auth.py) é só do Médico e do ADMIN.
     UserRole.MANAGER: frozenset({
-        UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER, UserRole.MEDICO,
+        UserRole.CHECKER, UserRole.SENDER, UserRole.VIEWER,
     }),
 }
+
+
+# Cargos retirados do código que ainda podem estar gravados no banco. A Filial saiu
+# da staging em 18/12/2026 e está guardada na branch STC-982-filial-guardada.
+CARGOS_EXTINTOS = frozenset({"FILIAL"})
 
 
 def cargo_que_contem(papel: UserRole, papeis: Iterable[UserRole | str]) -> Optional[UserRole]:
@@ -108,9 +113,23 @@ class User(BaseModel):
     role: UserRole = UserRole.CHECKER
     roles: List[UserRole] = Field(default_factory=list)
     is_active: bool = True
+    # Vê o dashboard de indicadores — o valor EFETIVO (padrão do cargo ou o checkbox da gestão), preenchido por
+    # `com_dashboard` onde a resposta sai para o front. None = não calculado.
+    ver_dashboard: Optional[bool] = None
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER; NULL nos demais casos
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("roles", mode="before")
+    @classmethod
+    def _descartar_cargos_extintos(cls, valor):
+        # Cargo que saiu do código mas pode continuar gravado em `users.roles`
+        # (varchar[]). Sem isto o usuário inteiro deixa de ser lido do banco: o
+        # login e a lista de usuários quebram para ele. A Filial era sempre
+        # SENDER + FILIAL, então o usuário continua Enviador da mesma clínica.
+        if isinstance(valor, (list, tuple)):
+            return [p for p in valor if str(getattr(p, "value", p)) not in CARGOS_EXTINTOS]
+        return valor
 
     @model_validator(mode="after")
     def _alinhar_papeis(self) -> "User":
@@ -134,17 +153,37 @@ class User(BaseModel):
         }
 
 
+def pode_ver_dashboard(user: "User", definido: Optional[bool] = None) -> bool:
+    """Dashboard de indicadores (STC-1333, 17/12/2026): só o Administrador e o Gestor. O Administrador sempre vê;
+    o Gestor vê por padrão, e o checkbox "Ver o dashboard" da gestão de usuários (`definido`) pode tirar. Os outros
+    cargos não veem — o cargo Visualizador saiu. Espelho de `canViewDashboard` em front-end/hooks/usePermissions.ts."""
+    if user.tem_papel(UserRole.ADMIN):
+        return True
+    if user.tem_papel(UserRole.MANAGER):
+        return True if definido is None else definido
+    return False
+
+
+def com_dashboard(user: "User", definido: Optional[bool]) -> "User":
+    """O usuário com `ver_dashboard` efetivo, para a resposta que vai ao front."""
+    return user.model_copy(update={"ver_dashboard": pode_ver_dashboard(user, definido)})
+
+
 class UserCreate(BaseModel):
     """Schema para criação de usuário.
 
-    `roles` é a forma nova; `role` sozinho continua aceito para quem ainda
-    manda um cargo só. Com os dois, vale `roles`.
+    `roles` é uma lista com UM cargo (STC-1333); `role` sozinho continua
+    aceito. Com os dois, vale `roles`. Mais de um cargo é recusado na rota.
     """
     email: EmailStr
     name: str
     role: Optional[UserRole] = None
     roles: Optional[List[UserRole]] = None
     clinic_id: Optional[str] = None  # Obrigatório quando um dos cargos é SENDER
+    # Checkbox "Ver o dashboard" do Gestor. None = padrão (vê). Só o ADMIN muda; nos outros cargos é ignorado.
+    ver_dashboard: Optional[bool] = None
+    # E-mail de fora da BR MED com cargo interno (ex.: visita de cliente): a tela pede confirmação explícita.
+    confirmar_acesso_interno: bool = False
 
     def papeis(self) -> List[UserRole]:
         return normalizar_papeis(self.roles or [self.role or UserRole.CHECKER])
@@ -152,9 +191,9 @@ class UserCreate(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "email": "novo@grupobrmed.com.br",
-                "name": "Novo Usuário",
-                "roles": ["CHECKER", "SENDER"],
+                "email": "contato@clinica.com.br",
+                "name": "CIDADE - UF - CLÍNICA",
+                "roles": ["SENDER"],
                 "clinic_id": "id-da-clinica"
             }
         }
@@ -167,6 +206,8 @@ class UserUpdate(BaseModel):
     roles: Optional[List[UserRole]] = None
     is_active: Optional[bool] = None
     clinic_id: Optional[str] = None
+    ver_dashboard: Optional[bool] = None  # None = não mexe. Só o ADMIN muda.
+    confirmar_acesso_interno: bool = False  # ver `UserCreate`
 
     def papeis(self) -> Optional[List[UserRole]]:
         """Os cargos pedidos, ou None quando a edição não mexe neles."""
@@ -179,7 +220,7 @@ class UserUpdate(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "roles": ["MANAGER", "CURATOR"],
+                "roles": ["CURATOR"],
                 "is_active": True
             }
         }

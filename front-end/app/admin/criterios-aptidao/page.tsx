@@ -4,8 +4,8 @@
  * Regras de conduta por empresa (STC-1240).
  *
  * As particularidades de cada cliente que estavam só no artifact "Conduta ASO por Empresa", da Saúde: para cada
- * exame e alteração, se retém o ASO, se encaminha, se manda comunicado e em que tipo de exame. ADMIN, MANAGER e
- * MEDICO ajustam (`CONDUTA_ROLES`). Nada se apaga: desativar tira a regra da conduta e a mantém guardada, e cada
+ * exame e alteração, se retém o ASO, se encaminha, se manda comunicado e em que tipo de exame. ADMIN e MEDICO
+ * ajustam (`CONDUTA_ROLES`). Nada se apaga: desativar tira a regra da conduta e a mantém guardada, e cada
  * mudança fica no histórico com o antes e o depois.
  */
 
@@ -29,6 +29,7 @@ import { DadosEmpresa, EmpresaDialog, ObservacaoDialog } from "@/components/regr
 import { FormularioRegra } from "@/components/regras-conduta/formulario-regra";
 import { HistoricoDialog } from "@/components/regras-conduta/historico-dialog";
 import { PainelProtocolo } from "@/components/regras-conduta/painel-protocolo";
+import { CONDUTA_ROLES } from "@/hooks/usePermissions";
 import { RequireRole } from "@/components/require-role";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -353,7 +354,7 @@ export default function RegrasCondutaPage() {
     );
 
   return (
-    <RequireRole allowedRoles={["ADMIN", "MANAGER", "MEDICO"]}>
+    <RequireRole allowedRoles={CONDUTA_ROLES}>
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset className="bg-sidebar min-w-0">

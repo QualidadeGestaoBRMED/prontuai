@@ -144,7 +144,8 @@ def _janelas(linhas: list[str], exame: str) -> list[list[str]]:
     return out
 
 
-_OIT_NORMAL = re.compile(r"RADIOGRAFIA NORMAL[\s:.\-?]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
+# "1B RADIOLOGIA NORMAL" (21/12/2026): o mesmo formulário com outro rótulo, de algumas clínicas.
+_OIT_NORMAL = re.compile(r"RADIO(?:GRAFIA|LOGIA) NORMAL[\s:.\-?]{0,10}(?:COMENTARIOS?[\s:.\-]{0,5})?(.{0,90})")
 # A marca da 1B como o OCR entrega (09/12/2026): "(X) SIM", "[X] SIM", "X ) SIM" (parêntese perdido) e "X SIM
 # (FINALIZAR...)" com o X numa linha e o SIM na seguinte. O X solto só vale colado na opção.
 _MARCA = r"(?:[(\[]\s*X\s*[)\]]?|(?<![A-Z0-9(\[])X\s*[)\]]|(?<![A-Z0-9(\[/])X(?=\s+(?:SIM|NAO)\b))"
@@ -156,6 +157,16 @@ _OIT_SECAO_4 = re.compile(r"OUTRAS ANORMALIDADES")
 _OIT_SIM_X_NAO = re.compile(r"^[\s#:]*SIM[\s#]+X[\s#]+NAO\b")
 # Caixa depois da opção, a do NAO vazia: "SIM (X) NAO ( )".
 _OIT_CAIXA_DEPOIS = re.compile(r"^[\s#:]*SIM\s*[(\[]\s*X\s*[)\]]\s*NAO\s*[(\[]\s*[)\]]")
+# Caixa entre a opção e a instrução dela (21/12/2026): "SIM ( X )(FINALIZAR A LEITURA) NAO ( ) (PASSE PARA A SECAO 2)".
+# A instrução logo depois prende a caixa à opção; sem ela ("( ) SIM (X) NAO") a caixa pode ser a da opção seguinte.
+_OIT_SIM_CAIXA = re.compile(r"\bSIM\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*FINALIZ")
+_OIT_NAO_CAIXA = re.compile(r"\bNAO\s*[(\[]\s*X\s*[)\]]?\s*\(?\s*PASSE")
+# Formulário OIT 2022 sem a 1B (21/12/2026): a resposta vem nas seções 2A, 3A e 4A, cada uma "SIM (COMPLETE 2B E 2C)
+# X NAO (PASSE PARA A SECAO 3)", e o OCR guarda o X, solto entre as duas opções. É do NAO: a caixa vem antes da
+# opção, como a da instrução do SIM mostra. NAO nas três é radiografia normal; X antes do SIM de uma delas, alterada.
+_OIT_SECAO_NAO = {n: re.compile(rf"SIM \(COMPLETE {n}B[^)]{{0,20}}\)\W{{0,4}}X\W{{0,4}}NAO \((?:PASSE|FINALIZ)")
+                  for n in "234"}
+_OIT_SECAO_SIM = re.compile(r"(?:PNEUMOCONIOSE|ANORMALIDADES|\b[234]A)\W{0,6}X\W{0,4}SIM \(COMPLETE [234]B")
 _OIT_2A = re.compile(r"\b2A\W{0,3}ALGUMA ANORMALIDADE DE PARENQUIM\w*\s+CONSISTENTE COM PNEUMOCONIOSE\W{0,5}(SIM\W+NAO\W+X|SIM\W+X\W+NAO)\b")
 _OIT_CONCLUSAO_NORMAL = re.compile(
     r"\bCONCLUSAO\W{0,6}(?:RADIOGRAFIA (?:DE TORAX )?)?(?:DENTRO DA NORMALIDADE|NORMAL\b|SEM ALTERACO\w*|NADA DIGNO)")
@@ -190,6 +201,9 @@ def _oit(texto: str) -> Optional[str]:
             if r2a:
                 return "normal" if r2a.group(1).endswith("X") else "alterado"
             continue
+        sim_caixa, nao_caixa = _OIT_SIM_CAIXA.search(resp), _OIT_NAO_CAIXA.search(resp)
+        if bool(sim_caixa) != bool(nao_caixa):
+            return "normal" if sim_caixa else "alterado"
         sim = re.search(_MARCA + r"\s*SIM", resp)
         nao = re.search(_MARCA + r"\s*NAO", resp)
         if sim and not nao:
@@ -200,6 +214,10 @@ def _oit(texto: str) -> Optional[str]:
     for m in _OIT_COMENTARIO.finditer(texto):
         if _achados_afirmados(m.group(1)):
             return "alterado"
+    if _OIT_SECAO_SIM.search(texto):
+        return "alterado"
+    if all(rx.search(texto) for rx in _OIT_SECAO_NAO.values()):
+        return "normal"
     for secao in _OIT_SECAO_4.finditer(texto):
         if _OIT_CONCLUSAO_NORMAL.search(texto, secao.start(), secao.start() + 900):
             return "normal"
