@@ -32,6 +32,7 @@ from typing import Any, Iterable, Optional
 
 from app.services import layout_ocr, limiares_audiometria as la, normalidade_exames as ne
 from app.services.conduta.leitores import qual_audiometria
+from app.services.conduta.leitores.qual_acuidade import CORTE_PIOR_OLHO
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +126,9 @@ def _detalhe(exame: str, f: dict) -> list[str]:
                 partes.append(f"{nome} 20/{v}")
         if (c := _texto(f.get("acuidade_visual__correcao"))):
             partes.append(_CORRECAO.get(c, c.replace("_", " ")))
+        olhos = [v for lado in ("od", "oe") if (v := _num(f.get(f"acuidade_visual__{lado}")))]
+        if f.get("acuidade_visual__conclusao") == "alterado" and olhos and max(map(float, olhos)) > CORTE_PIOR_OLHO:
+            partes.append(f"Protocolo BR MED: normal até 20/{CORTE_PIOR_OLHO}")
     elif exame == "espirometria":
         if (p := _texto(f.get("espirometria__padrao"))) and p != "normal":
             partes.append(_PADRAO.get(p, p.replace("_", " ")))

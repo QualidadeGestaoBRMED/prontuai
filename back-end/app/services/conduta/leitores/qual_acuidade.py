@@ -24,8 +24,10 @@ Regras de decisão
    oftalmológica", "recomendamos avaliação com o oftalmologista", "insatisfatória") vence normal no
    mesmo laudo. Frases do teste de cores (Ishihara/cromático) vão para `senso_cromatico`, não para a
    acuidade; um laudo de Ishihara separado também abre janela própria, só para o senso cromático.
-4. Laudo com 20/xx e sem conclusão escrita: decide o valor do pior olho — 20/30 ou melhor (denominador
-   <= 30) = normal; 20/40 ou pior (denominador >= 40) = alterado. Sem valor e sem conclusão:
+   Exceção (22/12/2026): "normal" escrito com o pior olho pior que 20/40 na visão de longe é alterado, pelo
+   Protocolo BR MED ("Até 20/40 e J3 → Apto; inferior → oftalmologista"). Com medida com correção, vale ela.
+4. Laudo com 20/xx e sem conclusão escrita: decide o valor do pior olho — até 20/40 (denominador <= 40) =
+   normal; pior que 20/40 = alterado, o corte do Protocolo BR MED. Sem valor e sem conclusão:
    "sem_conclusao".
 5. Pior olho = maior denominador 20/xx da janela; se o laudo traz medidas sem e com correção, valem as
    sem correção. Se não há janela de laudo mas a ficha médica relata o resultado ("realizou acuidade
@@ -393,12 +395,15 @@ def _cor_por_colunas(corpo: list[str]) -> Optional[str]:
     return None
 
 
+# Protocolo BR MED (artifact "Conduta ASO por Empresa", conferido em 22/12/2026): até 20/40 é apto; pior que isso,
+# oftalmologista. Antes o corte era 20/30, da legenda de alguns laudos. Condutor C/D/E tem limite próprio, na conduta.
+CORTE_PIOR_OLHO = 40
+
+
 def _por_valor(pior: Optional[int]) -> Optional[str]:
-    # Régua de Snellen usada pelos próprios laudos: 20/30 ou melhor = boa visão; 20/40 ou pior =
-    # "recomenda-se procurar um oftalmologista".
     if pior is None:
         return None
-    return "normal" if pior <= 30 else "alterado"
+    return "normal" if pior <= CORTE_PIOR_OLHO else "alterado"
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -425,8 +430,13 @@ _OPCAO_20 = re.compile(r"[\(\[]\s*[XK]?\s*[\)\]]\s*20\s*/\s*\d{2,3}")
 _OPCAO_20_MARCADA = re.compile(r"[\(\[]\s*[XK]\s*[\)\]]\s*20\s*/\s*(\d{2,3})")
 
 
-def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional[str]]:
+def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional[str], Optional[int]]:
+    """OD, OE, correção e o pior olho para o corte do protocolo: só visão de longe, com correção quando foi medida."""
     vals: dict[str, list[tuple[Optional[str], int]]] = {"od": [], "oe": []}
+    # 20/xx escrito na parte de "Perto": só vale para o olho sem valor de longe (o OCR às vezes junta os dois títulos
+    # antes dos valores). "Longe 20/30 / Perto 20/50" saía com o olho em 20/50 (22/12/2026).
+    de_perto: dict[str, list[tuple[Optional[str], int]]] = {"od": [], "oe": []}
+    ambos_com: list[int] = []
     estado = None
     olho_rotulo = None
     corr = None
@@ -474,12 +484,26 @@ def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional
             antes = [o for p, o in marcas if p < pos]
             olho = antes[-1] if antes else (olho_rotulo if not marcas else None)
             # "20/20 EM OLHO DIREITO E <20/400 EM OLHO ESQUERDO": o olho vem logo depois do valor.
-            dep = re.match(r"[^A-Z]{0,4}\s*(?:EM|NO|NA|DO|DA)?\s*(OLHO DIREITO|OLHO ESQUERDO|\bO\.?\s?[DE]\b)", l[pos + 5:pos + 30])
+            # Com um olho já dito antes, só com a preposição: em "OD 20/40 OE 20/30" o 40 é do OD (22/12/2026).
+            prep = r"(?:EM|NO|NA|DO|DA)" + ("" if antes else "?")
+            dep = re.match(rf"[^A-Z]{{0,4}}\s*{prep}\s*(OLHO DIREITO|OLHO ESQUERDO|\bO\.?\s?[DE]\b)", l[pos + 5:pos + 30])
             if dep:
                 olho = "od" if ("DIREITO" in dep.group(1) or dep.group(1).replace(".", "").replace(" ", "").endswith("D")) else "oe"
             if olho and 10 <= v <= 400:
-                vals[olho].append((estado, v))
+                (de_perto if zona == "perto" else vals)[olho].append((estado, v))
+            elif estado == "com" and zona == "longe" and 10 <= v <= 400 and re.search(r"\bAO\b|AMBOS", l):
+                ambos_com.append(v)  # "Longe: 20/25 AO", com correção
         olho_rotulo = None
+
+    def do_corte(lst):
+        com = [v for e, v in lst if e == "com"] or ambos_com
+        # Só linha que existe na tabela de Snellen: 20/57 é letra de mão lida errado.
+        lidos = [v for v in com or [v for _, v in lst] if v % 5 == 0 or v == 63]
+        return max(lidos) if lidos else None
+
+    for olho in vals:
+        vals[olho] = vals[olho] or de_perto[olho]
+    corte = max((v for v in (do_corte(vals["od"]), do_corte(vals["oe"])) if v is not None), default=None)
 
     def pior(lst):
         if not lst:
@@ -497,7 +521,7 @@ def _por_olho(linhas: list[str]) -> tuple[Optional[int], Optional[int], Optional
             corr = "sem"
         elif estados == {"sem", "com"}:
             corr = "com"  # mediu também com correção: usa correção
-    return pior(vals["od"]), pior(vals["oe"]), corr
+    return pior(vals["od"]), pior(vals["oe"]), corr, corte
 
 
 _ERROS = [
@@ -595,16 +619,15 @@ def ler(texto_entrada: str, linhas: Optional[list] = None) -> dict[str, Any]:
         a, k = _separar_cor(c)
         av += a
         cor += k
-    od, oe, corr = _por_olho(av) if av else (None, None, None)
+    od, oe, corr, corte = _por_olho(av) if av else (None, None, None, None)
     if grade:
         od = od if od is not None else grade.get("od")
         oe = oe if oe is not None else grade.get("oe")
     if any(l.startswith("(X) DENTRO DOS PADROES DE NORMALIDADE") for l in av) and None not in (od, oe):
-        # Formulário com a régua em caixas: o pior olho é o marcado, não o número solto de uma opção em branco. Marcado
-        # 20/40 ou pior, o "dentro dos padrões" não basta para dar normal: fica para o revisor (22/12/2026).
+        # Formulário com a régua em caixas: o pior olho é o marcado, não o número solto de uma opção em branco.
         out["acuidade_pior_olho"] = max(od, oe)
-        if out["acuidade_visual"] == "normal" and _por_valor(max(od, oe)) == "alterado":
-            out["acuidade_visual"] = "alterado"
+    if out["acuidade_visual"] == "normal" and _por_valor(corte) == "alterado":
+        out["acuidade_visual"] = "alterado"  # "normal" escrito com o olho pior que 20/40: vale o Protocolo BR MED
     for c in _janelas(linhas, _eh_titulo_cor, contexto=3):
         cor += _limpar(c)
     out.update(acuidade_od=od, acuidade_oe=oe, acuidade_correcao=corr,

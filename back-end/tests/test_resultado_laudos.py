@@ -534,7 +534,7 @@ def test_celula_sem_a_marca_do_formulario(trecho, esperado):
 
 
 def test_acuidade_marcada_na_celula_sem_o_x():
-    texto = "## ACUIDADE VISUAL\nOD 20/70 OE 20/70\nConclusão:\n(X) EXAME NORMAL ( ) ENCAMINHAR AO OFTALMOLOGISTA\n"
+    texto = "## ACUIDADE VISUAL\nOD 20/40 OE 20/40\nConclusão:\n(X) EXAME NORMAL ( ) ENCAMINHAR AO OFTALMOLOGISTA\n"
     linhas = _linhas(texto.replace("## ", "").strip().split("\n"))
     p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
                    layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
@@ -640,8 +640,9 @@ Alteração da visão cromática: ( )"""
 @pytest.mark.parametrize("od, diagnostico, esperado, pior", [
     # A caixa partida em duas linhas soltava o 20/40 da opção em branco, e o laudo normal saía alterado.
     ("(x)\n20/20\n( ) 20/25\n(\n)\n20/30\n(\n)\n20/40", _DIAGNOSTICO_NORMAL, "normal", 20),
-    # Marcado 20/40, "dentro dos padrões" não basta.
-    ("( )\n20/20\n( ) 20/25\n( ) 20/30\n(x) 20/40", _DIAGNOSTICO_NORMAL, "alterado", 40),
+    # Protocolo BR MED: até 20/40 é normal; pior que isso, "dentro dos padrões" não basta.
+    ("( )\n20/20\n( ) 20/25\n( ) 20/30\n(x) 20/40", _DIAGNOSTICO_NORMAL, "normal", 40),
+    ("( )\n20/20\n( ) 20/25\n( ) 20/30\n(x) 20/50", _DIAGNOSTICO_NORMAL, "alterado", 50),
     ("(x) 20/20\n( ) 20/25\n( ) 20/30\n( ) 20/40",
      _DIAGNOSTICO_NORMAL.replace("(x)", "( )").replace("longe: ( )", "longe: (x)"), "alterado", 20),
 ])
@@ -790,3 +791,26 @@ def test_audiometria_com_a_conclusao_em_folha_sem_titulo():
     grade = {"pagina": 7, "caixas": [rl.layout_ocr.caixa_json(linhas[0].caixa)]}
     local, _ = rl._conclusao_no_pdf("alterado", [grade], linhas, set(), (), "audiometria")
     assert local["pagina"] == 19 and local["caixas"] == [rl.layout_ocr.caixa_json(linhas[6].caixa)]
+
+
+@pytest.mark.parametrize("laudo, esperado", [
+    ("Longe\nOD: 20/40\nOE: 20/20", "normal"),
+    ("Longe\nOD: 20/50\nOE: 20/20", "alterado"),
+    ("Longe\nOD: 20/40\nOE: 20/20\n(x) Exame normal", "normal"),
+    ("Longe\nOD: 20/50\nOE: 20/20\n(x) Exame normal", "alterado"),
+    # Enxerga bem com os óculos: vale a medida com correção.
+    ("Acuidade visual sem correção:\nLonge: OD: 20/200 e OE: 20/60\nAcuidade visual com correção:\nLonge: 20/25 AO\n"
+     "(x) Exame normal", "normal"),
+    ("(x) Com correção\nOD: 20/80\nOE: 20/20\n(x) Exame normal", "alterado"),
+    ("Sem correção\nLonge: OD 20/200 OE 20/100\nAcuidade visual com correção:\nLonge: OD 20/40 OE 20/30\n(x) Exame normal",
+     "normal"),
+    ("Acuidade visual com melhor correção:\nOlho direito: pior que 20/400\nOlho esquerdo: 20/20\nDentro da normalidade",
+     "alterado"),
+    # 20/50 é a medida de perto; de longe os dois olhos têm 20/30.
+    ("Longe\nOlho direito: 20/30\nOlho esquerdo: 20/30\nPerto\nOlho direito: 20/50\nOlho esquerdo: 20/50\n"
+     "(x) Exame normal", "normal"),
+    ("Longe\nOD: 20/57\nOE: 20/20\n(x) Exame normal", "normal"),  # não existe na tabela: leitura errada
+])
+def test_acuidade_corte_do_protocolo_brmed(laudo, esperado):
+    from app.services.conduta.leitores import qual_acuidade
+    assert qual_acuidade.ler("ACUIDADE VISUAL\n" + laudo)["acuidade_visual"] == esperado
