@@ -751,3 +751,11 @@ def test_audiometria_sem_titulo_na_pagina():
     assert qa.ler(md + "OD: PERDA AUDITIVA MODERADA\nOE: PERDA AUDITIVA LEVE")["audiometria"] == "alterado"
     assert qa.ler("## Exame Audiológico\nRepouso auditivo 14 horas\nConclusão :\n"
                   "OD: Limiares auditivos dentro dos padrões de normalidade")["audiometria"] == "normal"
+
+
+def test_normal_so_na_media_tritonal_com_entalhe_e_alterado():
+    from app.services.conduta.leitores import qual_audiometria as qa
+    md = ("Repouso auditivo: 14 horas\nLIMIARES AUDITIVOS DENTRO DOS PADRÕES DE NORMALIDADE PARA A MÉDIA TRITONAL "
+          "BILATERALMENTE, COM CONFIGURAÇÃO{}\n{} (OMS,2014)\n")
+    assert qa.ler(md.format(" EM", "ENTALHE À ESQUERDA."))["audiometria"] == "alterado"
+    assert qa.ler(md.format("", "DESCENDENTE BILATERAL."))["audiometria"] == "alterado"

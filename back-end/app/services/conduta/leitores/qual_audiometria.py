@@ -119,6 +119,9 @@ _OPCAO = re.compile(
     r"|BILATERAL(?:MENTE)?|(?:SOMENTE )?A (?:ESQUERDA|DIREITA)|UNILATERAL|COM ALTERACAO|SEM ALTERACAO)"
 )
 
+# "...PARA A MÉDIA TRITONAL BILATERALMENTE, COM CONFIGURAÇÃO EM" / "ENTALHE À ESQUERDA. (OMS,2014)" (22/12/2026): a
+# segunda linha é a conclusão, não a citação da OMS. Normal só na média de 500 a 2000 Hz, com queda nos agudos.
+_CONFIGURACAO_QUEBRADA = re.compile(r"\bCONFIGURACAO(?: AUDIOMETRICA)?(?: EM)?$")
 _NEGACAO = re.compile(r"\b(?:SEM|AUSENCIA DE|NAO HA|NAO APRESENTA|NAO FORAM|NAO SE OBSERV\w*|NEGA)\b[^.;]{0,50}")
 _EXCETO = re.compile(r"\b(?:EXCETO|EXCEPTO|EXETO|EXATO|EXCETUANDO|COM EXCECAO)\b[^;|]{0,60}?(?:\d|HZ|KHZ|KG|FREQ|\bOD\b|\bOE\b|AGUD)")
 _ALTERADO = re.compile(
@@ -132,6 +135,7 @@ _ALTERADO = re.compile(
     r"|\bFORA D[OA]S? (?:LIMITES?|PADR\w*|NORMALIDADE|PARAMETROS)"
     # Laudo manuscrito (21/12/2026): "dentro da normalidade conforme média tritonal, COM ALTERAGAO em 6K - 30dB"
     # (alteração lida com G/Z/LL), "PERDA ISOLADA nas frequências 4K e 6K", "curva apresenta QUEDA NAS FREQUÊNCIAS".
+    r"|MEDIA TRITONAL\b.{0,60}\bCONFIGURACAO (?:AUDIOMETRICA )?(?:EM )?(?:\| )?(?:EM )?(?:ENTALHE|DESCENDENTE)"
     r"|\bA[LI]{1,2}[TL]ERA[GCZ]\w*|PERDA ISOLADA|(?:QUEDA|PERDA) NAS? FREQU"
 )
 # Rodapé/legenda de critério que cita "perda auditiva" sem ser conclusão.
@@ -227,7 +231,8 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
             # n.count(";"): linha de opções "do tipo: ( ) neurossensorial; ( ) condutiva; ( ) mista;"
             # em que o OCR some com a caixa marcada e às vezes com a vazia -> ilegível, sai inteira.
             fora[k] = True
-        elif _CITACAO.search(n) and not re.search(r"PERDA|LIMIAR|AUDIOMETRIA|AUDICAO", n):
+        elif (_CITACAO.search(n) and not re.search(r"PERDA|LIMIAR|AUDIOMETRIA|AUDICAO", n)
+              and not (k > 0 and _CONFIGURACAO_QUEBRADA.search(seg[k - 1]))):
             fora[k] = True
     opc = [bool(_OPCAO.fullmatch(n)) for n in seg]
     for k in range(len(seg)):
