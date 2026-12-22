@@ -323,3 +323,27 @@ def test_titulos_lado_a_lado_decidem_pela_posicao():
               for i, t in enumerate(linhas_md)]
     assert [t.lado for t in la.ler(LADO_A_LADO)] == ["OE"]
     assert [t.lado for t in la.ler(LADO_A_LADO, layout)] == ["OD"]
+
+
+def test_grade_com_o_valor_embaixo_do_rotulo():
+    # Cisviver (22/12/2026): o OCR separa os números dos rótulos e só a posição os liga.
+    hz = ["250", "500", "1000", "2000", "3000", "4000", "6000", "8000"]
+    texto, linhas = [], []
+
+    def linha(t, x, y):
+        texto.append(t)
+        linhas.append(LinhaPosicionada(texto=t, pagina=9, caixa=(x, y, 300, 60), linha_markdown=len(texto) - 1))
+
+    for lado, y in (("OD", 3000), ("OE", 3600)):
+        for n, f in enumerate(hz):
+            linha(f"{lado} {f}" + (" VA" if n < 2 else ""), 1000 + 600 * n, y)
+        for n in range(2, 8):
+            linha("VA", 1000 + 600 * n, y + 100)
+    valores = {3000: [15, 15, 15, 15, 10, 10, 15, 25], 3600: [15, 20, 10, 10, 5, 20, 55, 30]}
+    for y, vs in valores.items():
+        for n, v in enumerate(vs):
+            linha(str(v), 1000 + 600 * n, y + (100 if n < 2 else 200))
+    od, oe = la.ler("\n".join(texto), linhas)
+    assert (od.lado, od.valores, od.alterado) == ("OD", valores[3000], False)
+    assert (oe.lado, oe.acima()) == ("OE", [(6, 55), (8, 30)])
+    assert la.ler("\n".join(texto)) == []
