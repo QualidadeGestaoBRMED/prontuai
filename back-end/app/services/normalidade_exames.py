@@ -2213,6 +2213,20 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
             faixa = _faixa_tabela_lipides(PARAMETROS[chave], norm, lida.valor_em[1])
             if faixa is not None:
                 leituras[chave] = replace(lida, faixa=faixa)
+    # Dois exames lado a lado ("HDL COLESTEROL 60 MG/DL ... ACIDO URICO 4,5 ... TABELA DE REFERENCIA HDL COLESTEROL"): o
+    # da outra coluna encerrava a busca antes da tabela do próprio exame (DASA, 22/12/2026).
+    for chave, lida in list(leituras.items()):
+        if lida.valor is None or lida.faixa is not None or lida.referencia_texto is not None or PARAMETROS[chave].leitor:
+            continue
+        depois = lida.valor_em[1]
+        t = re.search(rf"\bTABELA DE REFERENCIA\W+(?:D[AEO]\W+)?{_RX_NOME[chave].pattern}", norm[depois:depois + 900])
+        if t:
+            fim_titulo = depois + t.end()
+            fim = next((f for f in fronteiras if f >= fim_titulo and not _RX_NOME[chave].match(norm, f)), len(norm))
+            faixa = _faixa_do_laudo(PARAMETROS[chave], norm[fim_titulo:min(fim, fim_titulo + 300)],
+                                    sexo_paciente)
+            if faixa is not None:
+                leituras[chave] = replace(lida, faixa=faixa)
     lida = leituras.get("ldl")
     if lida is not None and lida.faixa is None and lida.referencia_texto is None:
         metas = _metas_ldl_por_risco(norm[lida.valor_em[1]:lida.valor_em[1] + 500])

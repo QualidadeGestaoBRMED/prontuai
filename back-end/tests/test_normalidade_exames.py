@@ -1645,6 +1645,23 @@ EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS: INFERIOR A 60,0 mcg/dL
     assert lida.faixa.maximo == 60.0
 
 
+def test_hdl_com_acido_urico_na_coluna_ao_lado():
+    """O exame da outra coluna não encerra a busca antes da tabela de referência do próprio HDL (22/12/2026)."""
+    md = """HDL Colesterol
+58 mg/dL
+(Vide Intervalo de Referência Abaixo)
+Ácido Úrico
+4,7 mg/dL
+2.3 6,6 mg/dL
+(Material:Soro)
+Tabela de Referência HDL Colesterol
+Referência bibliográfica:
+Com jejum: Superior a 40 mg/dL
+"""
+    lida = ne.ler_valores(md)["hdl"]
+    assert (lida.valor, lida.faixa.minimo) == (58.0, 40.0)
+
+
 def test_decimal_separado_pelo_ocr_depois_do_resultado():
     """"Resultado : 6, 2 mcg/L" é 6,2, não 6 (22/12/2026)."""
     md = """CROMO (URINA AMOSTRA UNICA/RECENTE)
