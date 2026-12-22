@@ -1625,6 +1625,26 @@ def test_exame_do_brnet_da_tipagem():
     assert ne.parametros_do_exame("TIPAGEM SANGUÍNEA / FATOR RH") == ("tipagem",)
 
 
+def test_chumbo_nao_pega_a_referencia_do_ala_u():
+    """"EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS: INFERIOR A 10,0 mg/g" é a referência do ALA-U (22/12/2026)."""
+    md = """ACIDO DELTA AMINO LEVULINICO (URINA AMOST. UNICA)
+Resultado 2,3 mg/g creatinina
+Valor de Referência:
+EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS:
+INFERIOR A 10,0 mg/g creatinina
+
+## CHUMBO (SANGUE)
+
+Material: Sangue
+Resultado: 7,0 mcg/dL
+Valor de referência:
+EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS: INFERIOR A 60,0 mcg/dL
+"""
+    lida = ne.ler_valores(md)["ibe_chumbo"]
+    assert lida.valor == 7.0
+    assert lida.faixa.maximo == 60.0
+
+
 def test_crm_do_medico_nao_vira_plaquetas():
     """ASO sem hemograma: o número do CRM logo depois da lista de exames não é resultado (22/12/2026)."""
     md = """HEMOGRAMA COMPLETO COM PLAQUETAS 10/12/2026

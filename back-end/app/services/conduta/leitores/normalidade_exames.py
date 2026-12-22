@@ -2437,6 +2437,10 @@ _IBE_PREFERIDA = ("IBE", "EXPOSICAO", "FINAL")
 # "0,56 G/G DE CREATININA ATE 1,50 EXPOSICAO AO TOLUENO", "< 0,10 G/G IBE/EE 1,50"): a unidade é a do resultado.
 _RX_IBE_TETO_LOGO_DEPOIS = re.compile(rf"^{_LACUNA_IBE}{{0,40}}?(?:{_TETO_IBE}|(IBE\W{{0,3}}[ES][EC]))\W{{0,4}}{_NUM_REF}"
                                       rf"(?:\s*{_RX_UNIDADE_IBE})?")
+# O agente citado na referência de outro indicador ("ACIDO DELTA AMINOLEVULINICO ... EXPOSICAO A CHUMBO E SEUS COMPOSTOS
+# INORGANICOS: INFERIOR A 10,0 MG/G") não é o nome do exame: a referência do ALA-U saía como resultado do chumbo no
+# sangue, 7 documentos desde 15/11 (22/12/2026).
+_RX_IBE_NOME_NA_REFERENCIA = re.compile(r"\bEXPOSICAO\W+(?:OCUPACIONAL\W+)?(?:A|AO|AOS|AS)\W+(?:O\W+)?$")
 _RX_NUMERO_CONSELHO = re.compile(r"\b((?:CRM|CRF|CRBM|CRBIO|COREN|CRO|CRP|RQE)\b[ ./-]{0,3}(?:[A-Z]{2}\b[ ./-]{0,3})?)(\d[\d.]{2,9})(?![\d,])")
 _RX_IBE_SEM_REFERENCIA = re.compile(r"NAO ESTABELECE\w* (?:VALOR|IBE)")
 
@@ -2505,6 +2509,8 @@ def _ler_ibe(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitura
     referência. Fica a primeira ocorrência com referência."""
     melhor: Optional[Leitura] = None
     for m in _nomes_no_texto(p.chave, norm):
+        if _RX_IBE_NOME_NA_REFERENCIA.search(norm[max(0, m.start() - 30):m.start()]):
+            continue
         ini = m.end()
         bloco = norm[ini:_fim_do_bloco_ibe(p, norm, ini, fronteiras)]
         leitura = None
