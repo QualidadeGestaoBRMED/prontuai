@@ -14,7 +14,7 @@ normalidade) bate com o arquivo regravado. O PDF em disco é trocado por quem o
 guarda (`v1_brmed._reordenar_arquivo_guardado`), a partir da `ordem` gravada no
 resultado — que é também o que a aba "Ordem das páginas" da Checagem mostra.
 
-O classificador veio do protótipo do Gabriel (`reordena-pdf/`), com as correções
+O classificador veio do protótipo do Gabriel, com as correções
 medidas em 3.359 documentos de dezembro (18/12/2026). A lista de tipos fica aqui
 de propósito enquanto o passo é só de staging; antes de ir para produção ela
 passa para o Catálogo de Exames, como o resto da identificação de laudo.
