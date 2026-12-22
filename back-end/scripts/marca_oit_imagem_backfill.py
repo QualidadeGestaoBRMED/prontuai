@@ -22,7 +22,6 @@ USO (dentro do contêiner do back-end)
     python scripts/marca_oit_imagem_backfill.py --desde 2026-11-15 --limite 50
 """
 import argparse
-import json
 import os
 import sys
 import time
@@ -51,10 +50,8 @@ _SQL = text("""
 
 def _reordenacao(document) -> dict | None:
     """O `reordenacao_paginas` gravado no resultado do processamento (só a staging reordena no envio)."""
-    try:
-        payload = json.loads(document.result_payload or "{}")
-    except (TypeError, ValueError):
-        return None
+    # `get_document_by_id` já devolve o resultado como dict, não como texto.
+    payload = document.result_payload
     r = payload.get("reordenacao_paginas") if isinstance(payload, dict) else None
     return r if isinstance(r, dict) else None
 
@@ -87,6 +84,7 @@ def main() -> int:
             document = user_db.get_document_by_id(document_id)
             layout = user_db.get_document_layout(document_id)
             if document is None or not layout:
+                contagem["sem documento ou sem layout"] += 1
                 continue
             # Reordenado sem regravar o PDF: o arquivo não está na numeração do layout.
             reordenacao = _reordenacao(document)
