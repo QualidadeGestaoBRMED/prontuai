@@ -1290,8 +1290,15 @@ async def _processar_documento_completo_impl(
             await send_progress(45, "brmed", "Falha na consulta de exames obrigatórios.")
     # Se nenhum CPF funcionou, retornar erro ou resultado parcial
     if not brmed_resultado or "erro" in brmed_resultado:
-        logger.error("[WORKFLOW] Não foi possível consultar exames obrigatórios na fonte configurada.")
         is_no_open_exam_order = _is_no_open_exam_order_error(brmed_resultado)
+        # Sem pedido em aberto ou dado do documento inválido é desfecho de negócio (o documento segue para a
+        # revisão), não falha do sistema: WARNING. ERROR fica para a falha técnica (STC-1368).
+        if isinstance(brmed_resultado, dict) and brmed_resultado.get("error_type") == "semantic":
+            logger.warning("[WORKFLOW] Exames obrigatórios não obtidos: %s (HTTP %s).",
+                           "sem expedição em aberto" if is_no_open_exam_order else "dado de consulta inválido",
+                           brmed_resultado.get("http_status"))
+        else:
+            logger.error("[WORKFLOW] Não foi possível consultar exames obrigatórios na fonte configurada.")
         business_error = None
         if is_no_open_exam_order:
             business_error = {

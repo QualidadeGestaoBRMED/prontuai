@@ -3,7 +3,7 @@
 #
 # Motivacao: cada MB que fica no banco custa ~365 MB/ano de backup, porque o
 # dump diario reenvia tudo de novo. Tabelas de dado transitorio (jobs,
-# notificacoes lidas, tokens expirados) dominavam o crescimento sem valor
+# notificacoes antigas, tokens expirados) dominavam o crescimento sem valor
 # correspondente — `jobs` sozinha tinha 53 MB para 5.021 linhas, guardando em
 # `result_json` o mesmo resultado que ja esta persistido em `documents`.
 #
@@ -19,7 +19,8 @@
 # Variaveis:
 #   POSTGRES_USER, POSTGRES_DB          - credenciais/nome do banco
 #   PURGE_JOBS_DAYS                     - jobs finalizados mais antigos que isso (default: 7)
-#   PURGE_NOTIFICATIONS_DAYS            - notificacoes JA LIDAS mais antigas que isso (default: 90)
+#   PURGE_NOTIFICATIONS_DAYS            - notificacoes mais antigas que isso, lidas ou nao (default: 90)
+#   PURGE_PROCESS_NOTIFICATIONS_DAYS    - "processamento iniciado/concluido" mais antigas que isso (default: 7)
 #   PURGE_DRY_RUN                       - "true" para so contar, sem apagar (default: false)
 #   PURGE_VACUUM                        - "true" para rodar VACUUM ANALYZE ao final (default: true)
 #   DB_DEPLOY_DIR                       - onde esta o .env do banco (default: /home/ec2-user/prontuai-db)
@@ -53,6 +54,7 @@ POSTGRES_USER="${POSTGRES_USER:?POSTGRES_USER is required (defina no ambiente ou
 POSTGRES_DB="${POSTGRES_DB:-prontuai}"
 PURGE_JOBS_DAYS="${PURGE_JOBS_DAYS:-7}"
 PURGE_NOTIFICATIONS_DAYS="${PURGE_NOTIFICATIONS_DAYS:-90}"
+PURGE_PROCESS_NOTIFICATIONS_DAYS="${PURGE_PROCESS_NOTIFICATIONS_DAYS:-7}"
 PURGE_DRY_RUN="${PURGE_DRY_RUN:-false}"
 PURGE_VACUUM="${PURGE_VACUUM:-true}"
 
@@ -77,9 +79,15 @@ db_size() {
 JOBS_WHERE="status IN ('completed','failed','cancelled','error')
             AND COALESCE(completed_at, updated_at) < now() - interval '$PURGE_JOBS_DAYS days'"
 
-# Somente notificacoes ja lidas. Nao lida permanece, por mais antiga que seja.
-NOTIFICATIONS_WHERE="read = true
-                     AND created_at < now() - interval '$PURGE_NOTIFICATIONS_DAYS days'"
+# Notificacoes: 85% nunca sao lidas, entao apagar so as lidas deixava a tabela
+# crescer sem parar. Em 17/12/2026 ela passou de 32 MB (1/4 do shared_buffers),
+# saiu da memoria do banco e as leituras de disco foram de 0,5 para 25 GB/dia
+# (STC-1368). O sino mostra as 100 mais recentes; passado o prazo, lida ou nao,
+# ela sai. "Processamento iniciado/concluido" so acompanha o envio em andamento
+# (eram 44 mil de 67 mil) e sai em poucos dias.
+NOTIFICATIONS_WHERE="created_at < now() - interval '$PURGE_NOTIFICATIONS_DAYS days'
+                     OR (type IN ('process_started','process_completed')
+                         AND created_at < now() - interval '$PURGE_PROCESS_NOTIFICATIONS_DAYS days')"
 
 # Somente EXPIRADOS. Linhas revogadas precisam sobreviver ate a expiracao:
 # sao elas que permitem a _handle_refresh_reuse (api/v1/auth.py) detectar reuso
@@ -112,7 +120,7 @@ purge_table() {
 }
 
 purge_table "jobs"           "$JOBS_WHERE"          "finalizados ha mais de ${PURGE_JOBS_DAYS}d"
-purge_table "notifications"  "$NOTIFICATIONS_WHERE" "lidas ha mais de ${PURGE_NOTIFICATIONS_DAYS}d"
+purge_table "notifications"  "$NOTIFICATIONS_WHERE" "mais de ${PURGE_NOTIFICATIONS_DAYS}d, ou de processamento com mais de ${PURGE_PROCESS_NOTIFICATIONS_DAYS}d"
 purge_table "refresh_tokens" "$TOKENS_WHERE"        "expirados"
 
 if [ "$PURGE_DRY_RUN" = "true" ]; then

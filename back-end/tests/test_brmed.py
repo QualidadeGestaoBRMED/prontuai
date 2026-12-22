@@ -98,3 +98,16 @@ def test_consultar_brmed_route_uses_prontuai_api(mock_prontuai, client):
     assert data["nome"] == "FULANO"
     assert "HEMOGRAMA" in data["exames"]
     mock_prontuai.assert_called_once_with(cpf="12345678900", passaporte=None, cnpj="12345678000190")
+
+
+@pytest.mark.parametrize("resultado,rotulo", [
+    ({"exames": []}, "sucesso"),
+    ({"erro": "Expedição em aberto não encontrada", "error_type": "semantic", "http_status": 404}, "sem_pedido"),
+    ({"erro": "cnpj é obrigatório e deve ter 14 dígitos", "error_type": "semantic", "http_status": 400}, "dado_invalido"),
+    ({"erro": "Falha de comunicação com API externa", "error_type": "technical", "http_status": None}, "falha"),
+    ({"erro": "erro 502", "error_type": "technical", "http_status": 502}, "falha"),
+])
+def test_metrica_da_consulta_separa_falha_tecnica_de_negocio(resultado, rotulo):
+    """STC-1368: o alerta de "falhas na consulta" contava o paciente sem pedido no BRNET (~8% por semana)."""
+    from app.services.brmed_service import resultado_da_consulta
+    assert resultado_da_consulta(resultado) == rotulo
