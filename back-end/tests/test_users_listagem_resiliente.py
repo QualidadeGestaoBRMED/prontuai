@@ -35,6 +35,7 @@ def _db_com(linhas, monkeypatch):
     db = PostgresUserDatabase.__new__(PostgresUserDatabase)
     sessao = SimpleNamespace(query=lambda *a, **k: _Query(linhas), close=lambda: None)
     monkeypatch.setattr(PostgresUserDatabase, "_get_session", lambda self: sessao)
+    monkeypatch.setattr(PostgresUserDatabase, "acessos_dashboard", lambda self: {})  # outra tabela
     return db
 
 
