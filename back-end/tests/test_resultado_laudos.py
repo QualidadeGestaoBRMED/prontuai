@@ -651,6 +651,20 @@ def test_acuidade_formulario_com_diagnostico_abaixo_do_ishihara(od, diagnostico,
     assert (lido["acuidade_visual"], lido["acuidade_pior_olho"], lido["senso_cromatico"]) == (esperado, pior, "normal")
 
 
+def test_audiometria_legenda_dos_autores_nao_e_perda():
+    from app.services.conduta.leitores import qual_audiometria
+    md = """EXAME AUDIOMÉTRICO
+Laudo
+OD: Limiares auditivos normais em orelha direita
+OE: Limiares auditivos normais em orelha esquerda
+Classificações: Tipos de perda auditiva (Silman e Silverman 1997), grau de perda auditiva média 500khz (Lloyd e Kaplan 1978)
+"""
+    assert qual_audiometria.ler(md)["audiometria"] == "normal"
+    # A conclusão que cita os autores continua valendo.
+    assert qual_audiometria.ler(md.replace("Limiares auditivos normais em orelha direita",
+                                           "Perda auditiva neurossensorial leve"))["audiometria"] == "alterado"
+
+
 def test_opcao_de_cor_com_caixa_vazia_nao_e_resultado():
     """"Normal" marcado e "Deficiência"/"Daltonismo" com a caixa vazia em linhas separadas (22/12/2026)."""
     from app.services.conduta.leitores import qual_acuidade

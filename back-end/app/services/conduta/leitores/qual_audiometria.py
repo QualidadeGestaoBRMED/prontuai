@@ -99,7 +99,10 @@ _ROTULO_SEM_VALOR = re.compile(r"^[A-Z][A-Z .()/-]{0,40}:\s*$")
 # laudo de limiares normais. Só o rótulo "tipo/grau (de) perda auditiva:" marca a legenda: a conclusão que cita os
 # autores ("OD: Perda sensorioneural em 4k a 8k (Silman e Silverman, 1997)") continua valendo, e o campo de formulário
 # com valor ("Tipo de perda auditiva: neurossensorial") também: a legenda precisa citar o autor do critério.
-_LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:")
+# "Classificações: Tipos de perda auditiva (Silman e Silverman 1997), grau de perda auditiva média..." é a mesma legenda
+# com o autor entre parênteses logo depois (22/12/2026).
+_LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:"
+                               r"|CLASSIFICAC\w*:? TIPOS? DE PERDA AUDITIVA ?\(")
 # Linha de opções de grau com caixa ("Alterações: ( Leve ( ) Moderado ( ) Severo"): o OCR perde a marca; ilegível.
 _OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\s*MODERAD\w*\b.{0,12}\(\s*\)?\s*SEVER")
 _OPCAO = re.compile(
