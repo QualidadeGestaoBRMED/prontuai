@@ -21,7 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
 import type { ConferenciaDivergencia, DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
-import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo } from "@/components/exames-comparativo-table"
+import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo, semSeloComValorLido } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { OrdemDasPaginas } from "@/components/ordem-das-paginas"
@@ -475,7 +475,10 @@ export function DocumentDetailsModalChecagem({
   // da faixa subindo como na tabela), campos na da Checklist; à direita, as
   // ocorrências do trecho, quando há mais de uma (não no valor lido, que é um só).
   const fieldChecks = result.result.analysis_details?.field_checks ?? []
-  const tabela = Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : []
+  const tabela = semSeloComValorLido(
+    Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : [],
+    normalidade.fase === "pronta" ? normalidade.porExame : undefined,
+  )
   // A pessoa achada no laudo de um exame aparece na linha do exame; as demais,
   // como item da Checklist de Campos.
   // Também a que está num exame e aparece em outra página, e, sem tabela de
@@ -830,7 +833,7 @@ export function DocumentDetailsModalChecagem({
                             </div>
                           ) : null
                         ))}
-                        <EvidenciasExames tabela={result.result.tabela_comparacao} />
+                        <EvidenciasExames tabela={tabela} />
                       </div>
                     </details>
                   </div>
@@ -1074,7 +1077,7 @@ export function DocumentDetailsModalChecagem({
                               </div>
                             ) : null
                           ))}
-                          <EvidenciasExames tabela={result.result.tabela_comparacao} />
+                          <EvidenciasExames tabela={tabela} />
                         </div>
                       </details>
                     </div>

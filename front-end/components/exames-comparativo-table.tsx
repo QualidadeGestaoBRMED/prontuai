@@ -88,6 +88,30 @@ export const ehLaudo = (p: ParametroLido) => p.chave.startsWith("laudo_");
 export const foraDaFaixa = (p: ParametroLido) =>
   p.situacao === "acima" || p.situacao === "abaixo" || p.situacao === "alterado";
 
+/**
+ * Tira o selo "Só na lista do ASO" do exame com o valor lido no laudo: o selo é gravado no envio, por busca do nome, e
+ * o laudo às vezes imprime outro ("Hormônio Tireoestimulante" para o TSH). O envio novo já sai sem ele; aqui valem os
+ * documentos gravados antes (22/12/2026). Mesma régua do back-end (`tirar_selo_com_valor_lido`): um terço dos parâmetros, para
+ * um "Eritrócitos" da urina não valer como hemograma.
+ */
+export function semSeloComValorLido(
+  tabela: TabelaComparacaoItem[],
+  porExame?: Record<string, ParametroLido[]>,
+): TabelaComparacaoItem[] {
+  if (!porExame) return tabela;
+  return tabela.map((item) => {
+    if (item.evidencia !== "so_lista") return item;
+    const parametros = porExame[item.exame]?.filter((p) => !ehLaudo(p)) ?? [];
+    const lidos = parametros.filter((p) => p.situacao !== "sem_resultado").length;
+    if (lidos === 0 || lidos * 3 < parametros.length) return item;
+    return {
+      ...item,
+      evidencia: "com_resultado",
+      justificativa: item.justificativa_comparacao ?? item.justificativa,
+    };
+  });
+}
+
 // O documento não diz o sexo e o valor só é normal pela faixa de um deles: não conta como alterado, mas vem junto
 // dos alterados e pode ser marcado como normal pelo revisor.
 const pedeConferencia = (p: ParametroLido) => foraDaFaixa(p) || p.situacao === "depende_sexo";
