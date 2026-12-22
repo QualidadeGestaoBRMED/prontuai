@@ -1506,8 +1506,21 @@ def _faixa_linha_adulto(p: Parametro, texto: str, sexo: Optional[str]) -> Option
 _RX_HBA1C_META = re.compile(r"\bMETAS?\b|\bIDOSOS?\b|\bCONTROLE (?:ADEQUADO|GLICEMICO)\b")
 
 
+# "HB A1C 5,6 % VIDE ABAIXO": a referência fica depois do cabeçalho da página seguinte (DNA, Salvador, 22/12/2026).
+_RX_HBA1C_VIDE = re.compile(r"\bVIDE (?:ABAIXO|NOTA|OBS\w*|INTERPRETACAO|TABELA)\b")
+_JANELA_HBA1C_VIDE = 2500
+
+
 def _faixa_hba1c(depois: str) -> Optional[FaixaLaudo]:
-    return FaixaLaudo(None, 5.7, True) if _RX_HBA1C_NORMAL.search(depois) else None
+    """O corte de 5,7% perto do valor ou, quando o laudo manda ver adiante, na página seguinte: aí só ao lado de
+    "diabetes", para não pegar a faixa de outro exame."""
+    if _RX_HBA1C_NORMAL.search(depois[:300]):
+        return FaixaLaudo(None, 5.7, True)
+    if _RX_HBA1C_VIDE.search(depois[:60]):
+        for m in _RX_HBA1C_NORMAL.finditer(depois):
+            if "DIABET" in depois[max(0, m.start() - 80):m.end() + 80]:
+                return FaixaLaudo(None, 5.7, True)
+    return None
 
 
 def _faixa_do_laudo(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
@@ -2195,7 +2208,7 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                     faixa = _faixa_pela_unidade(
                         p, norm[fim_valor:min(outro, fim_valor + 400) if chave in _DIFERENCIAL else fim_valor + 400])
                 if faixa is None and chave == "hba1c":
-                    faixa = _faixa_hba1c(norm[fim_valor:fim_valor + 300])
+                    faixa = _faixa_hba1c(norm[fim_valor:fim_valor + _JANELA_HBA1C_VIDE])
                 if faixa is None and not p.teto_da_tabela and not p.piso:
                     faixa = _faixa_linha_adulto(p, trecho, sexo)
                 leitura = Leitura(chave, p.nome, p.unidade, valor, texto, m.span(), (ini + a, fim_valor), faixa)

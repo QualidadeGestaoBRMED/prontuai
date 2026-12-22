@@ -1696,3 +1696,18 @@ Idoso Saudável menor que 7,5%
 """
     lida = ne.ler_valores(md, "M", 40)["hba1c"]
     assert (lida.valor, lida.faixa.maximo) == (5.8, 5.7)
+
+
+def test_hba1c_com_a_referencia_na_pagina_seguinte():
+    # DNA (Salvador, 22/12/2026): "Vide abaixo" e a tabela de risco depois do cabeçalho da página seguinte.
+    cabecalho = "LABORATÓRIO VACINAS GENÉTICA\nSolicitante: AUTO PEDIDO\n" * 12
+    laudo = "Hemoglobina glicada\nResultado\nValor de Referência\nHb A1c Forma estável\n5,9 %\n{}\n" + cabecalho
+    risco = "Risco de desenvolvimento de Diabetes Mellitus\nMenor que 5.7%\n: Baixo risco de diabetes\n"
+
+    def lida(md):
+        return ne.avaliar_documento(md, [{"exame": "HEMOGLOBINA GLICADA", "status": "encontrado"}])[0]["parametros"][0]
+
+    assert lida(laudo.format("Vide abaixo") + risco)["situacao"] == "acima"
+    # Sem mandar ver adiante, ou sem "diabetes" ao lado, a faixa pode ser de outro exame.
+    assert lida(laudo.format("") + risco)["situacao"] == "sem_referencia"
+    assert lida(laudo.format("Vide abaixo") + "Ácido úrico\nMulheres: menor que 5,7 mg/dL\n")["situacao"] == "sem_referencia"
