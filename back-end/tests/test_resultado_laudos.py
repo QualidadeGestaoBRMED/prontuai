@@ -753,6 +753,16 @@ def test_audiometria_sem_titulo_na_pagina():
                   "OD: Limiares auditivos dentro dos padrões de normalidade")["audiometria"] == "normal"
 
 
+def test_audiometria_com_as_duas_opcoes_sem_marca_fica_sem_conclusao():
+    from app.services.conduta.leitores import qual_audiometria as qa
+    md = ("Repouso auditivo: 14 horas\nLimiares tonais dentro dos padrões de normalidade\n"
+          "Limiares tonais alterados, sugerindo Perda Auditiva:\nNeurossensorial\nCondutiva\n")
+    assert qa.ler("Repouso auditivo: 14 horas\nMeatoscopia\nOD\nSem Obstrução\nObstrução Total\nObstrução Parcial\n"
+                  "Alterada\nOE\nSem Obstrução\nObstrução Total\nObstrução Parcial\nAlterada\n"
+                  + md)["audiometria"] == "sem_conclusao"
+    assert qa.ler(md)["audiometria"] == "sem_conclusao"
+
+
 def test_normal_so_na_media_tritonal_com_entalhe_e_alterado():
     from app.services.conduta.leitores import qual_audiometria as qa
     md = ("Repouso auditivo: 14 horas\nLIMIARES AUDITIVOS DENTRO DOS PADRÕES DE NORMALIDADE PARA A MÉDIA TRITONAL "

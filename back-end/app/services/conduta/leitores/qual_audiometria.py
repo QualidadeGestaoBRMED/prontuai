@@ -112,6 +112,10 @@ _LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:"
                                r"|CLASSIFICAC\w*:? TIPOS? DE PERDA AUDITIVA ?\(")
 # Linha de opções de grau com caixa ("Alterações: ( Leve ( ) Moderado ( ) Severo"): o OCR perde a marca; ilegível.
 _OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\s*MODERAD\w*\b.{0,12}\(\s*\)?\s*SEVER")
+# As duas conclusões do formulário impressas, sem a marca de qual vale (2b9c7bb7, 22/12/2026): "Limiares tonais dentro
+# dos padrões de normalidade" / "Limiares tonais alterados, sugerindo Perda Auditiva:". Com a caixa marcada a linha
+# começa por "(X)" e não casa.
+_OPCAO_CONCLUSAO = re.compile(r"LIMIARES TONAIS (?:DENTRO DOS PADROES DE NORMALIDADE|(ALTERADOS,? SUGERINDO PERDA AUDITIVA ?:))")
 _OPCAO = re.compile(
     r"(?:NORMAL|ALTERAD[OA]S?|ESTAVEL|AGRAVAMENTO|DESENCADEAMENTO|PIORA|MELHORA|REFERENCIAL|SEQUENCIAL"
     r"|(?:LIMIARES )?ACEITAVEIS|(?:NAO )?SUGESTIV[OA]S? DE (?:PAIR|PAINPSE|PERDA[A-Z ]*)|CONDUTIVA|NEUROSSENSORIAL"
@@ -234,9 +238,15 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
         elif (_CITACAO.search(n) and not re.search(r"PERDA|LIMIAR|AUDIOMETRIA|AUDICAO", n)
               and not (k > 0 and _CONFIGURACAO_QUEBRADA.search(seg[k - 1]))):
             fora[k] = True
+    modelo = [(k, m) for k, n in enumerate(seg) if (m := _OPCAO_CONCLUSAO.fullmatch(n))]
+    if len({bool(m.group(1)) for _, m in modelo}) == 2:
+        for k, _ in modelo:
+            fora[k] = True
     opc = [bool(_OPCAO.fullmatch(n)) for n in seg]
     for k in range(len(seg)):
-        if opc[k] and ((k > 0 and opc[k - 1]) or (k + 1 < len(seg) and opc[k + 1])):
+        # "Obstrução Total" / "Obstrução Parcial" / "Alterada": a opção logo depois de outra da meatoscopia é dela.
+        if opc[k] and ((k > 0 and (opc[k - 1] or re.fullmatch(r"OBSTRUCAO(?: TOTAL| PARCIAL)?", seg[k - 1])))
+                       or (k + 1 < len(seg) and opc[k + 1])):
             fora[k] = True
     return [_CAIXA_VAZIA.sub(" ", _ROTULO_VAZIO.sub(" ", n)) for k, n in enumerate(seg) if not fora[k]]
 
