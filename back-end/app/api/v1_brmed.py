@@ -99,14 +99,16 @@ def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id
     reordenacao = resultado.get("reordenacao_paginas") if isinstance(resultado, dict) else None
     if not stored_path or not isinstance(reordenacao, dict) or not reordenacao.get("alterada"):
         return
+    criados: list[Path] = []
     try:
         with open(stored_path, "rb") as arquivo:
             conteudo = arquivo.read()
         reordenado = reordenacao_paginas.reordenar_pdf(conteudo, reordenacao["ordem"])
         destino = Path(stored_path)
         original = destino.with_name(f"original_{destino.name}")
-        original.write_bytes(conteudo)
         provisorio = destino.with_name(f".{destino.name}.reordenando")
+        criados = [original, provisorio]
+        original.write_bytes(conteudo)
         provisorio.write_bytes(reordenado)
         os.replace(provisorio, destino)
         reordenacao["arquivo_original"] = original.name
@@ -116,6 +118,9 @@ def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id
         # O OCR já está na numeração nova: o destaque no PDF vai cair na página
         # errada. A aba "Ordem das páginas" mostra o aviso.
         reordenacao["arquivo_reordenado"] = False
+        # O arquivo guardado continua o que chegou: a cópia e o provisório sobrariam sem ninguém apontar para eles.
+        for sobra in criados:
+            sobra.unlink(missing_ok=True)
         logger.error("[JOB %s] Falha ao regravar o PDF reordenado: %s", job_id, type(erro).__name__)
 
 

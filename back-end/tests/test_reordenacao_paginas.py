@@ -186,3 +186,20 @@ def test_falha_ao_regravar_fica_marcada_e_o_arquivo_continua_inteiro(tmp_path):
 
     assert resultado["reordenacao_paginas"]["arquivo_reordenado"] is False
     assert _paginas_do_pdf(guardado.read_bytes()) == [1, 2]
+
+
+def test_falha_na_troca_do_arquivo_nao_deixa_copia_orfa(tmp_path, monkeypatch):
+    guardado = tmp_path / "job_exame.pdf"
+    guardado.write_bytes(_pdf(3))
+    resultado = {"reordenacao_paginas": {"alterada": True, "ordem": [3, 1, 2]}}
+    modulo = _v1_brmed()
+
+    def falha(*_):
+        raise OSError("disco")
+
+    monkeypatch.setattr(modulo.os, "replace", falha)
+    modulo._reordenar_arquivo_guardado(str(guardado), resultado, "job")
+
+    assert resultado["reordenacao_paginas"]["arquivo_reordenado"] is False
+    assert _paginas_do_pdf(guardado.read_bytes()) == [1, 2, 3]
+    assert [p.name for p in tmp_path.iterdir()] == ["job_exame.pdf"]
