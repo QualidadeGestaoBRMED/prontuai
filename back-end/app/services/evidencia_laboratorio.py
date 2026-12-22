@@ -78,6 +78,9 @@ _RESULTADO = re.compile(
     r"|G/DL|G DL|U/L|U L|UI/L|MUI|NG/ML|NG ML|UG/DL|UG DL|%|MM3|MIL|MMOL|MEQ|PG|FL|UG/G|MG/G|PCT)\b"
 )
 
+# Laudo liberado antes do resultado: o que vem depois é do exame seguinte (22/12/2026).
+_EM_ANDAMENTO = re.compile(r"\bEM ANDAMENTO\b.*")
+
 _CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 
 
@@ -182,7 +185,7 @@ def avaliar(
     if not ocorrencias:
         return None, None
     for m in ocorrencias:
-        janela = _DATA.sub(" ", doc.texto[m.end():m.end() + JANELA_RESULTADO])
+        janela = _EM_ANDAMENTO.sub(" ", _DATA.sub(" ", doc.texto[m.end():m.end() + JANELA_RESULTADO]))
         if _RESULTADO.search(janela):
             return COM_RESULTADO, mascarar_linha(doc.linha_em(m.start()))
     return SO_LISTA, mascarar_linha(doc.linha_em(ocorrencias[0].start()))

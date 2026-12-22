@@ -240,3 +240,8 @@ def test_extra_com_resultado_proprio_fica():
     ev.anotar_comparativo(comparativo, markdown)
     assert ev.descartar_extras_do_mesmo_resultado(comparativo, markdown) == []
     assert len(comparativo) == 2
+
+
+def test_exame_em_andamento_nao_usa_o_resultado_do_seguinte():
+    markdown = "ACIDO MANDELICO (URINA)\nExame em andamento\nDOSAGEM DA GLICEMIA\nRESULTADO\n86,0 mg/dL\n"
+    assert ev.avaliar(markdown, "ÁCIDO MANDÉLICO")[0] == "so_lista"
