@@ -242,6 +242,26 @@ def test_extra_com_resultado_proprio_fica():
     assert len(comparativo) == 2
 
 
+# --- O valor lido no laudo tira o selo (22/12/2026) ---------------------------
+
+def test_tsh_com_o_valor_antes_da_sigla_nao_fica_so_na_lista():
+    # DASA: "Hormônio Tireoestimulante" / valor / faixa / "Ultrassensível (TSH)".
+    markdown = "## TSH / TSH\n" + "Texto do ASO sem resultado algum.\n" * 12 + (
+        "## RESULTADO\n## INTERVALO DE REFERÊNCIA\nHormônio Tireoestimulante\n## 1,11 µUI/mL\n"
+        "## 0,40 a 4,30 µUI/mL\nUltrassensível (TSH)\n(Material:Soro)\n")
+    item = _item("TSH", "encontrado", justificativa="ok")
+    assert ev.anotar_comparativo([item], markdown) == ["TSH"]
+    assert ev.tirar_selo_com_valor_lido([item], markdown) == ["TSH"]
+    assert item["evidencia"] == "com_resultado" and "justificativa_comparacao" not in item and item["justificativa"] == "ok"
+
+
+def test_eritrocitos_soltos_nao_provam_o_hemograma():
+    markdown = "HEMOGRAMA COMPLETO 01/12/2026\n" + "Texto do ASO sem resultado algum.\n" * 12 + "Eritrócitos\n6,9\n"
+    item = _item("HEMOGRAMA COMPLETO", "encontrado")
+    assert ev.anotar_comparativo([item], markdown) == ["HEMOGRAMA COMPLETO"]
+    assert ev.tirar_selo_com_valor_lido([item], markdown) == [] and item["evidencia"] == "so_lista"
+
+
 def test_exame_em_andamento_nao_usa_o_resultado_do_seguinte():
     markdown = "ACIDO MANDELICO (URINA)\nExame em andamento\nDOSAGEM DA GLICEMIA\nRESULTADO\n86,0 mg/dL\n"
     assert ev.avaliar(markdown, "ÁCIDO MANDÉLICO")[0] == "so_lista"

@@ -1485,6 +1485,10 @@ async def _processar_documento_completo_impl(
                 markdown_content or "",
                 exam_catalog_source.sinonimos_de,
             )
+            com_valor = evidencia_laboratorio.tirar_selo_com_valor_lido(
+                resultado_validacao.get("exames_comparativo", []), markdown_content or ""
+            )
+            exames_so_lista = [e for e in exames_so_lista if e not in com_valor]
             extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
                 resultado_validacao.get("exames_comparativo", []),
                 markdown_content or "",
