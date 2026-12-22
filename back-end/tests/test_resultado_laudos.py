@@ -552,3 +552,59 @@ def test_pergunta_da_oit_em_duas_linhas(respostas, esperado):
                       "CONSISTENTE COM PNEUMOCONIOSE:", *respostas, "2B", "PEQUENAS OPACIDADES:"])
     i = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="rx_torax")[1]
     assert i == esperado
+
+
+DOIS_LAUDOS_PSICO = """## Laudo Psicológico
+
+Demanda: exame periódico
+{psicologico}
+
+## Laudo Psicológico de Avaliação Psicossocial
+
+Demanda: exame periódico
+{psicossocial}
+"""
+
+
+def test_psicologica_nao_recomendada_com_psicossocial_apto_no_mesmo_pdf():
+    """O "Apto" do laudo psicossocial não vale pela psicológica que concluiu "Não recomendado" (22/12/2026)."""
+    from app.services.conduta.leitores import qual_psico
+    md = DOIS_LAUDOS_PSICO.format(
+        psicologico="5. Conclusão: Não recomendado para atividades com exposição a riscos de acidentes",
+        psicossocial="5. Conclusão: Apto")
+    assert qual_psico.ler(md) == {"psicossocial": "favoravel", "psicologica": "desfavoravel"}
+    parametro = rl.avaliar(md, ["AVALIAÇÃO PSICOLÓGICA"], ["AVALIAÇÃO PSICOLÓGICA"], ["AVALIAÇÃO PSICOLÓGICA"])[0]["parametros"][0]
+    assert parametro["situacao"] == "alterado"
+
+
+def test_psicologica_nao_recomendada_na_pagina_do_encaminhamento():
+    """A página com "Encaminhamento" sai da entrada da conduta; a conclusão da avaliação não pode ir junto (22/12/2026)."""
+    md = """<!-- pagina 1 -->
+## LAUDO PSICOLÓGICO
+1. Identificação
+<!-- pagina 2 -->
+4. Análise dos resultados da avaliação
+Encaminhamento
+Avaliação Psiquiátrica
+5. Conclusão: Não recomendado para atividades com exposição a riscos de acidentes
+<!-- pagina 3 -->
+## LAUDO PSICOLÓGICO DE AVALIAÇÃO PSICOSSOCIAL
+5. Conclusão: Apto
+"""
+    parametro = rl.avaliar(md, ["AVALIAÇÃO PSICOLÓGICA"], ["AVALIAÇÃO PSICOLÓGICA"], ["AVALIAÇÃO PSICOLÓGICA"])[0]["parametros"][0]
+    assert parametro["situacao"] == "alterado"
+
+
+def test_troca_da_psicologica_nao_vale_com_o_proprio_laudo_em_conflito():
+    f = {"avaliacao_psicossocial__resultado": "favoravel", "avaliacao_psicologica__resultado": "sem_resultado"}
+    assert rl._situacao("avaliacao_psicologica", f, {"avaliacao_psicologica"})[0] == "normal"
+    f[rl._PSICO_EM_CONFLITO] = {"avaliacao_psicologica"}
+    assert rl._situacao("avaliacao_psicologica", f, {"avaliacao_psicologica"})[0] == "sem_resultado"
+
+
+def test_nao_recomendado_nunca_e_frase_de_normal():
+    from types import SimpleNamespace
+    linhas = [SimpleNamespace(texto=t, pagina=1) for t in (
+        "LAUDO PSICOLÓGICO", "5. Conclusão: Não recomendado para atividades com exposição a riscos")]
+    assert rl._buscar("normal", "avaliacao_psicologica", 0, linhas, []) == []
+    assert [c[2] for c in rl._buscar("alterado", "avaliacao_psicologica", 0, linhas, [])] == [1]

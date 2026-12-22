@@ -143,6 +143,9 @@ def _detalhe(exame: str, f: dict) -> list[str]:
 # Avaliação psicológica e psicossocial: o BRNET pede uma e a clínica anexa o laudo da outra (253 documentos de
 # 15/11 a 15/12/2026). Pedida só uma, o resultado do laudo da outra vale para ela, com aviso no detalhe.
 _PAR_PSICO = {"avaliacao_psicologica": "avaliacao_psicossocial", "avaliacao_psicossocial": "avaliacao_psicologica"}
+# Avaliações com conclusão favorável e desfavorável no laudo pedido: sem decisão, mas o laudo existe, e o "Apto" da outra
+# não vale por ele ("Não recomendado" saía como normal; 22/12/2026).
+_PSICO_EM_CONFLITO = "_psico_em_conflito"
 
 
 def _coluna_lida(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[Any, Optional[str]]:
@@ -152,7 +155,8 @@ def _coluna_lida(exame: str, f: dict, pedidos: Iterable[str] = ()) -> tuple[Any,
     # Só quando o leitor não achou o laudo do pedido ("ausente", ou "sem_resultado": listado e sem laudo lido); o
     # resultado da outra também tem que ter sido lido.
     vazios = (None, "ausente", "sem_resultado")
-    if v in vazios and par and par not in pedidos and f.get(_COLUNA[par]) not in vazios:
+    if (v in vazios and par and par not in pedidos and exame not in f.get(_PSICO_EM_CONFLITO, ())
+            and f.get(_COLUNA[par]) not in vazios):
         return f.get(_COLUNA[par]), par
     return v, None
 
@@ -187,6 +191,8 @@ _FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REP
                              r"|\bPAIR\b|DISACUSIA|HIPOACUSIA|ANORMA|OPACIDADE|REBAIXAMENTO|ENTALHE|INSUFICIEN")
 _NAO_CONCLUSAO = re.compile(r"[\(\[]\s*[\)\]]|NORMAL\s*[:=]?\s*(?:DE |ATE |<|>)?\d|\d+ ?(?:A|-|ATE) ?\d+ ?(?:DB|BPM|MS)\b"
                             r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b|MEATO")
+# "Não recomendado" traz "recomendado", que é frase de normal: a célula mostrava o contrário do laudo (22/12/2026).
+_DESFAVORAVEL = re.compile(r"\bNAO (?:(?:ESTA|FOI|E|SE ENCONTRA|ENCONTRA-SE|CONSIDERADO) )?(?:RECOMENDAD|APT[OA]\b|FAVORAV|INDICAD)")
 # A frase forte do normal vem antes de "limites aceitáveis" e de "apto"; no alterado, o negado não é achado.
 _NORMAL_FORTE = re.compile(r"DENTRO D[OA]S? (?:LIMITES?|PADR|PARAMETR|NORMA|VALORES|FAIXA|ESPERAD|REFERENCI)|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
 _NEGADO = re.compile(r"\b(?:SEM|NAO|AUSENCIA DE|NEGA)\b[^.;:]{0,40}")
@@ -357,7 +363,9 @@ def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[
         if marcada is not None:
             t = marcada
         alvo = _NEGADO.sub(" ", t) if situacao == "alterado" else t
-        if frase.search(alvo) and not _NAO_CONCLUSAO.search(t):
+        desfavoravel = bool(_DESFAVORAVEL.search(t))
+        achou = situacao == "alterado" if desfavoravel else frase.search(alvo)
+        if achou and not _NAO_CONCLUSAO.search(t):
             fraca = situacao == "normal" and not _NORMAL_FORTE.search(t)
             candidatas.append((nivel, fraca, i))
             if nivel == 0 and not fraca or len(candidatas) >= 8:
@@ -608,6 +616,11 @@ def avaliar(markdown: str, exames: Iterable[str], exames_ocr: Optional[list[str]
     f = _cs.features_do_documento(markdown, data_documento, exames_ocr, exames_brnet, usar_llm=False,
                                   layout=layout, correcoes=correcoes)
     laudo_medico = {a["chave"]: a for a in _cs.alteracoes_laudo(f, exames_ocr, exames_brnet)}
+    if vistos & _PAR_PSICO.keys():
+        from app.services.conduta.leitores import qual_psico
+
+        f = {**f, _PSICO_EM_CONFLITO: {e for e in vistos & _PAR_PSICO.keys()
+                                       if qual_psico.em_conflito(markdown, e.removeprefix("avaliacao_"))}}
     linhas = layout_ocr.alinhar(markdown, layout) if layout else None
     por_indice = {l.linha_markdown: l for l in linhas or []}
     # Onde começa o laudo de cada exame do documento (laboratório também): a busca da conclusão para no próximo.

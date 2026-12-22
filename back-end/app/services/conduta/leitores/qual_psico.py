@@ -250,9 +250,9 @@ def _resultado_paragrafo(p: str) -> Optional[str]:
     return None
 
 
-def _ler(linhas: list[str], chave: str) -> Optional[str]:
+def _vistos(janelas: list[list[str]]) -> set[str]:
+    """As conclusões achadas nas janelas: por linha e, quando nenhuma linha decide, por parágrafo."""
     vistos = set()
-    janelas = _janelas(linhas, chave)
     for jan in janelas:
         for r in _resultados_janela(jan):
             vistos.add(r)
@@ -261,9 +261,37 @@ def _ler(linhas: list[str], chave: str) -> Optional[str]:
             for p in _paragrafos(jan):
                 if (r := _resultado_paragrafo(p)):
                     vistos.add(r)
+    return vistos
+
+
+def _em_conflito(vistos: set[str]) -> bool:
+    return "desfavoravel" in vistos and bool(vistos & {"favoravel", "favoravel_com_ressalva"})
+
+
+def _conclusoes(linhas: list[str], chave: str) -> set[str]:
+    """As conclusões do laudo pedido. "Laudo psicológico de avaliação psicossocial" serve de título para as duas
+    avaliações: com um laudo só da psicológica no mesmo PDF, ele fica para a psicossocial. Somados, o "Não
+    recomendado" de um e o "Apto" do outro se anulavam (22/12/2026)."""
+    janelas = _janelas(linhas, chave)
+    vistos = _vistos(janelas)
+    if chave == "psicologica" and _em_conflito(vistos):
+        proprias = _vistos([j for j in janelas if not _TITULO["psicossocial"].search(j[0])])
+        return proprias or vistos
+    return vistos
+
+
+def em_conflito(texto_entrada: str, chave: str) -> bool:
+    """O laudo pedido tem conclusão favorável e desfavorável: existe e não foi decidido, então o resultado da outra
+    avaliação não pode valer por ele."""
+    linhas = [n for n in (_norm(l) for l in (texto_entrada or "").splitlines()) if n]
+    return _em_conflito(_conclusoes(linhas, chave))
+
+
+def _ler(linhas: list[str], chave: str) -> Optional[str]:
+    vistos = _conclusoes(linhas, chave)
     # Favorável e desfavorável explícitos no mesmo laudo: marca de formulário perdida/deslocada no OCR
     # ("APTO(A) para a ocupação" / "INAPTO(A) para o risco"; "RECOMENDADO" + "(X) INAPTO"). Não decide.
-    if "desfavoravel" in vistos and vistos & {"favoravel", "favoravel_com_ressalva"}:
+    if _em_conflito(vistos):
         return None
     for r in ("desfavoravel", "favoravel_com_ressalva", "favoravel"):
         if r in vistos:
