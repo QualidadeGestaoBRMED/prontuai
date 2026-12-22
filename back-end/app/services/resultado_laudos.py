@@ -352,6 +352,9 @@ def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[
             break
         if _AVISO_PADRAO.search(t) or _PERGUNTA_ANAMNESE.match(t):
             continue
+        # "O ritmo sinusal;" é do eletrocardiograma: na página seguinte, virava a conclusão da psicológica (22/12/2026).
+        if "RITMO SINUSAL" in t and exame not in ("ecg", "teste_ergometrico"):
+            continue
         # As perguntas da folha OIT são do RX de tórax, também quando ela vem depois do laudo de coluna.
         if exame != "rx_torax" and _RX_PERGUNTA_OIT.search(t):
             continue

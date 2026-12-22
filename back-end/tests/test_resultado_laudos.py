@@ -735,3 +735,10 @@ condutiva em orelha direita de grau leve nas frequências 1.000 e 2.000 Hz.
 """
     lido = qual_audiometria.ler(md)
     assert (lido["audiometria"], lido["audiometria_lado"]) == ("alterado", "od")
+
+
+def test_ritmo_sinusal_so_e_conclusao_do_ecg():
+    from types import SimpleNamespace
+    linhas = [SimpleNamespace(texto=t, pagina=1) for t in ("PARECER PSICOLÓGICO", "O ritmo sinusal;")]
+    assert rl._buscar("normal", "avaliacao_psicossocial", 0, linhas, []) == []
+    assert [c[2] for c in rl._buscar("normal", "ecg", 0, linhas, [])] == [1]
