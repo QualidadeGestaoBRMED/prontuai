@@ -277,6 +277,9 @@ _GRAU = [("profunda", re.compile(r"PROFUND")), ("severa", re.compile(r"SEVER")),
 _AMBAS = re.compile(r"AMBAS|BILATERA|AMBOS OS OUVIDOS|\bA\.? ?O\.?\b|BIAURAL|BINAURAL")
 _OD = re.compile(r"\bO\.? ?D\b|ORELHA DIREIT|OUVIDO DIREIT|A DIREITA\b|\bDIREITA\s*:")
 _OE = re.compile(r"\bO\.? ?E\b|ORELHA ESQUERD|OUVIDO ESQUERD|A ESQUERDA\b|\bESQUERDA\s*:")
+# "Normoacusia em orelha esquerda, e, perda auditiva" / "condutiva em orelha direita": a orelha normal citada na linha da
+# perda fazia dela uma perda bilateral (22/12/2026).
+_ORELHA_NORMAL = re.compile(r"NORMOACUSIA (?:EM |NA |NO |DA |DO |A )?(?:ORELHA |OUVIDO )?(?:DIREIT[AO]|ESQUERD[AO]|O\.? ?[DE]\b)")
 _AGRAVA_SIM = re.compile(r"(?<!NAO )SUGESTIV\w* DE (?:DESENCADEAMENTO|AGRAVAMENTO)|\(\s*X\s*\)\s*(?:DESENCADEAMENTO|AGRAVAMENTO)"
                          r"|(?<!NAO )HOUVE (?:DESENCADEAMENTO|AGRAVAMENTO)|(?:COM|APRESENTA) AGRAVAMENTO|PIORA (?:EM RELACAO|DOS LIMIARES)")
 _AGRAVA_NAO = re.compile(r"ESTAVEL EM RELA|NAO SUGESTIV\w* DE (?:DESENCADEAMENTO|AGRAVAMENTO)|SEM (?:SINAIS DE )?(?:DESENCADEAMENTO|AGRAVAMENTO)"
@@ -312,7 +315,8 @@ def _detalhe(lidas: list[str], conclusao: str) -> dict[str, Optional[str]]:
         if _AMBAS.search(texto):
             lado = "bilateral"
         else:
-            od, oe = any(_OD.search(l) for l in perda), any(_OE.search(l) for l in perda)
+            com_perda = [_ORELHA_NORMAL.sub(" ", l) for l in perda]
+            od, oe = any(_OD.search(l) for l in com_perda), any(_OE.search(l) for l in com_perda)
             lado = "bilateral" if od and oe else "od" if od else "oe" if oe else None
     agrava = None
     t2 = " | ".join(l for l in concl if not _ORIENTA.search(l))

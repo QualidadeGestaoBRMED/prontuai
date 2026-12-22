@@ -725,3 +725,13 @@ def test_clique_da_audiometria_e_da_coluna_nao_caem_em_pergunta():
     assert rl._buscar("alterado", "audiometria", 0, mk("ANAMNESE", "Há quanto tempo vem sentindo perda auditiva:"), []) == []
     coluna = mk("RX DE COLUNA LOMBOSSACRA:", "Redução do espaço discal L4-L5.", "2A ALGUMA ANORMALIDADE DE PARÊNQUIMA")
     assert [c[2] for c in rl._buscar("alterado", "rx_coluna", 0, coluna, [])] == [1]
+
+
+def test_perda_numa_orelha_com_a_outra_normal_na_mesma_linha():
+    from app.services.conduta.leitores import qual_audiometria
+    md = """AUDIOMETRIA TONAL
+Audiometria revela Normoacusia em orelha esquerda, e, perda auditiva
+condutiva em orelha direita de grau leve nas frequências 1.000 e 2.000 Hz.
+"""
+    lido = qual_audiometria.ler(md)
+    assert (lido["audiometria"], lido["audiometria_lado"]) == ("alterado", "od")
