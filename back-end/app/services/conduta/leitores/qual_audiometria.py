@@ -164,6 +164,8 @@ _NORMAL = re.compile(
 )
 _CIENCIA_ALTERACAO = re.compile(
     r"DECLARACAO DE CIENCIA DE ALTERACAO AUDITIVA|CIENTE DE APRESENTAR ALTERACAO AUDITIVA"
+    # A folha que só assina quem tem perda, com o tipo escrito à mão ("PA mista nas freq. de 4 e 8 kHz"; 22/12/2026).
+    r"|ESTOU COM UMA ALTERACAO AUDITIVA DETECTADA"
 )
 
 

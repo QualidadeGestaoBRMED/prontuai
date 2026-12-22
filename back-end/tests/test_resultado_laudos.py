@@ -831,3 +831,14 @@ def test_acuidade_com_a_medida_em_outra_pagina():
 def test_acuidade_corte_do_protocolo_brmed(laudo, esperado):
     from app.services.conduta.leitores import qual_acuidade
     assert qual_acuidade.ler("ACUIDADE VISUAL\n" + laudo)["acuidade_visual"] == esperado
+
+
+def test_folha_de_ciencia_da_perda_auditiva_e_alterado():
+    """Só assina a folha quem tem perda. Com o tipo escrito à mão, o OCR não deixa conclusão legível (22/12/2026)."""
+    from app.services.conduta.leitores import qual_audiometria
+
+    titulo = "## AUDIOMETRIA TONAL\nLimiares auditivos\n"
+    folha = ("DECLARO ESTAR CIENTE QUE ESTOU COM UMA ALTERAÇÃO\nAUDITIVA DETECTADA PELA AUDIOMETRIA TONAL, "
+             "CARACTERIZADA COMO:\nOD: PA mista nas preof.de\n4ke 8KHz.\n")
+    assert qual_audiometria.ler(titulo + folha)["audiometria"] == "alterado"
+    assert qual_audiometria.ler(titulo)["audiometria"] != "alterado"
