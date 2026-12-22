@@ -27,6 +27,7 @@ import os
 import sys
 import time
 from collections import Counter
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -62,7 +63,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      epilog="Sem --aplicar não grava nada.")
     parser.add_argument("--aplicar", action="store_true", help="grava (padrão é dry-run)")
-    parser.add_argument("--desde", help="só os enviados a partir desta data (AAAA-MM-DD)")
+    parser.add_argument("--desde", type=date.fromisoformat, help="só os enviados a partir desta data (AAAA-MM-DD)")
     parser.add_argument("--limite", type=int, default=0, help="só os N mais recentes (0 = todos)")
     args = parser.parse_args()
 
