@@ -1645,6 +1645,15 @@ EXPOSIÇÃO A CHUMBO E SEUS COMPOSTOS INORGÂNICOS: INFERIOR A 60,0 mcg/dL
     assert lida.faixa.maximo == 60.0
 
 
+def test_decimal_separado_pelo_ocr_depois_do_resultado():
+    """"Resultado : 6, 2 mcg/L" é 6,2, não 6 (22/12/2026)."""
+    md = """CROMO (URINA AMOSTRA UNICA/RECENTE)
+Resultado : 6, 2 mcg/L
+Valor de referência: IBE/EE: INFERIOR A 25,0 mcg/L
+"""
+    assert ne.ler_valores(md)["ibe_cromo"].valor == 6.2
+
+
 def test_crm_do_medico_nao_vira_plaquetas():
     """ASO sem hemograma: o número do CRM logo depois da lista de exames não é resultado (22/12/2026)."""
     md = """HEMOGRAMA COMPLETO COM PLAQUETAS 10/12/2026

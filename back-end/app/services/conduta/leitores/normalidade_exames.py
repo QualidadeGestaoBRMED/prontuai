@@ -2018,6 +2018,8 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     # O número do conselho não é resultado: "HEMOGRAMA COMPLETO COM PLAQUETAS 21/12/2026 ... CRM-PA 22.785" dava
     # 22.785 plaquetas a um ASO sem hemograma nenhum (22/12/2026). Vira espaço, com o mesmo comprimento.
     norm = _RX_NUMERO_CONSELHO.sub(lambda m: m.group(1) + " " * len(m.group(2)), norm)
+    # "RESULTADO 4, 4 MCG/L": o OCR separou o decimal, e o cromo de 4,4 saía 4 (22/12/2026). Mesmo comprimento.
+    norm = _RX_DECIMAL_SEPARADO.sub(r"\1 \2,\3", norm)
     nomes_em = [m.span() for m in _RX_FRONTEIRA.finditer(norm)]
     fronteiras = [a for a, _ in nomes_em]
 
@@ -2442,6 +2444,7 @@ _RX_IBE_TETO_LOGO_DEPOIS = re.compile(rf"^{_LACUNA_IBE}{{0,40}}?(?:{_TETO_IBE}|(
 # sangue, 7 documentos desde 15/11 (22/12/2026).
 _RX_IBE_NOME_NA_REFERENCIA = re.compile(r"\bEXPOSICAO\W+(?:OCUPACIONAL\W+)?(?:A|AO|AOS|AS)\W+(?:O\W+)?$")
 _RX_NUMERO_CONSELHO = re.compile(r"\b((?:CRM|CRF|CRBM|CRBIO|COREN|CRO|CRP|RQE)\b[ ./-]{0,3}(?:[A-Z]{2}\b[ ./-]{0,3})?)(\d[\d.]{2,9})(?![\d,])")
+_RX_DECIMAL_SEPARADO = re.compile(r"\b(RESULTADO\W{1,4})(\d{1,3}), (\d{1,2})(?=\s*(?:MC?G|U?G|NG|MG|%)\b)")
 _RX_IBE_SEM_REFERENCIA = re.compile(r"NAO ESTABELECE\w* (?:VALOR|IBE)")
 
 
