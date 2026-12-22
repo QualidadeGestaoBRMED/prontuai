@@ -430,7 +430,16 @@ def _sem_sujeito(trecho: str) -> str:
     return resto[:1].upper() + resto[1:]
 
 
-_RX_SNELLEN = re.compile(r"(?<!\d)20\s?/\s?(\d{2,3})(?!\d)")
+_RX_SNELLEN = re.compile(r"(?<!\d)20\s?/\s?(\d{2,3})(?![\d/])")
+_RX_SNELLEN_SEM_MARCA = re.compile(r"[(\[]\s*[)\]]\s*20\s?/\s?\d{2,3}")
+
+
+def _linha_da_medida(i0: int, linhas: list, paginas_lista: set[int]):
+    """A linha com o 20/xx pior que o corte do protocolo, na página mais perto de `i0`. Opção sem marca não conta."""
+    achadas = [(abs(l.pagina - linhas[i0].pagina), l.pagina < linhas[i0].pagina, i) for i, l in enumerate(linhas)
+               if l.pagina not in paginas_lista
+               and any(CORTE_PIOR_OLHO < int(v) <= 400 for v in _RX_SNELLEN.findall(_RX_SNELLEN_SEM_MARCA.sub(" ", l.texto)))]
+    return linhas[min(achadas)[2]] if achadas else None
 
 
 def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, paginas_lista: set[int],
@@ -496,12 +505,14 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
                 candidatas = _buscar(situacao, exame, i, linhas, inicios)
                 if candidatas:
                     break
+    if exame == "acuidade_visual" and situacao == "alterado" and (not candidatas or min(candidatas)[0] == 2):
+        # Alterado pela medida (pior que 20/40), sem conclusão rotulada que o diga: a frase solta era de outro laudo
+        # ("Distúrbio ventilatório"), e o clique vai para a medida, na página mais perto do início do laudo.
+        medida = _linha_da_medida(starts[0], linhas, paginas_lista)
+        if medida is not None:
+            return {"pagina": medida.pagina, "caixas": [layout_ocr.caixa_json(medida.caixa)]}, None
     if not candidatas:
         i0 = starts[0]
-        if exame == "acuidade_visual" and situacao == "alterado":
-            # Alterado pelo valor (pior que 20/40), sem frase que o diga: o clique vai para a medida do olho.
-            i0 = next((i for i in range(i0, min(i0 + 60, len(linhas))) if linhas[i].pagina == linhas[i0].pagina
-                       and any(CORTE_PIOR_OLHO < int(v) <= 400 for v in _RX_SNELLEN.findall(linhas[i].texto))), i0)
         return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None
     nivel, _, i = min(candidatas)
     escolhida = linhas[i]

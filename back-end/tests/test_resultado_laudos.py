@@ -802,6 +802,14 @@ def test_acuidade_alterada_pelo_valor_leva_a_medida():
     assert p["localizacao"]["caixas"] == [rl.layout_ocr.caixa_json(linhas[3].caixa)]
 
 
+def test_acuidade_com_a_medida_em_outra_pagina():
+    """A frase solta de outro laudo ("Distúrbio ventilatório") não leva o clique da acuidade (22/12/2026)."""
+    linhas = [*_linhas(["AVALIAÇÃO OFTALMOLÓGICA", "Distúrbio ventilatório obstrutivo leve"]),
+              *_linhas(["LONGE:", "( ) 20/200", "OD: ( 20/70)"], pagina=3)]
+    loc, trecho = rl._conclusao_no_pdf("alterado", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
+    assert (loc["pagina"], loc["caixas"], trecho) == (3, [rl.layout_ocr.caixa_json(linhas[4].caixa)], None)
+
+
 @pytest.mark.parametrize("laudo, esperado", [
     ("Longe\nOD: 20/40\nOE: 20/20", "normal"),
     ("Longe\nOD: 20/50\nOE: 20/20", "alterado"),
