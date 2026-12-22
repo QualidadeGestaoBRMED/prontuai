@@ -51,9 +51,8 @@ secao propria abaixo.
 
 Roda domingo 02:00, uma hora antes do backup, removendo dado transitorio que
 inflava todo dump diario: `jobs` finalizados (o `result_json` duplica o que ja
-esta em `documents.result_payload`), notificacoes com mais de 90 dias (lidas
-ou nao; as de processamento iniciado/concluido com mais de 7) e refresh tokens
-expirados. Nao toca em `audit_logs` nem em `documents`.
+esta em `documents.result_payload`), notificacoes **ja lidas** antigas e
+refresh tokens expirados. Nao toca em `audit_logs` nem em `documents`.
 
 Simule antes de habilitar — nada e apagado com `PURGE_DRY_RUN`:
 
