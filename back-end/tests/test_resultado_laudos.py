@@ -679,6 +679,17 @@ OE: LIMIARES AUDITIVOS DENTRO DOS PADROES DE NORMALIDADE
     assert (lido["audiometria"], lido["audiometria_lado"]) == ("alterado", "od")
 
 
+def test_anamnese_audiologica_vem_depois_do_laudo():
+    import re
+
+    from app.services import layout_ocr
+    linhas = [layout_ocr.LinhaPosicionada("ANAMNESE AUDIOLÓGICA", 1, (0, 0, 100, 10), cabecalho=True),
+              layout_ocr.LinhaPosicionada("Avaliação Audiológica", 2, (0, 0, 100, 10))]
+    achadas = layout_ocr.localizar_termos(linhas, ["ANAMNESE AUDIOLOGICA", "AVALIACAO AUDIOLOGICA"], [], set(),
+                                          [re.compile("AUDIOLOGI")])
+    assert [o["pagina"] for o in achadas] == [2, 1]
+
+
 def test_opcao_de_cor_com_caixa_vazia_nao_e_resultado():
     """"Normal" marcado e "Deficiência"/"Daltonismo" com a caixa vazia em linhas separadas (22/12/2026)."""
     from app.services.conduta.leitores import qual_acuidade
@@ -706,3 +717,11 @@ def test_nao_recomendado_nunca_e_frase_de_normal():
         "LAUDO PSICOLÓGICO", "5. Conclusão: Não recomendado para atividades com exposição a riscos")]
     assert rl._buscar("normal", "avaliacao_psicologica", 0, linhas, []) == []
     assert [c[2] for c in rl._buscar("alterado", "avaliacao_psicologica", 0, linhas, [])] == [1]
+
+
+def test_clique_da_audiometria_e_da_coluna_nao_caem_em_pergunta():
+    from types import SimpleNamespace
+    mk = lambda *ts: [SimpleNamespace(texto=t, pagina=1) for t in ts]
+    assert rl._buscar("alterado", "audiometria", 0, mk("ANAMNESE", "Há quanto tempo vem sentindo perda auditiva:"), []) == []
+    coluna = mk("RX DE COLUNA LOMBOSSACRA:", "Redução do espaço discal L4-L5.", "2A ALGUMA ANORMALIDADE DE PARÊNQUIMA")
+    assert [c[2] for c in rl._buscar("alterado", "rx_coluna", 0, coluna, [])] == [1]

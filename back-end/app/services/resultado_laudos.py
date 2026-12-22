@@ -188,11 +188,13 @@ _FRASE_NORMAL = re.compile(r"DENTRO D[OA]S? (?:LIMITES?|PADR|PARAMETR|NORMA|VALO
                            r"|\bAPTO\b|RECOMENDAD|RITMO SINUSAL|LIMITES ACEITAVEIS|NADA DIGNO|SEM ACHADOS")
 _FRASE_ALTERADO = re.compile(r"PERDA|ALTERA|DISTURBIO|OBSTRU|RESTRI|BLOQUEIO|REPOLARIZ|BRADICARD|TAQUICARD|ARRITM"
                              r"|EXTRASSIST|OSTEOF|DISCOPAT|ESCOLIO|INAPTO|DESFAVOR|RESSALVA|FORA D[OA]S?|SUGESTIV|ISQUEM"
-                             r"|\bPAIR\b|DISACUSIA|HIPOACUSIA|ANORMA|OPACIDADE|REBAIXAMENTO|ENTALHE|INSUFICIEN")
+                             r"|REDUCAO D[OE]S? ESPACO|\bPAIR\b|DISACUSIA|HIPOACUSIA|ANORMA|OPACIDADE|REBAIXAMENTO|ENTALHE|INSUFICIEN")
 _NAO_CONCLUSAO = re.compile(r"[\(\[]\s*[\)\]]|NORMAL\s*[:=]?\s*(?:DE |ATE |<|>)?\d|\d+ ?(?:A|-|ATE) ?\d+ ?(?:DB|BPM|MS)\b"
                             r"|ATE \d+ ?DB|\?$|\bAPTO ?/ ?FIT\b|\bINAPTO ?/ ?UNFIT\b|MEATO")
 # "Não recomendado" traz "recomendado", que é frase de normal: a célula mostrava o contrário do laudo (22/12/2026).
 _DESFAVORAVEL = re.compile(r"\bNAO (?:(?:ESTA|FOI|E|SE ENCONTRA|ENCONTRA-SE|CONSIDERADO) )?(?:RECOMENDAD|APT[OA]\b|FAVORAV|INDICAD)")
+# Pergunta da anamnese audiológica ("Há quanto tempo vem sentindo perda auditiva:"): não é a conclusão.
+_PERGUNTA_ANAMNESE = re.compile(r"^(?:HA|A) QUANTO TEMPO\b")
 # A frase forte do normal vem antes de "limites aceitáveis" e de "apto"; no alterado, o negado não é achado.
 _NORMAL_FORTE = re.compile(r"DENTRO D[OA]S? (?:LIMITES?|PADR|PARAMETR|NORMA|VALORES|FAIXA|ESPERAD|REFERENCI)|NORMALIDADE|SEM ALTERA|\bNORMA(?:L|IS)\b")
 _NEGADO = re.compile(r"\b(?:SEM|NAO|AUSENCIA DE|NEGA)\b[^.;:]{0,40}")
@@ -348,7 +350,10 @@ def _buscar(situacao: str, exame: str, i0: int, linhas: list, inicios: Iterable[
         t = _normalizar(l.texto).lstrip("-*#•. ")
         if _FIM_DO_LAUDO.match(t) or (i > i0 + 1 and _titulo_de_outro_exame(t, exame)):
             break
-        if _AVISO_PADRAO.search(t):
+        if _AVISO_PADRAO.search(t) or _PERGUNTA_ANAMNESE.match(t):
+            continue
+        # As perguntas da folha OIT são do RX de tórax, também quando ela vem depois do laudo de coluna.
+        if exame != "rx_torax" and _RX_PERGUNTA_OIT.search(t):
             continue
         m = _ROTULO_CONCLUSAO.match(t)
         if m and m.group(1):
@@ -495,7 +500,9 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
         i += 1
         trecho = f"{trecho} {linhas[i].texto.strip().lstrip('#* ').strip()}"
         loc["caixas"].append(layout_ocr.caixa_json(linhas[i].caixa))
-    if trecho.endswith(":"):
+    # Também a pergunta da folha OIT sem os dois-pontos: "ALGUMA ANORMALIDADE PLEURAL" era o texto de um RX normal.
+    if trecho.endswith(":") or (_RX_PERGUNTA_OIT.search(_normalizar(trecho))
+                                and not re.search(r"\b(?:SIM|NAO)\b", _normalizar(trecho))):
         resposta_lida, usadas = _resposta_do_formulario(linhas, i)
         if resposta_lida is None:
             return loc, None

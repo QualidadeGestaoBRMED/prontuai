@@ -353,6 +353,9 @@ def localizar_termos(
     cabeçalho, e elas passavam na frente da "Folha de leitura radiológica"
     (15/12/2026).
 
+    A anamnese do exame ("ANAMNESE AUDIOLÓGICA") vem depois do laudo com o mesmo peso: é o questionário, e sendo
+    cabeçalho passava na frente da "Avaliação Audiológica" com a conclusão (22/12/2026).
+
     As `linhas_lista` (`linhas_de_lista`) vêm depois das outras linhas e antes
     das páginas de lista: quando a única outra ocorrência é a lista do ASO, a
     linha na página do laudo ainda leva para mais perto dele.
@@ -381,8 +384,8 @@ def localizar_termos(
         if e_titulo or e_principal or e_nome:
             forte = e_nome or e_principal
             em_lista = 2 if linha.pagina in paginas_lista else int(ordem in linhas_lista)
-            achados.append((em_lista, not forte, not linha.cabecalho, ordem, linha))
-    achados.sort(key=lambda a: a[:4])
+            achados.append((em_lista, not forte, "ANAMNESE" in texto, not linha.cabecalho, ordem, linha))
+    achados.sort(key=lambda a: a[:5])
     return [
         {"pagina": linha.pagina, "caixas": [caixa_json(linha.caixa)]}
         for *_, linha in achados[:MAX_OCORRENCIAS]
