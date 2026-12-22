@@ -602,6 +602,55 @@ def test_troca_da_psicologica_nao_vale_com_o_proprio_laudo_em_conflito():
     assert rl._situacao("avaliacao_psicologica", f, {"avaliacao_psicologica"})[0] == "sem_resultado"
 
 
+def _protegy(od: str, diagnostico: str) -> str:
+    return f"""## ACUIDADE VISUAL
+
+Exame realizado com lentes de correção: ( ) Sim (x) Não
+
+## VISÃO DE LONGE
+
+## OD:
+
+{od}
+( ) 20/50
+( ) 20/70
+( ) 20/100
+( ) 20/200
+
+OE: (x) 20/20 ( ) 20/25 ( ) 20/30 ( ) 20/40 ( ) 20/50 ( ) 20/70 ( ) 20/100 ( )
+20/200
+
+## VISÃO CROMÁTICA(ISHIRA)
+
+Normal (x)
+Alterado ( )
+
+## DIAGNÓSTICO
+
+{diagnostico}
+"""
+
+
+_DIAGNOSTICO_NORMAL = """Dentro dos padrões de normalidade: (x)
+Alteração da visão para longe: ( )
+Alteração da visão para perto: ( )
+Alteração da visão cromática: ( )"""
+
+
+@pytest.mark.parametrize("od, diagnostico, esperado, pior", [
+    # A caixa partida em duas linhas soltava o 20/40 da opção em branco, e o laudo normal saía alterado.
+    ("(x)\n20/20\n( ) 20/25\n(\n)\n20/30\n(\n)\n20/40", _DIAGNOSTICO_NORMAL, "normal", 20),
+    # Marcado 20/40, "dentro dos padrões" não basta.
+    ("( )\n20/20\n( ) 20/25\n( ) 20/30\n(x) 20/40", _DIAGNOSTICO_NORMAL, "alterado", 40),
+    ("(x) 20/20\n( ) 20/25\n( ) 20/30\n( ) 20/40",
+     _DIAGNOSTICO_NORMAL.replace("(x)", "( )").replace("longe: ( )", "longe: (x)"), "alterado", 20),
+])
+def test_acuidade_formulario_com_diagnostico_abaixo_do_ishihara(od, diagnostico, esperado, pior):
+    from app.services.conduta.leitores import qual_acuidade
+    lido = qual_acuidade.ler(_protegy(od, diagnostico))
+    assert (lido["acuidade_visual"], lido["acuidade_pior_olho"], lido["senso_cromatico"]) == (esperado, pior, "normal")
+
+
 def test_nao_recomendado_nunca_e_frase_de_normal():
     from types import SimpleNamespace
     linhas = [SimpleNamespace(texto=t, pagina=1) for t in (
