@@ -665,6 +665,20 @@ Classificações: Tipos de perda auditiva (Silman e Silverman 1997), grau de per
                                            "Perda auditiva neurossensorial leve"))["audiometria"] == "alterado"
 
 
+def test_audiometria_conclusao_ao_lado_da_otoscopia():
+    """A perda escrita ao lado de "Otoscopia / Conduto Normal ?" é a conclusão, não o achado da otoscopia (22/12/2026)."""
+    from app.services.conduta.leitores import qual_audiometria
+    lido = qual_audiometria.ler("""Avaliação Audiológica
+Audiometria Tonal
+Otoscopia /
+Conduto Normal ?
+OD: PERDA AUDITIVA NA FREQUENCIA DE 6 KHZ E DEMAIS FREQUENCIAS DENTRO DOS PADROES
+DE NORMALIDADE
+OE: LIMIARES AUDITIVOS DENTRO DOS PADROES DE NORMALIDADE
+""")
+    assert (lido["audiometria"], lido["audiometria_lado"]) == ("alterado", "od")
+
+
 def test_opcao_de_cor_com_caixa_vazia_nao_e_resultado():
     """"Normal" marcado e "Deficiência"/"Daltonismo" com a caixa vazia em linhas separadas (22/12/2026)."""
     from app.services.conduta.leitores import qual_acuidade

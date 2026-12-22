@@ -200,7 +200,10 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
     for k, n in enumerate(seg):
         if _MEATO.search(n):
             for m in range(k, min(len(seg), k + 4)):
-                if m == k or re.match(r"(?:OD|OE|O\.D|O\.E|ORELHA)\b|(?:S\.? ?)?ALT\.?$|NORMAL$", seg[m]):
+                # "Otoscopia / Conduto Normal? / OD: PERDA AUDITIVA NA FREQUENCIA...": a conclusão escrita ao lado da
+                # otoscopia não é o achado dela (Wecare, 22/12/2026).
+                if m == k or (re.match(r"(?:OD|OE|O\.D|O\.E|ORELHA)\b|(?:S\.? ?)?ALT\.?$|NORMAL$", seg[m])
+                              and not re.search(r"PERDA AUDITIVA|LIMIARES", seg[m])):
                     fora[m] = True
         if _DECLARACAO.search(n):  # o termo continua nas linhas seguintes
             for m in range(k, min(len(seg), k + 4)):
