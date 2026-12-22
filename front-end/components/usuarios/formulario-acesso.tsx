@@ -176,6 +176,7 @@ export function FormularioAcesso({
   onTipo,
   confirmadoExterno,
   onConfirmadoExterno,
+  pedirConfirmacao = true,
   cargo,
   onCargo,
   cargosPermitidos,
@@ -196,6 +197,8 @@ export function FormularioAcesso({
   /** E-mail de fora como equipe interna: o checkbox de confirmação. */
   confirmadoExterno: boolean;
   onConfirmadoExterno: (v: boolean) => void;
+  /** Falso na edição que não muda o cargo: o acesso já foi confirmado quando ele foi dado. */
+  pedirConfirmacao?: boolean;
   cargo: UserRole | null;
   onCargo: (cargo: UserRole) => void;
   /** Cargos internos que quem está editando pode atribuir. */
@@ -252,14 +255,16 @@ export function FormularioAcesso({
                 intencional (ex.: visita de cliente interessado) e desative a conta quando acabar.
               </div>
             </div>
-            <label htmlFor="confirmar-externo" className="mt-2.5 flex cursor-pointer items-center gap-2 pl-6 text-xs font-medium text-red-900">
-              <Checkbox
-                id="confirmar-externo"
-                checked={confirmadoExterno}
-                onCheckedChange={(v) => onConfirmadoExterno(v === true)}
-              />
-              Confirmo o acesso de equipe interna para este e-mail
-            </label>
+            {pedirConfirmacao && (
+              <label htmlFor="confirmar-externo" className="mt-2.5 flex cursor-pointer items-center gap-2 pl-6 text-xs font-medium text-red-900">
+                <Checkbox
+                  id="confirmar-externo"
+                  checked={confirmadoExterno}
+                  onCheckedChange={(v) => onConfirmadoExterno(v === true)}
+                />
+                Confirmo o acesso de equipe interna para este e-mail
+              </label>
+            )}
           </div>
         )}
         {internoComoClinica && (

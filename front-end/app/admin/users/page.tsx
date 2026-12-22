@@ -230,7 +230,11 @@ export default function UsersAdminPage() {
   const cargoEdicao = cargoFinal(tipoEdicao, formCargo);
   // E-mail de fora como equipe interna só sai com a confirmação marcada (o servidor também exige).
   const faltaConfirmarNovo = sugeridoNovo === "clinica" && tipoNovo === "interna" && !formConfirmado;
-  const faltaConfirmarEdicao = sugeridoEdicao === "clinica" && tipoEdicao === "interna" && !formConfirmado;
+  // Na edição, só quando o cargo muda: quem já tem o cargo interno não confirma de novo para trocar o nome.
+  const papeisAtuais = selectedUser ? papeisDoUsuario(selectedUser) : [];
+  const cargoMudou = !(papeisAtuais.length === 1 && papeisAtuais[0] === cargoEdicao);
+  const precisaConfirmarEdicao = sugeridoEdicao === "clinica" && tipoEdicao === "interna" && cargoMudou;
+  const faltaConfirmarEdicao = precisaConfirmarEdicao && !formConfirmado;
 
   const verDashboardEfetivo = formVerDashboard ?? true;
   // Trocar o cargo volta o checkbox ao padrão.
@@ -722,6 +726,7 @@ export default function UsersAdminPage() {
                 onTipo={setFormTipo}
                 confirmadoExterno={formConfirmado}
                 onConfirmadoExterno={setFormConfirmado}
+                pedirConfirmacao={precisaConfirmarEdicao}
                 verDashboard={verDashboardEfetivo}
                 onVerDashboard={setFormVerDashboard}
                 podeMudarDashboard={canAssignAdmin}

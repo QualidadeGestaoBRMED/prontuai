@@ -211,6 +211,15 @@ def test_gestao_grava_o_checkbox_do_gestor(monkeypatch):
     assert set(banco.dashboard) == {"novo", "gestor"}
 
 
+def test_editar_sem_mudar_o_cargo_nao_pede_a_confirmacao_de_novo(monkeypatch):
+    """A tela manda `roles` em toda edição; a confirmação é para o cargo que muda."""
+    banco = BancoFalso([conta("v", "visita@cliente.com.br", CH)])
+    users = carregar(monkeypatch, banco, "app.api.v1.users")
+    editar(users, "v", {"name": "Outro Nome", "roles": ["CHECKER"]}, ADMIN)
+    assert banco.atualizado["name"] == "Outro Nome"
+    assert recusa(editar, users, "v", {"roles": ["CURATOR"]}, ADMIN).status_code == 400
+
+
 def test_so_o_admin_muda_o_dashboard(monkeypatch):
     banco = BancoFalso([conta("alvo", "c@grupobrmed.com.br", CH)])
     users = carregar(monkeypatch, banco, "app.api.v1.users")

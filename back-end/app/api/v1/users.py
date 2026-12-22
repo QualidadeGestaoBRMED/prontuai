@@ -319,7 +319,9 @@ async def update_user(
     alvo = user_db.get_user_by_id(user_id)
     if alvo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
-    _exigir_cargo_do_tipo_de_conta(alvo.email, papeis, user_update.confirmar_acesso_interno, admin)
+    # A tela manda o cargo em toda edição: a confirmação é só para quando ele muda, senão renomear a pediria de novo.
+    if papeis is not None and set(papeis) != set(alvo.roles):
+        _exigir_cargo_do_tipo_de_conta(alvo.email, papeis, user_update.confirmar_acesso_interno, admin)
 
     papeis_finais = papeis if papeis is not None else alvo.roles
     clinic_id = user_update.clinic_id
