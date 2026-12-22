@@ -1711,3 +1711,20 @@ def test_hba1c_com_a_referencia_na_pagina_seguinte():
     # Sem mandar ver adiante, ou sem "diabetes" ao lado, a faixa pode ser de outro exame.
     assert lida(laudo.format("") + risco)["situacao"] == "sem_referencia"
     assert lida(laudo.format("Vide abaixo") + "Ácido úrico\nMulheres: menor que 5,7 mg/dL\n")["situacao"] == "sem_referencia"
+
+
+@pytest.mark.parametrize("primeira, idade, esperada", [
+    ("18 a 60 anos: 13 a 43 mg/dL\n61 a 90 anos", 30, (13, 43)),
+    ("18 a 60 anos: 13 a 43 mg/dL\n61 a 90 anos", 70, (17, 49)),
+    # A primeira linha que serve à idade não tem número: vale a seguinte.
+    ("18 a 60 anos: vide nota\n18 a 90 anos", 30, (17, 49)),
+])
+def test_faixa_por_idade_com_varias_linhas(primeira, idade, esperada):
+    md = f"UREIA\nResultado: 45 mg/dL\nValor de referência:\n{primeira}: 17 a 49 mg/dL\n"
+    faixa = ne.ler_valores(md, "M", idade)["ureia"].faixa
+    assert (faixa.minimo, faixa.maximo) == esperada
+
+
+def test_glicada_com_o_corte_longe_do_valor():
+    md = "HEMOGLOBINA GLICADA\nResultado: 5,8 %\n" + "texto do laboratorio " * 20 + "\nNormal: menor que 5,7%\n"
+    assert ne.ler_valores(md)["hba1c"].faixa.maximo == 5.7
