@@ -22,14 +22,12 @@ from tests.test_filtro_data_envio import BancoFalso, carregar
 
 def listar(mod, **extra):
     admin = User(id="u1", email="u1@grupobrmed.com.br", name="u1", role=UserRole.ADMIN, is_active=True)
-    return asyncio.run(
-        mod.list_documents_paged(
+    return mod.list_documents_paged(
             current_user=admin, queue=mod.DocumentQueue.MEDICO, compact=True, page=1, page_size=10,
             search=None, status_filter=None, sort_by="reviewed_at", sort_dir="desc",
             filter_clinic_id=None, uploaded_from=None, uploaded_to=None,
             previsao_from=None, previsao_to=None, **extra,
         )
-    )
 
 
 def test_fila_e_dia_da_aprovacao_chegam_ao_banco(monkeypatch):

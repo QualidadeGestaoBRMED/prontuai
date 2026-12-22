@@ -43,6 +43,7 @@ from app.core import metrics
 from app.core.pii import mask_cpf, mask_identifier, mask_name, mask_filename
 from app.core import pii_redaction
 from app.services import layout_ocr
+from app.services import reordenacao_paginas
 
 logger = logging.getLogger(__name__)
 
@@ -1599,7 +1600,12 @@ def _get_ocr_semaphore() -> asyncio.Semaphore | None:
         return semaphore
 
 
-async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
+async def _ocr_pipeline_impl(
+    file,
+    salvar_markdown=True,
+    progress_hook: Optional[Callable[[str], None]] = None,
+    reordenar_paginas: bool = False,
+) -> Dict[str, Any]:
     """
     Pipeline completo: processa arquivo, extrai info, aplica fallbacks, salva markdown.
 
@@ -1721,6 +1727,24 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
         metrics.OCR_DURACAO.record(time.perf_counter() - start_total, {"motor": motor_metrica})
         logger.info(f"[OCR] Pipeline OCR finalizado em {time.perf_counter() - start_total:.2f}s")
 
+    # Reordenação das páginas (envio da clínica, só staging): antes de tudo o que
+    # lê o markdown, para a numeração nova valer em todas as etapas seguintes.
+    # Falhou, segue na ordem em que chegou.
+    reordenacao = None
+    if reordenar_paginas:
+        try:
+            aplicado = reordenacao_paginas.aplicar(markdown, layout, content)
+            if aplicado is not None:
+                markdown, layout, reordenacao = aplicado
+                logger.info(
+                    "[OCR] Reordenação de páginas: %s",
+                    "ordem alterada" if reordenacao["alterada"] else "ordem mantida",
+                )
+            else:
+                logger.info("[OCR] Reordenação de páginas não aplicada: páginas do OCR não batem com o PDF")
+        except Exception as erro_reordenacao:
+            logger.warning("[OCR] Reordenação de páginas ignorada: %s", type(erro_reordenacao).__name__)
+
     # Salvar markdown
     caminho_md = None
     if salvar_markdown:
@@ -1782,6 +1806,7 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
         # Só o Textract dá posição; Docling sai sem layout. Não vai para o
         # payload do documento: quem grava separa (ver `layout_ocr`).
         "layout": layout_ocr.montar(layout),
+        "reordenacao_paginas": reordenacao,
     }
 
     if "erro" in exames_info:
@@ -1800,15 +1825,21 @@ async def _ocr_pipeline_impl(file, salvar_markdown=True, progress_hook: Optional
     return info
 
 
-async def ocr_pipeline(file, salvar_markdown=True, progress_hook: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
+async def ocr_pipeline(
+    file,
+    salvar_markdown=True,
+    progress_hook: Optional[Callable[[str], None]] = None,
+    reordenar_paginas: bool = False,
+) -> Dict[str, Any]:
     """
     Wrapper com limite de concorrência para OCR.
     """
     semaphore = _get_ocr_semaphore()
+    argumentos = dict(salvar_markdown=salvar_markdown, progress_hook=progress_hook, reordenar_paginas=reordenar_paginas)
     if semaphore is None:
-        return await _ocr_pipeline_impl(file, salvar_markdown=salvar_markdown, progress_hook=progress_hook)
+        return await _ocr_pipeline_impl(file, **argumentos)
     async with semaphore:
-        return await _ocr_pipeline_impl(file, salvar_markdown=salvar_markdown, progress_hook=progress_hook)
+        return await _ocr_pipeline_impl(file, **argumentos)
 
 def extrair_todos_cpfs_regex(markdown: str, exclude_cpf: Optional[str] = None) -> List[str]:
     """Todos os CPFs válidos do texto, na ordem em que aparecem.

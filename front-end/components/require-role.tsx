@@ -9,6 +9,8 @@ import { UserRole, papeisDoUsuario, temAlgumPapel } from "@/hooks/usePermissions
 interface RequireRoleProps {
   children: ReactNode;
   allowedRoles: UserRole[];
+  /** Regra além do cargo (ex.: Gestor com o dashboard desligado). Falso nega como cargo errado. */
+  permitido?: boolean;
   fallback?: ReactNode;
   redirectTo?: string;
 }
@@ -38,6 +40,7 @@ interface RequireRoleProps {
 export function RequireRole({
   children,
   allowedRoles,
+  permitido = true,
   fallback,
   redirectTo = "/login"
 }: RequireRoleProps) {
@@ -63,7 +66,7 @@ export function RequireRole({
   const papeis = papeisDoUsuario(session?.user);
 
   // Not authorized
-  if (!temAlgumPapel(papeis, allowedRoles)) {
+  if (!temAlgumPapel(papeis, allowedRoles) || !permitido) {
     if (papeis.includes("CURATOR")) {
       redirect("/admin/exames");
     }
@@ -75,9 +78,6 @@ export function RequireRole({
     }
     if (papeis.includes("SENDER")) {
       redirect("/anexar-prontuario");
-    }
-    if (papeis.includes("VIEWER")) {
-      redirect("/dashboard");
     }
     if (fallback) {
       return <>{fallback}</>;

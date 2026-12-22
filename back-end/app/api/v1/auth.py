@@ -16,7 +16,7 @@ from app.core.auth import (
 from jose import JWTError, jwt as jose_jwt
 from app.core.config import settings
 from app.core.database import user_db
-from app.models.user import User
+from app.models.user import User, UserRole, com_dashboard
 from datetime import datetime
 from typing import Optional
 import logging
@@ -284,6 +284,8 @@ async def google_auth(auth_request: GoogleAuthRequest, request: Request):
         google_sub,
     )
 
+    # O menu do front mostra o dashboard por este campo; quem protege o dado é `require_dashboard`.
+    user = com_dashboard(user, user_db.acesso_dashboard(user.id))
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -534,7 +536,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
     """
     Retorna dados do usuário autenticado atual.
     """
-    return current_user
+    return com_dashboard(current_user, user_db.acesso_dashboard(current_user.id))
 
 
 @router.post("/verify")

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, UploadFile, File, Body, Depends, Form, Request
 from fastapi.responses import StreamingResponse
-from app.services import workflow_service, brmed_service, layout_ocr, reenvio_service
+from app.services import workflow_service, brmed_service, layout_ocr, reenvio_service, reordenacao_paginas, marca_oit_imagem
 from app.core.job_manager import job_manager
 from app.core.auth import (
     CONDUTA_ROLES, create_upload_token, require_envio, require_sender, require_upload_sender, get_current_user,
@@ -83,6 +83,57 @@ def _store_upload_file(file_path: str, original_name: str, prefix: str | None) -
     return str(dest_path)
 
 
+def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id: str) -> None:
+    """
+    Regrava o PDF guardado na ordem que o OCR aplicou às páginas
+    (`reordenacao_paginas`), para o arquivo bater com a numeração do markdown e
+    do layout. Vale também para o reaproveitamento do mesmo arquivo: o layout
+    reaproveitado já está na ordem do original.
+
+    O arquivo como chegou fica ao lado, com o prefixo `original_` (decisão de
+    18/12/2026, a rever: dobra o disco dos reordenados e o arquivamento só leva
+    o `file_path`).
+    """
+    reordenacao = resultado.get("reordenacao_paginas") if isinstance(resultado, dict) else None
+    if not stored_path or not isinstance(reordenacao, dict) or not reordenacao.get("alterada"):
+        return
+    criados: list[Path] = []
+    try:
+        with open(stored_path, "rb") as arquivo:
+            conteudo = arquivo.read()
+        reordenado = reordenacao_paginas.reordenar_pdf(conteudo, reordenacao["ordem"])
+        destino = Path(stored_path)
+        original = destino.with_name(f"original_{destino.name}")
+        provisorio = destino.with_name(f".{destino.name}.reordenando")
+        criados = [original, provisorio]
+        original.write_bytes(conteudo)
+        provisorio.write_bytes(reordenado)
+        os.replace(provisorio, destino)
+        reordenacao["arquivo_original"] = original.name
+        reordenacao["arquivo_reordenado"] = True
+        logger.info("[JOB %s] PDF regravado com as páginas reordenadas", job_id)
+    except Exception as erro:
+        # O OCR já está na numeração nova: o destaque no PDF vai cair na página
+        # errada. A aba "Ordem das páginas" mostra o aviso.
+        reordenacao["arquivo_reordenado"] = False
+        # O arquivo guardado continua o que chegou: a cópia e o provisório sobrariam sem ninguém apontar para eles.
+        for sobra in criados:
+            sobra.unlink(missing_ok=True)
+        logger.error("[JOB %s] Falha ao regravar o PDF reordenado: %s", job_id, type(erro).__name__)
+
+
+def _marca_oit_da_imagem(layout: dict | None, stored_path: str | None, resultado: dict) -> None:
+    """Marca da 1B do RX OIT que o OCR perdeu, lida na imagem do PDF e gravada no layout (ver `marca_oit_imagem`).
+    Só com o arquivo guardado na mesma numeração de páginas do layout."""
+    if not isinstance(resultado, dict):
+        return
+    reordenacao = resultado.get("reordenacao_paginas")
+    if isinstance(reordenacao, dict) and reordenacao.get("alterada") and not reordenacao.get("arquivo_reordenado"):
+        return
+    markdown = (resultado.get("ocr_result") or {}).get("text", "") or ""
+    marca_oit_imagem.anotar_layout(layout, stored_path, markdown)
+
+
 def _get_clinic_cnpj(clinic_id: str | None) -> str | None:
     if not clinic_id:
         return None
@@ -138,7 +189,7 @@ def _origem_do_envio(origem: str | None, user: User) -> str | None:
         if not user.tem_papel(*CONDUTA_ROLES):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Apenas médicos ou gestores podem enviar documentos para a Conduta Médica.",
+                detail="Apenas médicos ou administradores podem enviar documentos para a Conduta Médica.",
             )
         return origem
     if not user.tem_papel(UserRole.SENDER, UserRole.ADMIN, UserRole.MANAGER):
@@ -271,6 +322,7 @@ async def processar_documento_completo_api(
             clinic_name=_get_clinic_name(current_user.clinic_id),
         )
         layout = layout_ocr.separar(resultado)
+        await asyncio.to_thread(_marca_oit_da_imagem, layout, stored_path, resultado)
         logger.info(f"[REQUEST] Processamento concluído com sucesso para: {mask_filename(arquivo.filename)}")
 
         # Salvar documento no banco de dados
@@ -920,8 +972,11 @@ async def process_document_background(
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
                 contar_nas_metricas=not do_medico,
+                reordenar_paginas=settings.REORDENAR_PAGINAS_NO_ENVIO and not do_medico,
             )
             layout = layout_ocr.separar(resultado)
+        _reordenar_arquivo_guardado(stored_path, resultado, job_id)
+        await asyncio.to_thread(_marca_oit_da_imagem, layout, stored_path, resultado)
 
         # Salvar documento no banco
         try:

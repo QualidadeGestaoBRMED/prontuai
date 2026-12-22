@@ -1051,6 +1051,7 @@ async def _processar_documento_completo_impl(
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
     contar_nas_metricas: bool = True,
+    reordenar_paginas: bool = False,
 ) -> Dict[str, Any]:
     """
     Orquestra o processo completo de OCR, extração de CPF/exames, consulta da API ProntuAI
@@ -1101,7 +1102,8 @@ async def _processar_documento_completo_impl(
 
     ocr_resultado = await ocr_service.ocr_pipeline(
         arquivo,
-        progress_hook=ocr_progress_hook
+        progress_hook=ocr_progress_hook,
+        reordenar_paginas=reordenar_paginas,
     )
     logger.info(f"[WORKFLOW] OCR concluído em {time.perf_counter() - t_ocr:.2f}s")
     await send_progress(30, "ocr", f"OCR concluído. {len(ocr_resultado.get('exames', []))} exames encontrados")
@@ -1288,8 +1290,15 @@ async def _processar_documento_completo_impl(
             await send_progress(45, "brmed", "Falha na consulta de exames obrigatórios.")
     # Se nenhum CPF funcionou, retornar erro ou resultado parcial
     if not brmed_resultado or "erro" in brmed_resultado:
-        logger.error("[WORKFLOW] Não foi possível consultar exames obrigatórios na fonte configurada.")
         is_no_open_exam_order = _is_no_open_exam_order_error(brmed_resultado)
+        # Sem pedido em aberto ou dado do documento inválido é desfecho de negócio (o documento segue para a
+        # revisão), não falha do sistema: WARNING. ERROR fica para a falha técnica (STC-1368).
+        if isinstance(brmed_resultado, dict) and brmed_resultado.get("error_type") == "semantic":
+            logger.warning("[WORKFLOW] Exames obrigatórios não obtidos: %s (HTTP %s).",
+                           "sem expedição em aberto" if is_no_open_exam_order else "dado de consulta inválido",
+                           brmed_resultado.get("http_status"))
+        else:
+            logger.error("[WORKFLOW] Não foi possível consultar exames obrigatórios na fonte configurada.")
         business_error = None
         if is_no_open_exam_order:
             business_error = {
@@ -1357,6 +1366,8 @@ async def _processar_documento_completo_impl(
             # Posição das linhas no PDF. Sai daqui antes de gravar o payload:
             # ver `layout_ocr.separar`.
             layout_ocr.CHAVE_RESULTADO: ocr_resultado.get("layout"),
+            # A ordem aplicada às páginas (envio da clínica, staging): o arquivo guardado é regravado nela.
+            "reordenacao_paginas": ocr_resultado.get("reordenacao_paginas"),
             "status": "error",
             "cpf": cpf_fallback,
             "cpf_processado": cpf_fallback,
@@ -1474,6 +1485,10 @@ async def _processar_documento_completo_impl(
                 markdown_content or "",
                 exam_catalog_source.sinonimos_de,
             )
+            com_valor = evidencia_laboratorio.tirar_selo_com_valor_lido(
+                resultado_validacao.get("exames_comparativo", []), markdown_content or ""
+            )
+            exames_so_lista = [e for e in exames_so_lista if e not in com_valor]
             extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
                 resultado_validacao.get("exames_comparativo", []),
                 markdown_content or "",
@@ -1735,6 +1750,8 @@ async def _processar_documento_completo_impl(
         # Posição das linhas no PDF. Sai daqui antes de gravar o payload: ver
         # `layout_ocr.separar`.
         layout_ocr.CHAVE_RESULTADO: ocr_resultado.get("layout"),
+        # A ordem aplicada às páginas (envio da clínica, staging): o arquivo guardado é regravado nela.
+        "reordenacao_paginas": ocr_resultado.get("reordenacao_paginas"),
         "run_id": run_id,
         "cpf_processado": cpf_final if cpf_final else "Não encontrado",
         "cpf": cpf_final if cpf_final else "Não encontrado",  # Apelido para compatibilidade
@@ -1832,6 +1849,7 @@ async def processar_documento_completo(
     clinic_id: Optional[str] = None,
     clinic_name: Optional[str] = None,
     contar_nas_metricas: bool = True,
+    reordenar_paginas: bool = False,
 ) -> Dict[str, Any]:
     """`contar_nas_metricas=False`: o envio do médico (Conduta Médica) não é envio de clínica e fica fora das métricas
     de documentos (processados, validação, confiança). A duração do workflow, que é técnica, continua."""
@@ -1846,6 +1864,7 @@ async def processar_documento_completo(
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
                 contar_nas_metricas=contar_nas_metricas,
+                reordenar_paginas=reordenar_paginas,
             )
         async with processing_semaphore:
             return await _processar_documento_completo_impl(
@@ -1856,6 +1875,7 @@ async def processar_documento_completo(
                 clinic_id=clinic_id,
                 clinic_name=clinic_name,
                 contar_nas_metricas=contar_nas_metricas,
+                reordenar_paginas=reordenar_paginas,
             )
     except Exception:
         # Falhas não tratadas também contam como documento processado (com erro)

@@ -48,7 +48,14 @@ def _norm(t: str) -> str:
 
 _TITULO = re.compile(
     r"AUDIOMETRI|AUDIOME ?TRIA|AUDIOMETRICA|AUDIOGRAMA|AVALIACAO AUDIOLOGICA|LAUDO AUDIOLOGICO"
-    r"|PARECER AUDIOLOGICO|PARECER DO FONOAUDIOLOG|EXAME AUDIOMETRICO|AUDIOMETRIA DE TONS"
+    r"|PARECER AUDIOLOGICO|PARECER DO FONOAUDIOLOG|EXAME AUDIOMETRICO|AUDIOMETRIA DE TONS|EXAME AUDIOLOGICO"
+)
+# Laudo sem título na página (Pirapora, 22/12/2026: só "Repouso auditivo: 14 horas" e "LAUDO: LIMIARES AUDITIVOS DENTRO
+# DOS PADRÕES"): 38 de 488 audiometrias de dezembro saíam "Não lido". Vale só quando nenhum título tem conclusão.
+_SEM_TITULO = re.compile(
+    r"^REPOUSO AUDITIVO|^AUDIOMETRO\b"
+    r"|^(?:(?:LAUDO|CONCLUSAO|PARECER|RESULTADO|O\.? ?[DE]\.?|ORELHA (?:DIREITA|ESQUERDA))\s*[:-]?\s*)*"
+    r"(?:LIMIARES (?:AUDITIV|TONAIS|AUDIOLOGIC)|PERDA AUDITIVA (?:EM \d|DE GRAU|LEVE|MODERADA|SEVERA|PROFUNDA|NEURO|CONDUT|MISTA|SENSORIO))"
 )
 # Não é título de laudo: logoaudiometria/weber (campos internos), pergunta de questionário,
 # frase corrida de declaração, linha do audiômetro.
@@ -99,9 +106,16 @@ _ROTULO_SEM_VALOR = re.compile(r"^[A-Z][A-Z .()/-]{0,40}:\s*$")
 # laudo de limiares normais. Só o rótulo "tipo/grau (de) perda auditiva:" marca a legenda: a conclusão que cita os
 # autores ("OD: Perda sensorioneural em 4k a 8k (Silman e Silverman, 1997)") continua valendo, e o campo de formulário
 # com valor ("Tipo de perda auditiva: neurossensorial") também: a legenda precisa citar o autor do critério.
-_LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:")
+# "Classificações: Tipos de perda auditiva (Silman e Silverman 1997), grau de perda auditiva média..." é a mesma legenda
+# com o autor entre parênteses logo depois (22/12/2026).
+_LEGENDA_CRITERIO = re.compile(r"(?:TIPO|GRAU) (?:DE |DA )?PERDA AUDITIVA ?:"
+                               r"|CLASSIFICAC\w*:? TIPOS? DE PERDA AUDITIVA ?\(")
 # Linha de opções de grau com caixa ("Alterações: ( Leve ( ) Moderado ( ) Severo"): o OCR perde a marca; ilegível.
 _OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\s*MODERAD\w*\b.{0,12}\(\s*\)?\s*SEVER")
+# As duas conclusões do formulário impressas, sem a marca de qual vale (2b9c7bb7, 22/12/2026): "Limiares tonais dentro
+# dos padrões de normalidade" / "Limiares tonais alterados, sugerindo Perda Auditiva:". Com a caixa marcada a linha
+# começa por "(X)" e não casa.
+_OPCAO_CONCLUSAO = re.compile(r"LIMIARES TONAIS (?:DENTRO DOS PADROES DE NORMALIDADE|(ALTERADOS,? SUGERINDO PERDA AUDITIVA ?:))")
 _OPCAO = re.compile(
     r"(?:NORMAL|ALTERAD[OA]S?|ESTAVEL|AGRAVAMENTO|DESENCADEAMENTO|PIORA|MELHORA|REFERENCIAL|SEQUENCIAL"
     r"|(?:LIMIARES )?ACEITAVEIS|(?:NAO )?SUGESTIV[OA]S? DE (?:PAIR|PAINPSE|PERDA[A-Z ]*)|CONDUTIVA|NEUROSSENSORIAL"
@@ -109,6 +123,9 @@ _OPCAO = re.compile(
     r"|BILATERAL(?:MENTE)?|(?:SOMENTE )?A (?:ESQUERDA|DIREITA)|UNILATERAL|COM ALTERACAO|SEM ALTERACAO)"
 )
 
+# "...PARA A MÉDIA TRITONAL BILATERALMENTE, COM CONFIGURAÇÃO EM" / "ENTALHE À ESQUERDA. (OMS,2014)" (22/12/2026): a
+# segunda linha é a conclusão, não a citação da OMS. Normal só na média de 500 a 2000 Hz, com queda nos agudos.
+_CONFIGURACAO_QUEBRADA = re.compile(r"\bCONFIGURACAO(?: AUDIOMETRICA)?(?: EM)?$")
 _NEGACAO = re.compile(r"\b(?:SEM|AUSENCIA DE|NAO HA|NAO APRESENTA|NAO FORAM|NAO SE OBSERV\w*|NEGA)\b[^.;]{0,50}")
 _EXCETO = re.compile(r"\b(?:EXCETO|EXCEPTO|EXETO|EXATO|EXCETUANDO|COM EXCECAO)\b[^;|]{0,60}?(?:\d|HZ|KHZ|KG|FREQ|\bOD\b|\bOE\b|AGUD)")
 _ALTERADO = re.compile(
@@ -120,6 +137,10 @@ _ALTERADO = re.compile(
     # "Limiares auditivos FORA dos limites aceitáveis nas frequências de 4000 a 8000 Hz" saía normal pelo "limites
     # aceitáveis" de _NORMAL (vistoria de 18/12/2026: 12 de 16 documentos, perdas de 35 a 60 dB). Vem antes do normal.
     r"|\bFORA D[OA]S? (?:LIMITES?|PADR\w*|NORMALIDADE|PARAMETROS)"
+    # Laudo manuscrito (21/12/2026): "dentro da normalidade conforme média tritonal, COM ALTERAGAO em 6K - 30dB"
+    # (alteração lida com G/Z/LL), "PERDA ISOLADA nas frequências 4K e 6K", "curva apresenta QUEDA NAS FREQUÊNCIAS".
+    r"|MEDIA TRITONAL\b.{0,60}\bCONFIGURACAO (?:AUDIOMETRICA )?(?:EM )?(?:\| )?(?:EM )?(?:ENTALHE|DESCENDENTE)"
+    r"|\bA[LI]{1,2}[TL]ERA[GCZ]\w*|PERDA ISOLADA|(?:QUEDA|PERDA) NAS? FREQU"
 )
 # Rodapé/legenda de critério que cita "perda auditiva" sem ser conclusão.
 # Ancorado no começo: "Perda auditiva neurossensorial leve bilateral de acordo com a classificação..." é conclusão.
@@ -135,9 +156,16 @@ _NORMAL = re.compile(
     r"|[DO]ENTRO\W?\s?(?:D[OA]S?)?\W?\s?\w{0,2}ADR\w{1,3}\b|\bDA ?NORMAL\w*DADE|NORMALDADE|DANORMALIDADE"
     r"|\b\w{0,2}IMIA\w{1,4} (?:\w+ )?NORM\w*"  # OCR torto: "LIMIARES TONAIN NORMAIN"
     r"|\bAUDI\w{0,5} NORMA\w*"  # OCR torto: "LIQUARE AUDITION NORMAIS" (vistoria de 09/12/2026)
+    # 21/12/2026: "limiares tonais compatíveis com os | padrões de normalidade" (quebra de linha), e o manuscrito
+    # "LIMIARES AUDITIVES IDENTRO DA NORMA-", "LIMIARIS AUDITIVOS DESTRO AA NOR", "LIMIARES AUDITIVOS MORMAIS".
+    r"|COMPATIVE\w* COM (?:OS |\d+ )?(?:\| )?PADR|NORMALIDADE EM A\.? ?O\b"
+    r"|(?:LIMI|IMIA)\w*\W+(?:\w+\W+){0,2}\w{0,2}[EA][NUS]TR[OE]\W+[DA][AO]'?S?\W+(?:\| )?(?:NOR|NER|MOR|BOR|PADR|NORMA)"
+    r"|(?:LIMI|IMIA)\w* AUDI\w* (?:\| )?(?:[NM]O?R?MA(?:IS|IN|NIC)|NAMAIS)\b"
 )
 _CIENCIA_ALTERACAO = re.compile(
     r"DECLARACAO DE CIENCIA DE ALTERACAO AUDITIVA|CIENTE DE APRESENTAR ALTERACAO AUDITIVA"
+    # A folha que só assina quem tem perda, com o tipo escrito à mão ("PA mista nas freq. de 4 e 8 kHz"; 22/12/2026).
+    r"|ESTOU COM UMA ALTERACAO AUDITIVA DETECTADA"
 )
 
 
@@ -163,16 +191,43 @@ def _eh_titulo(linhas: list[str], i: int) -> bool:
 
 
 def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
-    out = []
-    for i in range(len(linhas)):
-        if not _eh_titulo(linhas, i):
-            continue
-        fim = min(len(linhas), i + MAX_LINHAS)
-        for j in range(i + 1, fim):
+    com_titulo = _janelas_de(linhas, [i for i in range(len(linhas)) if _eh_titulo(linhas, i)])
+    if any(_conclusao(_linhas_lidas(linhas, a, b)) != "sem_conclusao" for a, b in com_titulo):
+        return com_titulo
+    # Nenhum título com conclusão: a folha com ela pode estar solta, longe do título (Cisviver, 22/12/2026: a grade na
+    # página 7 e "OE: Perda auditiva em 6 e 8Khz" na 19, sem título).
+    soltas = [i for i, n in enumerate(linhas)
+              if _SEM_TITULO.search(n) and not any(a <= i < b for a, b in com_titulo)]
+    return com_titulo + _janelas_de(linhas, soltas, sem_titulo=True)
+
+
+def eh_folha_sem_titulo(texto: str) -> bool:
+    """Linha que abre a leitura do laudo sem título ("OD: Limiares auditivos dentro..."): o clique da tela usa."""
+    return bool(_SEM_TITULO.search(_norm(texto)))
+
+
+def _janelas_de(linhas: list[str], inicios: list[int], sem_titulo: bool = False) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for i in inicios:
+        if sem_titulo and out and i < out[-1][1]:
+            continue  # sem título, o mesmo laudo tem várias âncoras: uma janela só
+        # Só linha com texto conta no limite: a grade do audiograma solta centenas de números soltos (eixo, frequências,
+        # limiares) e a conclusão na página seguinte ficava fora da janela (Cisviver, 21/12/2026).
+        fim, com_texto = len(linhas), 0
+        for j in range(i + 1, len(linhas)):
+            # A folha sem título não passa da página dela: ia até "testes alterados" da glicemia (22/12/2026).
+            if sem_titulo and linhas[j].startswith("<!-- PAGINA"):
+                fim = j
+                break
             if len(linhas[j]) <= 90 and _FIM_JANELA.search(linhas[j]) and not _TITULO.search(linhas[j]):
                 fim = j
                 break
-        if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i + 1, fim)):
+            com_texto += bool(re.search(r"[A-Z]{2}", linhas[j]))
+            if com_texto >= MAX_LINHAS:
+                fim = j
+                break
+        # Sem título, a própria âncora pode ser a conclusão.
+        if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i if sem_titulo else i + 1, fim)):
             out.append((i, fim))
     return out
 
@@ -183,7 +238,10 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
     for k, n in enumerate(seg):
         if _MEATO.search(n):
             for m in range(k, min(len(seg), k + 4)):
-                if m == k or re.match(r"(?:OD|OE|O\.D|O\.E|ORELHA)\b|(?:S\.? ?)?ALT\.?$|NORMAL$", seg[m]):
+                # "Otoscopia / Conduto Normal? / OD: PERDA AUDITIVA NA FREQUENCIA...": a conclusão escrita ao lado da
+                # otoscopia não é o achado dela (Wecare, 22/12/2026).
+                if m == k or (re.match(r"(?:OD|OE|O\.D|O\.E|ORELHA)\b|(?:S\.? ?)?ALT\.?$|NORMAL$", seg[m])
+                              and not re.search(r"PERDA AUDITIVA|LIMIARES", seg[m])):
                     fora[m] = True
         if _DECLARACAO.search(n):  # o termo continua nas linhas seguintes
             for m in range(k, min(len(seg), k + 4)):
@@ -194,11 +252,18 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
             # n.count(";"): linha de opções "do tipo: ( ) neurossensorial; ( ) condutiva; ( ) mista;"
             # em que o OCR some com a caixa marcada e às vezes com a vazia -> ilegível, sai inteira.
             fora[k] = True
-        elif _CITACAO.search(n) and not re.search(r"PERDA|LIMIAR|AUDIOMETRIA|AUDICAO", n):
+        elif (_CITACAO.search(n) and not re.search(r"PERDA|LIMIAR|AUDIOMETRIA|AUDICAO", n)
+              and not (k > 0 and _CONFIGURACAO_QUEBRADA.search(seg[k - 1]))):
+            fora[k] = True
+    modelo = [(k, m) for k, n in enumerate(seg) if (m := _OPCAO_CONCLUSAO.fullmatch(n))]
+    if len({bool(m.group(1)) for _, m in modelo}) == 2:
+        for k, _ in modelo:
             fora[k] = True
     opc = [bool(_OPCAO.fullmatch(n)) for n in seg]
     for k in range(len(seg)):
-        if opc[k] and ((k > 0 and opc[k - 1]) or (k + 1 < len(seg) and opc[k + 1])):
+        # "Obstrução Total" / "Obstrução Parcial" / "Alterada": a opção logo depois de outra da meatoscopia é dela.
+        if opc[k] and ((k > 0 and (opc[k - 1] or re.fullmatch(r"OBSTRUCAO(?: TOTAL| PARCIAL)?", seg[k - 1])))
+                       or (k + 1 < len(seg) and opc[k + 1])):
             fora[k] = True
     return [_CAIXA_VAZIA.sub(" ", _ROTULO_VAZIO.sub(" ", n)) for k, n in enumerate(seg) if not fora[k]]
 
@@ -257,6 +322,9 @@ _GRAU = [("profunda", re.compile(r"PROFUND")), ("severa", re.compile(r"SEVER")),
 _AMBAS = re.compile(r"AMBAS|BILATERA|AMBOS OS OUVIDOS|\bA\.? ?O\.?\b|BIAURAL|BINAURAL")
 _OD = re.compile(r"\bO\.? ?D\b|ORELHA DIREIT|OUVIDO DIREIT|A DIREITA\b|\bDIREITA\s*:")
 _OE = re.compile(r"\bO\.? ?E\b|ORELHA ESQUERD|OUVIDO ESQUERD|A ESQUERDA\b|\bESQUERDA\s*:")
+# "Normoacusia em orelha esquerda, e, perda auditiva" / "condutiva em orelha direita": a orelha normal citada na linha da
+# perda fazia dela uma perda bilateral (22/12/2026).
+_ORELHA_NORMAL = re.compile(r"NORMOACUSIA (?:EM |NA |NO |DA |DO |A )?(?:ORELHA |OUVIDO )?(?:DIREIT[AO]|ESQUERD[AO]|O\.? ?[DE]\b)")
 _AGRAVA_SIM = re.compile(r"(?<!NAO )SUGESTIV\w* DE (?:DESENCADEAMENTO|AGRAVAMENTO)|\(\s*X\s*\)\s*(?:DESENCADEAMENTO|AGRAVAMENTO)"
                          r"|(?<!NAO )HOUVE (?:DESENCADEAMENTO|AGRAVAMENTO)|(?:COM|APRESENTA) AGRAVAMENTO|PIORA (?:EM RELACAO|DOS LIMIARES)")
 _AGRAVA_NAO = re.compile(r"ESTAVEL EM RELA|NAO SUGESTIV\w* DE (?:DESENCADEAMENTO|AGRAVAMENTO)|SEM (?:SINAIS DE )?(?:DESENCADEAMENTO|AGRAVAMENTO)"
@@ -292,7 +360,8 @@ def _detalhe(lidas: list[str], conclusao: str) -> dict[str, Optional[str]]:
         if _AMBAS.search(texto):
             lado = "bilateral"
         else:
-            od, oe = any(_OD.search(l) for l in perda), any(_OE.search(l) for l in perda)
+            com_perda = [_ORELHA_NORMAL.sub(" ", l) for l in perda]
+            od, oe = any(_OD.search(l) for l in com_perda), any(_OE.search(l) for l in com_perda)
             lado = "bilateral" if od and oe else "od" if od else "oe" if oe else None
     agrava = None
     t2 = " | ".join(l for l in concl if not _ORIENTA.search(l))

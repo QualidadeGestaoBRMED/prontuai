@@ -214,8 +214,22 @@ export interface ProcessResult {
   storageFilename?: string
 }
 
+/** Ordem que o envio deu às páginas (`result_payload.reordenacao_paginas`, STC-1347, só staging). */
+export type ReordenacaoPaginas = {
+  versao: number
+  estrategia: string
+  alterada: boolean
+  /** Nº da página original que ficou em cada posição nova: `ordem[0]` é a original que virou a página 1. */
+  ordem: number[]
+  /** Tipo de cada página original: `tipos[0]` é o da original 1. */
+  tipos: string[]
+  /** False quando o OCR foi renumerado mas o PDF não pôde ser regravado. */
+  arquivo_reordenado?: boolean
+}
+
 // Estrutura de resposta do backend (da API existente)
 export interface DocumentProcessingResult {
+  reordenacao_paginas?: ReordenacaoPaginas | null
   reenvio?: ReenvioLiberado | null
   reenvio_desfeito?: ReenvioDesfeito | null
   cpf: string

@@ -52,14 +52,12 @@ def carregar(monkeypatch, banco):
 def listar(mod, uploaded_from=None, uploaded_to=None):
     checador = User(id="u1", email="u1@grupobrmed.com.br", name="u1",
                     role=UserRole.CHECKER, is_active=True)
-    return asyncio.run(
-        mod.list_documents_paged(
+    return mod.list_documents_paged(
             current_user=checador, queue=None, compact=True, page=1, page_size=10,
             search=None, status_filter=None, sort_by="uploaded_at", sort_dir="desc",
             filter_clinic_id=None, uploaded_from=uploaded_from, uploaded_to=uploaded_to,
             previsao_from=None, previsao_to=None,
         )
-    )
 
 
 def test_dia_local_chega_ao_banco_em_utc_sem_fuso(monkeypatch):

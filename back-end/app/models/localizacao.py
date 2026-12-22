@@ -3,7 +3,7 @@ Onde um trecho do documento está no PDF: página e caixas, para a checagem rola
 até ele e destacá-lo. Coordenadas em fração da página (0 a 1, origem no canto
 superior esquerdo), como o Textract as entrega.
 """
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -46,6 +46,8 @@ class DivergenciaPagina(BaseModel):
     pagina: int
     # O trecho de outra pessoa, ou o título do laudo sem identificação.
     caixas: List[Caixa]
+    # O nome da outra pessoa, como a análise gravou (só em diferente).
+    nome: Optional[str] = None
 
 
 class DivergenciasDocumento(BaseModel):

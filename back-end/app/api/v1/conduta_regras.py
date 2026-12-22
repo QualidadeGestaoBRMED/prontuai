@@ -1,7 +1,7 @@
 """
 Regras de conduta por empresa (STC-1240): leitura e ajuste pela tela Administração › Regras de conduta.
 
-Só ADMIN, MANAGER e MEDICO (`require_conduta`). Nada se apaga: desativar e reativar substituem o DELETE, e cada
+Só ADMIN e MEDICO (`require_conduta`). Nada se apaga: desativar e reativar substituem o DELETE, e cada
 mudança fica em `conduta_regras_historico` com o antes e o depois. O middleware grava o `audit_log` de todo
 POST/PATCH; `request.state.audit` dá nome à ação e aponta o registro.
 

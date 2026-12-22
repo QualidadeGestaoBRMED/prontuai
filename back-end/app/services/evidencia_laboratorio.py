@@ -78,6 +78,9 @@ _RESULTADO = re.compile(
     r"|G/DL|G DL|U/L|U L|UI/L|MUI|NG/ML|NG ML|UG/DL|UG DL|%|MM3|MIL|MMOL|MEQ|PG|FL|UG/G|MG/G|PCT)\b"
 )
 
+# Laudo liberado antes do resultado: o que vem depois é do exame seguinte (22/12/2026).
+_EM_ANDAMENTO = re.compile(r"\bEM ANDAMENTO\b.*")
+
 _CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 
 
@@ -182,7 +185,7 @@ def avaliar(
     if not ocorrencias:
         return None, None
     for m in ocorrencias:
-        janela = _DATA.sub(" ", doc.texto[m.end():m.end() + JANELA_RESULTADO])
+        janela = _EM_ANDAMENTO.sub(" ", _DATA.sub(" ", doc.texto[m.end():m.end() + JANELA_RESULTADO]))
         if _RESULTADO.search(janela):
             return COM_RESULTADO, mascarar_linha(doc.linha_em(m.start()))
     return SO_LISTA, mascarar_linha(doc.linha_em(ocorrencias[0].start()))
@@ -233,6 +236,34 @@ def anotar_comparativo(
             if linha is not None:
                 item["linha_origem"] = linha
     return so_lista
+
+
+def tirar_selo_com_valor_lido(comparativo: list[dict[str, Any]], markdown: str) -> list[str]:
+    """
+    Tira o "so_lista" do exame com o valor lido no laudo pelo leitor da coluna Normalidade, no próprio dict. Devolve os
+    exames. Roda depois de `anotar_comparativo`.
+
+    O laudo imprime o analito com um nome que a busca não conhece ("Hormônio Tireoestimulante" / "1,11" / "Ultrassensível
+    (TSH)"): o selo dizia "Só na lista do ASO" e o clique no valor abria o laudo (436 de 829 selos de 01/11 a
+    22/12/2026; dos 33 exames com selo que o revisor marcou como ausentes, só 1 perde o selo, e o laudo dele está no
+    PDF). Exame de vários parâmetros precisa de um terço deles: um "Eritrócitos" solto é da urina, não o hemograma.
+    """
+    selados = [i for i in comparativo if i.get("evidencia") == SO_LISTA and i.get("exame")]
+    if not selados:
+        return []
+    # Import aqui: o leitor de laboratório é pesado e só entra quando algum exame ficou com o selo.
+    from app.services import normalidade_exames
+
+    lidos = set()
+    for item in normalidade_exames.avaliar_documento(markdown or "", selados):
+        com_valor = sum(1 for p in item["parametros"] if p["situacao"] != normalidade_exames.SEM_RESULTADO)
+        if com_valor and com_valor * 3 >= len(item["parametros"]):
+            lidos.add(item["exame"])
+    for item in selados:
+        if item["exame"] in lidos:
+            item["evidencia"] = COM_RESULTADO
+            item["justificativa"] = item.pop("justificativa_comparacao", item.get("justificativa"))
+    return sorted(lidos)
 
 
 def descartar_extras_do_mesmo_resultado(

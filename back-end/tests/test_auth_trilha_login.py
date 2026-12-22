@@ -27,6 +27,9 @@ class FakeUserDB:
     def get_user_by_email(self, email):
         return self.users_by_email.get(email)
 
+    def acesso_dashboard(self, user_id):
+        return None  # sem o checkbox gravado: vale o padrão do cargo
+
     def add_user(self, email, role=UserRole.CHECKER, is_active=True, clinic_id=None):
         user = User(
             id=f"user-{email}",

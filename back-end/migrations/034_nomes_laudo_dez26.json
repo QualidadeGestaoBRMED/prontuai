@@ -1,0 +1,88 @@
+{
+ "versao": "034",
+ "descricao": "Nomes com que o laudo imprime o exame e que deixavam o selo 'Só na lista do ASO' com o laudo anexado (22/12/2026).",
+ "regras": [
+  {
+   "chave": "termos_extras.trans_muconico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 60,
+   "padrao_nome": "TRANS\\ ?MUCONICO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "TRANS TRANS MUCONICO",
+     "ACIDO T T MUCONICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO TRANS TRANSMUCONICO"
+    ]
+   },
+   "notas": "O laudo separa 'trans, trans mucônico'; o BRNET pede 'TRANS-TRANSMUCÔNICO'."
+  },
+  {
+   "chave": "termos_extras.fenilmercapturico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 70,
+   "padrao_nome": "FENIL\\ ?MERCAPTURICO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "FENILMERCAPTURICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO FENIL MERCAPTURICO"
+    ]
+   },
+   "notas": "O laudo imprime 'Ácido S-fenilmercaptúrico'."
+  },
+  {
+   "chave": "termos_extras.metil_hipurico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 80,
+   "padrao_nome": "METIL\\ ?HIPURICO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "METILHIPURICO",
+     "METIL HIPURICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO METIL HIPURICO"
+    ]
+   },
+   "notas": null
+  },
+  {
+   "chave": "termos_extras.reticulocitos",
+   "perfil": "hemograma",
+   "papel": "termos_extras",
+   "ordem": 90,
+   "padrao_nome": "RETICULOCITOS",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "PERFIL RETICULOCITARIO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "RETICULOCITOS"
+    ]
+   },
+   "notas": "DASA: 'Perfil reticulocitário', com o valor em 'Porcentagem'."
+  }
+ ]
+}

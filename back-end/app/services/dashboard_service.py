@@ -5,9 +5,11 @@ dev e staging exibirem número de produção, que é a pior forma de errar: pare
 certo. Aqui o dado vem sempre do `DATABASE_URL` do processo — em dev, dado de
 dev; em produção, produção.
 
-A consulta (`sql/dashboard_indicadores.sql`) é analítica: varre `documents`,
-`audit_logs` e o `result_payload` inteiro em três granularidades, e leva alguns
-segundos. Por isso ela NÃO roda a cada acesso.
+A consulta (`sql/dashboard_indicadores.sql`) é analítica: varre `documents` e
+`audit_logs` em três granularidades. Em 17/12/2026 levava 140–190 s em produção
+(64 s na cópia local); sem as seções que a tela descartava e sem converter o
+`result_payload` de cada documento, caiu para 11 s na mesma cópia (STC-1341).
+Mesmo assim ela NÃO roda a cada acesso.
 
 Quando ela roda:
   * uma vez por dia, no horário de virada (7h em São Paulo, por padrão), numa
@@ -47,9 +49,10 @@ logger = logging.getLogger(__name__)
 
 _SQL_PATH = os.path.join(os.path.dirname(__file__), "sql", "dashboard_indicadores.sql")
 
-# Seções que o dashboard consome. O resto do que a consulta devolve ('revisao',
-# 'extracao_dia' e 'exames', que alimentava a aba "Onde atuar", removida) é
-# descartado para não trafegar ~70 KB que ninguém lê.
+# Seções que o dashboard consome. A consulta devolvia também 'revisao',
+# 'extracao_dia' e 'exames' (a aba "Onde atuar", removida), que eram descartadas
+# aqui depois de custar ~40 s de cálculo; saíram da consulta na STC-1341. O filtro
+# fica para a consulta nunca mandar à tela uma seção que ela não espera.
 SECOES = ("periodo", "totais", "series", "acuracia", "clinicas")
 
 # Virada do dia: a partir daqui o número do dia anterior é considerado velho.
@@ -130,18 +133,16 @@ _pedidos_mes: dict[tuple[int, int], dict[int, _Pedido]] = {}
 # `mode()` resolve o pedido que tem documento de mais de uma clínica (reenvio por
 # outra unidade): vence a que mais enviou.
 _SQL_DOCS_POR_PEDIDO = r"""
-WITH d AS (
-    SELECT d.created_at, c.name AS clinica,
-           CASE WHEN d.result_payload LIKE '{%' AND pg_input_is_valid(d.result_payload, 'jsonb')
-                THEN d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}' END AS pedido
-    FROM documents d
-    JOIN clinics c ON c.id = d.clinic_id
-    WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
-)
-SELECT pedido::bigint, count(*), min(created_at)::date,
-       mode() WITHIN GROUP (ORDER BY clinica) AS clinica
-FROM d WHERE pedido ~ '^\d{1,18}$'
-GROUP BY pedido
+-- `pedido_exame_id` é derivado do payload na gravação (`pedido_exame_id_do_payload`);
+-- ler a coluna em vez de converter o `result_payload` de cada documento tirou ~18 s
+-- (STC-1341). Conferido em 17/12/2026: igual ao do payload em todos os documentos.
+SELECT d.pedido_exame_id, count(*), min(d.created_at)::date,
+       mode() WITHIN GROUP (ORDER BY c.name) AS clinica
+FROM documents d
+JOIN clinics c ON c.id = d.clinic_id
+WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
+  AND d.pedido_exame_id IS NOT NULL
+GROUP BY d.pedido_exame_id
 """
 
 # Cadastros habilitados. É a definição de "clínica no ProntuAI": ter cadastro
@@ -166,20 +167,20 @@ WHERE is_active AND name NOT IN ('teste', 'testando', 'Clinica Default')
 # dia a mais não está confirmado — só a diferença foi medida. É a previsão certa
 # para cobrar o técnico porque é a que o ProntuAI recebe no processamento.
 _SQL_PRAZOS = r"""
+-- Pedido e prazo vêm das colunas derivadas do payload na gravação
+-- (`pedido_exame_id_do_payload`, `previsao_liberacao_do_payload`), sem converter
+-- o `result_payload` de cada documento (~14 s a menos, STC-1341). A coluna do
+-- prazo aceita também a data em ISO que três documentos de 2025 trazem.
 SELECT
-    (d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}')::bigint AS pedido,
+    d.pedido_exame_id AS pedido,
     (d.created_at AT TIME ZONE 'UTC' AT TIME ZONE :fuso)::date AS enviado,
     CASE WHEN d.validation_status = 'validated' AND d.reviewed_by IS NOT NULL
          THEN (d.reviewed_at AT TIME ZONE 'UTC' AT TIME ZONE :fuso)::date END AS liberado_pelo_tecnico,
-    CASE WHEN d.result_payload::jsonb #>> '{brmed_result,data_previsao_liberacao}' ~ '^\d{2}/\d{2}/\d{4}$'
-         THEN to_date(d.result_payload::jsonb #>> '{brmed_result,data_previsao_liberacao}', 'DD/MM/YYYY')
-    END AS prazo_brmed
+    d.data_previsao_liberacao AS prazo_brmed
 FROM documents d
 JOIN clinics c ON c.id = d.clinic_id
 WHERE c.name NOT IN ('teste', 'testando', 'Clinica Default')
-  AND d.result_payload LIKE '{%'
-  AND pg_input_is_valid(d.result_payload, 'jsonb')
-  AND d.result_payload::jsonb #>> '{brmed_result,pedido_exame_id}' ~ '^\d{1,18}$'
+  AND d.pedido_exame_id IS NOT NULL
   -- Reenvio: o pedido já tem a linha do original. Desde 06/11/2026 só a coluna
   -- `reenvio_de` marca o reenvio; o status 'reenvio' é dos gravados antes disso.
   AND d.validation_status IS DISTINCT FROM 'reenvio'

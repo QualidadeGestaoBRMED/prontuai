@@ -346,6 +346,27 @@ def check_if_migration_needed() -> tuple[bool, list[str]]:
             logger.warning("⚠️  Migration 031 necessária: tabela exam_report_rule_loads não existe")
             migrations_needed.append("031_add_cargas_regras_exames.sql")
 
+        # Verificar migration 032: gestor com ou sem o dashboard (STC-1333, 17/12/2026).
+        cursor.execute("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_name='usuarios_acesso_dashboard'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 032 necessária: tabela usuarios_acesso_dashboard não existe")
+            migrations_needed.append("032_add_usuarios_acesso_dashboard.sql")
+
+        # Verificar migration 033: índices das notificações, da busca das listas e o CPF duplicado (STC-1368).
+        # Como a 009, olha pg_indexes. O índice do sino é o que sempre nasce: o trigram depende do pg_trgm.
+        cursor.execute("""
+            SELECT indexname
+            FROM pg_indexes
+            WHERE tablename='notifications' AND indexname='idx_notifications_user_created'
+        """)
+        if not cursor.fetchone():
+            logger.warning("⚠️  Migration 033 necessária: índice idx_notifications_user_created não existe")
+            migrations_needed.append("033_indices_notificacoes_busca_cpf.sql")
+
         cursor.close()
         conn.close()
 

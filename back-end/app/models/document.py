@@ -251,6 +251,12 @@ class ReviewTiming(BaseModel):
     open_count: Optional[int] = None
 
 
+class ConferenciaDivergencia(BaseModel):
+    """Uma página de outra pessoa que o revisor abriu e confirmou ser do paciente."""
+    campo: str = Field(max_length=40)
+    pagina: int = Field(ge=1, le=10000)
+
+
 class DocumentUpdate(BaseModel):
     """Schema para atualização de documento"""
     validation_status: Optional[str] = None
@@ -273,6 +279,9 @@ class DocumentUpdate(BaseModel):
     encaminhar_medico: Optional[bool] = None
     # Observação do revisor para o médico, junto da escolha de encaminhar (14/12/2026). Só vale na aprovação.
     observacao_encaminhamento: Optional[str] = Field(default=None, max_length=2000)
+    # Páginas com CPF ou nome de outra pessoa que o revisor conferiu antes de aprovar (21/12/2026): a Checagem
+    # pede a conferência quando há divergência. Vai só para a trilha (audit_log), não muda a decisão.
+    conferencia_divergencias: Optional[List[ConferenciaDivergencia]] = Field(default=None, max_length=50)
     confidence_score: Optional[float] = None
     quality_score: Optional[float] = None
     mandatory_coverage: Optional[float] = None

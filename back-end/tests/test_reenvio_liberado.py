@@ -71,12 +71,12 @@ def test_chaves_vao_limpas_para_a_consulta():
     reenvio_service.liberado_anterior(
         banco,
         {"brmed_result": {"pedido_exame_id": "987"}, "cnpj_processado": "12.345.678/0001-90"},
-        cpf="057.002.317-35", content_hash="abc", clinic_id="c1", agora=AGORA,
+        cpf="529.982.247-25", content_hash="abc", clinic_id="c1", agora=AGORA,
     )
     assert banco.recebido == {
         "content_hash": "abc",
         "pedido_exame_id": 987,
-        "cpf": "05700231735",
+        "cpf": "52998224725",
         "cnpj_empresa": "12345678000190",
         "clinic_id": "c1",
         "desde": AGORA - timedelta(days=30),
@@ -93,7 +93,7 @@ def test_cpf_que_nao_e_cpf_nao_entra_na_regra_de_cpf_empresa(cpf):
 
 def test_cnpj_incompleto_nao_entra():
     banco = BancoFalso()
-    reenvio_service.liberado_anterior(banco, {"cnpj_processado": "1234"}, cpf="05700231735", content_hash=None, clinic_id="c1", agora=AGORA)
+    reenvio_service.liberado_anterior(banco, {"cnpj_processado": "1234"}, cpf="52998224725", content_hash=None, clinic_id="c1", agora=AGORA)
     assert banco.recebido["cnpj_empresa"] is None
 
 
@@ -307,7 +307,7 @@ def processar(monkeypatch, tmp_path, liberado, resultado, banco=None):
 
 RESULTADO_APROVADO = {
     "status": "success",
-    "cpf_processado": "05700231735",
+    "cpf_processado": "52998224725",
     "brmed_result": {"pedido_exame_id": 987},
     "validation_result": {"exames_faltantes": []},
 }
@@ -328,7 +328,7 @@ def test_reenvio_de_liberado_vai_para_a_checagem_com_a_marcacao(monkeypatch, tmp
 def test_reenvio_com_expedicao_fechada_vai_para_a_checagem_rejeitado_com_o_motivo(monkeypatch, tmp_path):
     """O BRNET recusa ("expedição em aberto não encontrada") porque o pedido já fechou."""
     resultado = {"status": "error", "erro": "Expedição em aberto não encontrada para o paciente informado.",
-                 "cpf_processado": "05700231735", "cnpj_processado": "12345678000190"}
+                 "cpf_processado": "52998224725", "cnpj_processado": "12345678000190"}
     achado = {"documento_id": "original", "liberado_em": "2026-10-15T13:00:00+00:00", "criterio": "cpf_empresa"}
     banco, jobs = processar(monkeypatch, tmp_path, achado, resultado)
     # Rejeitado pela IA, com o motivo, e a tag "Já liberado" ao lado: o revisor decide.
@@ -670,11 +670,11 @@ def test_clinica_ve_so_os_proprios_envios_do_colaborador(monkeypatch):
         {"documento_id": "doc-x", "clinic_id": "outra", "papel": "outro_envio"},
     ]
     monkeypatch.setattr(mod, "user_db", BancoDasListas(documento("validated"), envios))
-    resposta = asyncio.run(mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER)))
+    resposta = mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER))
     assert [e["documento_id"] for e in resposta["envios"]] == ["doc-1", "doc-0"]
     assert all("clinic_id" not in e for e in resposta["envios"])
     # O revisor vê todos.
-    resposta = asyncio.run(mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.CHECKER, clinic_id=None)))
+    resposta = mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.CHECKER, clinic_id=None))
     assert len(resposta["envios"]) == 3
 
 
@@ -690,11 +690,11 @@ def test_revisor_ve_quem_revisou_o_original_e_a_clinica_nao(monkeypatch):
         {"documento_id": "doc-2", "clinic_id": "c1", "papel": "outro_envio", "revisado_por": "sem-cadastro@x.com"},
     ]
     monkeypatch.setattr(mod, "user_db", BancoDasListas(documento("validated"), envios))
-    revisor = asyncio.run(mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.CHECKER, clinic_id=None)))
+    revisor = mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.CHECKER, clinic_id=None))
     original = next(e for e in revisor["envios"] if e["papel"] == "original")
     assert original["revisado_por"] == "revisora@x.com" and original["revisado_por_nome"] == "Fulana Revisora"
     assert revisor["envios"][2]["revisado_por_nome"] is None  # sem cadastro: a tela mostra o e-mail
-    clinica = asyncio.run(mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER)))
+    clinica = mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER))
     assert all("revisado_por" not in e and "revisado_por_nome" not in e for e in clinica["envios"])
 
 
@@ -705,7 +705,7 @@ def test_clinica_nao_ve_envios_de_documento_de_outra(monkeypatch):
     mod = carregar(monkeypatch)
     monkeypatch.setattr(mod, "user_db", BancoDasListas(documento("validated", clinic_id="outra")))
     with pytest.raises(HTTPException) as erro:
-        asyncio.run(mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER)))
+        mod.envios_do_colaborador("doc-1", current_user=usuario(UserRole.SENDER))
     assert erro.value.status_code == 403
 
 

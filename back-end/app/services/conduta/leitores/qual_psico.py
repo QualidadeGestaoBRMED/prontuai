@@ -36,7 +36,7 @@ _TITULO = {
     "psicologica": re.compile(r"LAUDO PSICOLOGIC|AVALIACAO PSICOLOGICA|PARECER PSICOLOGIC|RESULTADO DA AVALIACAO PSICOLOG"
                               r"|ATESTADO PSICOLOGIC|^PSICOLOGICO$"),
     "psicossocial": re.compile(r"AVALIACAO PSICOSSOCIAL|ATESTADO DE AVALIACAO PSICOSSOCIAL|^PSICOSSOCIAL\b|PARECER PSICOSSOCIAL"
-                               r"|PSYCHOSOCIAL ASSESSMENT"),
+                               r"|PSYCHOSOCIAL ASSESSMENT|LAUDO PSICOSSOCIAL"),
 }
 _DATA = re.compile(r"\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{2,4}")
 _NAO_TITULO = re.compile(r"\?|HISTORICO|QUESTIONARIO|DEMANDA|PARTE INTEGRANTE|VISA INVESTIGAR|INSTRUMENTOS"
@@ -57,15 +57,21 @@ _AMBAS = re.compile(r"\bRECOMENDAD\w*\W+NAO RECOMENDAD|NAO RECOMENDAD\w*\W+RECOM
                     r"|FAVORAVEL\W+DESFAVORAVEL|DESFAVORAVEL\W+FAVORAVEL")
 _MARCA = re.compile(r"[\(\[]\s*X\s*[\)\]]\s*([A-Z][A-Z /.,-]{0,60})")
 
-_DESFAV = re.compile(r"NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD|NAO INDICAD|\bINAPTO\b|NAO APTO")
+# "No momento, não está apto para o cargo" (21/12/2026): o "APTO" sozinho dava favorável.
+_DESFAV = re.compile(r"NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD|NAO INDICAD|\bINAPTO\b"
+                     r"|NAO (?:ESTA |SE ENCONTRA |ENCONTRA-SE )?(?:\w+\W+)?APT[OA]\b")
 _RESSALVA = re.compile(r"(?<!SEM )RESSALVA|(?<!SEM )RESTRIC|RECOMENDADO COM|APTO COM (?:RECOMENDAC|RESTRIC|RESSALV|ACOMPANHAMENTO)"
                        r"|FAVORAVEL COM|COM ACOMPANHAMENTO|RECOMENDADO MEDIANTE")
-_FAV = re.compile(r"SEM RESSALVAS|SEM RESTRICOES|(?<!NAO )\bRECOMENDAD[OA]\b|(?<!DES)FAVORAVEL|(?<!IN)\bAPTO\b|(?<!NAO )\bINDICAD[OA]\b|ADEQUAD[OA] (?:AO|PARA) (?:O |A )?(?:CARGO|FUNCAO|PERFIL)")
+# "No momento está NORMAL a exercer a função" (21/12/2026): o modelo do laudo deixa o espaço do parecer em branco e o
+# psicólogo escreve "NORMAL" no lugar de "apto".
+_NORMAL_PARA_FUNCAO = r"\bESTA (?:ATUALMENTE )?NORMAL (?:A|PARA) (?:O )?EXERC"
+_FAV = re.compile(_NORMAL_PARA_FUNCAO + r"|SEM RESSALVAS|SEM RESTRICOES|(?<!NAO )\bRECOMENDAD[OA]\b|(?<!DES)FAVORAVEL|(?<!IN)\bAPTO\b|(?<!NAO )\bINDICAD[OA]\b|ADEQUAD[OA] (?:AO|PARA) (?:O |A )?(?:CARGO|FUNCAO|PERFIL)")
 # Frase de resultado (evita "apto" solto em texto corrido que não é parecer).
 _CONTEXTO = re.compile(r"^(?:IV\W*)?(?:CONCLUS|PARECER|RESULTADO|SINTESE|DIANTE|DE ACORDO|NO MOMENTO|CONSIDERA|RECOMEND|NAO RECOMEND"
                        r"|APTO|INAPTO|FAVORAV|DESFAVORAV|O COLABORADOR|O AVALIADO|A AVALIADA|ENCONTRA-SE|ESTA APTO|\(\s*X)"
                        r"|CONSIDERAD[OA] APTO|APTO (?:AO|PARA|A EXERCER)|EXERCICIO PROFISSIONAL"
-                       r"|ENCONTRA-SE|ESTANDO APT|TORNAM? APT|SE APTO|CONCLUI-SE|CONCLUIMOS|SEM RESSALVAS|ESTA (?:ATUALMENTE )?APTO")
+                       r"|ENCONTRA-SE|ESTANDO APT|TORNAM? APT|SE APTO|CONCLUI-SE|CONCLUIMOS|SEM RESSALVAS|ESTA (?:ATUALMENTE )?APTO"
+                       r"|" + _NORMAL_PARA_FUNCAO)
 
 
 def _eh_titulo(l: str, chave: str) -> bool:
@@ -144,10 +150,29 @@ _MARCADA = re.compile(r"^\W*(?:[\(\[\{]\s*[XK]\s*[\)\]\}]|X\W?(?=\s*(?:IN)?AP[TR
 # Desfavorável sem marca só em frase ("encontra-se inapto", "não está apto", "não recomendado para..."):
 # linha que começa pela opção é formulário impresso ("NAO RECOMENDADC", "INAPTO TEMPORARIO", "RECOMENDADONAO RECOMENDADO").
 _DESFAV_FRASE = re.compile(r"(?:ENCONTRA-SE|ESTA|CONSIDERAD[OA]|CONCLUI-SE QUE|SE ENCONTRA|FOI CONSIDERAD[OA])\W+(?:\w+\W+){0,4}?"
-                           r"(?:INAPTO|NAO APTO|NAO RECOMENDAD|CONTRA-?INDICAD|DESFAVORAV)")
+                           r"(?:INAPTO|NAO APTO|NAO RECOMENDAD|CONTRA-?INDICAD|DESFAVORAV)"
+                           r"|NAO (?:ESTA|SE ENCONTRA|ENCONTRA-SE)\W+(?:\w+\W+){0,2}?APT[OA]\b")
+
+
+# Caixa depois da opção (Holos, 18/12/2026): "ENCONTRA-SE, NO MOMENTO APTO / (X) INAPTO ( ) A EXERCER A FUNCAO". A
+# marca é do "APTO" de antes; lido como "(X) INAPTO", todo laudo da Holos saía desfavorável. Só quando a primeira
+# opção não tem caixa antes dela (senão é "( ) APTO (X) INAPTO ( ) ...", caixa antes da opção).
+_CAIXA_DEPOIS = re.compile(r"(?:^|[^\)\]\}\s])\s*\b(?P<o1>(?:IN)?APTO)\s*[\(\[\{]\s*(?P<m1>X?)\s*[\)\]\}]"
+                           r"\s*(?P<o2>(?:IN)?APTO)\s*[\(\[\{]\s*(?P<m2>X?)\s*[\)\]\}]")
+
+
+def _caixa_depois_da_opcao(jan: list[str]) -> Optional[str]:
+    m = _CAIXA_DEPOIS.search(" ".join(jan[1:]))
+    if not m or m.group("o1") == m.group("o2") or bool(m.group("m1")) == bool(m.group("m2")):
+        return None
+    marcada = m.group("o1") if m.group("m1") else m.group("o2")
+    return "desfavoravel" if marcada == "INAPTO" else "favoravel"
 
 
 def _resultados_janela(jan: list[str]) -> list[str]:
+    depois = _caixa_depois_da_opcao(jan)
+    if depois:
+        return [depois]
     marcadas = [(k, l) for k, l in enumerate(jan) if k > 0 and _MARCADA.match(l)]
     if marcadas:
         out = []
@@ -175,14 +200,98 @@ def _resultados_janela(jan: list[str]) -> list[str]:
     return out
 
 
-def _ler(linhas: list[str], chave: str) -> Optional[str]:
+# Conclusão em frase corrida, quebrada em várias linhas (21/12/2026): "...mostrando-se, neste" / "momento, APTO,
+# conforme a finalidade do exame", "o examinado apresenta perfil psicológico adequado para o" / "cargo". Só quando
+# nenhuma linha decidiu: o parágrafo que começa no rótulo da conclusão (ou numa abertura de conclusão) é lido junto.
+_ABRE_PARAGRAFO = re.compile(r"^(?:[IVX]+|\d+)?\W*(?:CONCLUS\w*|PARECER\b|SINTESE\b|ANALISE:|COM BASE NOS RESULTADOS"
+                             r"|DIANTE D[OA]S? (?:EXPOSTO|RESULTADOS|DADOS)|CONCLUI-SE|DESSA FORMA|PORTANTO)")
+# Assinatura, data e outro bloco do laudo encerram o parágrafo.
+_FECHA_PARAGRAFO = re.compile(r"\bCRP\b|\bCRM\b|PSICOLOG[OA]\b|ASSINATURA|ASSINO|^\d{1,2}\W+\d{1,2}\W+\d{2,4}|^(?:[IVX]+|\d+)\W+[A-Z]"
+                              r"|^(?:OBSERVAC|RECOMENDACOES|ENCAMINHAMENTO)")
+_PARAGRAFO_FAV = re.compile(
+    r"(?<!IN)\bAPT[OA]\b|PERFIL (?:PSICOLOGICO |PSICOSSOCIAL )?ADEQUADO|ADEQUAD[OA] (?:AO|PARA|A) (?:O |A )?"
+    r"(?:CARGO|FUNCAO|PERFIL|ATIVIDADE|EXERCICIO)|\bINDICAD[OA] PARA (?:EXERCER|O DESEMPENHO|A FUNCAO|O CARGO)"
+    r"|NAO APRESENTA (?:NENHUM|QUALQUER) (?:TRANSTORNO|INDICATIVO|ALTERAC)|NAO FORAM (?:OBSERVAD|IDENTIFICAD|EVIDENCIAD)\w* "
+    r"(?:INDICATIVOS|INDICIOS|SINAIS|ALTERAC)|NAO REVELA TRACOS PATOLOGICOS|POSSUI CONDICOES PSICO\w* (?:DE|PARA)"
+    r"|SATISFATORIAS CONDICOES DE SAUDE MENTAL|CONDICOES (?:PSICOLOGICAS |EMOCIONAIS )?FAVORAVEIS"
+    r"|(?<!DES)FAVORAVEL\b|(?<!NAO )\bRECOMENDAD[OA]\b")
+_PARAGRAFO_DESFAV = re.compile(r"\bINAPT[OA]\b|NAO (?:ESTA )?APT[OA]\b|NAO RECOMENDAD|DESFAVORAV|CONTRA-?INDICAD"
+                               r"|NAO (?:ESTA )?INDICAD[OA] PARA")
+LINHAS_PARAGRAFO = 8
+
+
+def _paragrafos(jan: list[str]) -> list[str]:
+    out = []
+    for k in range(1, len(jan)):
+        if not _ABRE_PARAGRAFO.match(jan[k]) or _PERGUNTA.search(jan[k]):
+            continue
+        partes = [jan[k]]
+        for l in jan[k + 1:k + 1 + LINHAS_PARAGRAFO]:
+            if _FECHA_PARAGRAFO.search(l) or _ABRE_PARAGRAFO.match(l) or _FIM.search(l):
+                break
+            partes.append(l)
+        out.append(" ".join(partes))
+    return out
+
+
+def _resultado_paragrafo(p: str) -> Optional[str]:
+    # Formulário ("PARECER: [ ] APTO [ ] INAPTO", "( ) INAPTO a exercer a função"): a marca é lida por
+    # `_resultados_janela`; aqui, opção impressa não decide nada.
+    if (_PERGUNTA.search(p) or _AMBAS.search(p) or _FORM_BILINGUE.search(p)
+            or re.search(r"[\(\[\{][^\)\]\}A-Z]{0,3}[A-Z]?\s*[\)\]\}]|\[\s*(?:IN)?APTO", p)):
+        return None
+    desfav, fav = _PARAGRAFO_DESFAV.search(p), _PARAGRAFO_FAV.search(_PARAGRAFO_DESFAV.sub(" ", p))
+    if desfav and fav:
+        return None
+    if desfav:
+        return "desfavoravel"
+    if fav:
+        return "favoravel_com_ressalva" if _RESSALVA.search(p) else "favoravel"
+    return None
+
+
+def _vistos(janelas: list[list[str]]) -> set[str]:
+    """As conclusões achadas nas janelas: por linha e, quando nenhuma linha decide, por parágrafo."""
     vistos = set()
-    for jan in _janelas(linhas, chave):
+    for jan in janelas:
         for r in _resultados_janela(jan):
             vistos.add(r)
+    if not vistos:
+        for jan in janelas:
+            for p in _paragrafos(jan):
+                if (r := _resultado_paragrafo(p)):
+                    vistos.add(r)
+    return vistos
+
+
+def _em_conflito(vistos: set[str]) -> bool:
+    return "desfavoravel" in vistos and bool(vistos & {"favoravel", "favoravel_com_ressalva"})
+
+
+def _conclusoes(linhas: list[str], chave: str) -> set[str]:
+    """As conclusões do laudo pedido. "Laudo psicológico de avaliação psicossocial" serve de título para as duas
+    avaliações: com um laudo só da psicológica no mesmo PDF, ele fica para a psicossocial. Somados, o "Não
+    recomendado" de um e o "Apto" do outro se anulavam (22/12/2026)."""
+    janelas = _janelas(linhas, chave)
+    vistos = _vistos(janelas)
+    if chave == "psicologica" and _em_conflito(vistos):
+        proprias = _vistos([j for j in janelas if not _TITULO["psicossocial"].search(j[0])])
+        return proprias or vistos
+    return vistos
+
+
+def em_conflito(texto_entrada: str, chave: str) -> bool:
+    """O laudo pedido tem conclusão favorável e desfavorável: existe e não foi decidido, então o resultado da outra
+    avaliação não pode valer por ele."""
+    linhas = [n for n in (_norm(l) for l in (texto_entrada or "").splitlines()) if n]
+    return _em_conflito(_conclusoes(linhas, chave))
+
+
+def _ler(linhas: list[str], chave: str) -> Optional[str]:
+    vistos = _conclusoes(linhas, chave)
     # Favorável e desfavorável explícitos no mesmo laudo: marca de formulário perdida/deslocada no OCR
     # ("APTO(A) para a ocupação" / "INAPTO(A) para o risco"; "RECOMENDADO" + "(X) INAPTO"). Não decide.
-    if "desfavoravel" in vistos and vistos & {"favoravel", "favoravel_com_ressalva"}:
+    if _em_conflito(vistos):
         return None
     for r in ("desfavoravel", "favoravel_com_ressalva", "favoravel"):
         if r in vistos:

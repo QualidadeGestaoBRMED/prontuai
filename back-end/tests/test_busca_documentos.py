@@ -3,8 +3,8 @@ Condição da busca das telas de lista — `_filtro_busca_documento`.
 
 **Por que existe.** Histórico, Pendentes e Checagem têm UM campo de busca que
 atende a CPF, nome do paciente, nome do arquivo e e-mail de quem enviou. O CPF é
-o caso delicado: a coluna guarda só dígitos (`05700231735`) e a tela exibe
-formatado (`057.002.317-35`), então o usuário copia da própria tela um valor que
+o caso delicado: a coluna guarda só dígitos (`52998224725`) e a tela exibe
+formatado (`529.982.247-25`), então o usuário copia da própria tela um valor que
 o `ILIKE` cru não encontra.
 
 Isso já foi regressão uma vez: enquanto o Histórico filtrava no cliente, ele
@@ -36,26 +36,25 @@ def test_busca_cobre_as_quatro_colunas(coluna):
 
 
 def test_cpf_formatado_vira_comparacao_por_digitos():
-    """`057.002.317-35` precisa achar a linha gravada como `05700231735`."""
-    sql = _sql("057.002.317-35")
-    assert "regexp_replace" in sql
-    # A comparação normalizada usa só os dígitos do termo.
-    assert "05700231735" in sql.replace("'", "")
+    """`529.982.247-25` precisa achar a linha gravada como `52998224725`."""
+    sql = _sql("529.982.247-25")
+    # A comparação normalizada usa só os dígitos do termo, direto na coluna.
+    assert "%52998224725%" in sql.replace("'", "")
 
 
 def test_cpf_parcial_tambem_normaliza():
-    sql = _sql("057.002")
-    assert "regexp_replace" in sql
-    assert "057002" in sql.replace("'", "")
+    assert "%529982%" in _sql("529.982").replace("'", "")
 
 
-def test_termo_sem_digito_nao_gera_comparacao_normalizada():
-    """Buscar por nome não deve pagar o `regexp_replace` à toa."""
-    assert "regexp_replace" not in _sql("MARIA")
+def test_nenhuma_condicao_transforma_a_coluna():
+    """Função sobre a coluna (`regexp_replace(cpf)`) impede o índice trigram da migration 033 e o OR inteiro
+    vira varredura da tabela (STC-1368: 175 ms → 0,8 ms)."""
+    for termo in ("MARIA", "529.982.247-25", "ASO 2026.pdf"):
+        assert "regexp_replace" not in _sql(termo)
 
 
 def test_termo_com_digito_no_meio_de_texto_mantem_o_like_original():
     """`ASO 2026.pdf` tem dígitos, mas ainda precisa achar pelo nome do arquivo."""
-    sql = _sql("ASO 2026.pdf")
-    assert "filename" in sql
-    assert "regexp_replace" in sql  # os dígitos também são tentados, de graça
+    sql = _sql("ASO 2026.pdf").replace("'", "")
+    assert "%ASO 2026.pdf%" in sql
+    assert "%2026%" in sql  # os dígitos também são tentados, de graça

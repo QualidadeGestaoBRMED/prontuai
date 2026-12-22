@@ -46,6 +46,8 @@ export type DivergenciaPagina = {
   pagina: number
   /** O trecho da outra pessoa, ou o título do laudo. */
   caixas: Caixa[]
+  /** O nome da outra pessoa, como a análise gravou (só em diferente). */
+  nome?: string | null
 }
 
 export type DivergenciasDocumento = {
@@ -66,3 +68,6 @@ export type TextoDocumento = {
   disponivel: boolean
   linhas: LinhaTexto[]
 }
+
+/** Uma página de outra pessoa que o revisor conferiu antes de aprovar (vai no PATCH da decisão, para a trilha). */
+export type ConferenciaDivergencia = { campo: DivergenciaPagina["campo"]; pagina: number }

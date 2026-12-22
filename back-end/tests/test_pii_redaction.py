@@ -156,9 +156,9 @@ class TestLayoutDeLaudoDeLaboratorio:
     def test_rotulo_preenchido_com_pontos(self):
         """'Paciente....:' — o preenchimento por pontos matava a regra de campo."""
         texto = red.redigir_para_llm(
-            "Paciente....:166076-DARLAN SEVERO DOS SANTOS\nCPF.........: 529.982.247-25"
+            "Paciente....:166076-FICTINO SEVERO DOS SANTOS\nCPF.........: 529.982.247-25"
         )
-        assert "DARLAN" not in texto and "529" not in texto
+        assert "FICTINO" not in texto and "529" not in texto
 
     def test_nome_colado_numa_pagina_e_espacado_em_outra(self):
         """O voucher traz o nome colado; o laudo, espaçado. O extrator vê um só."""
@@ -170,17 +170,17 @@ class TestLayoutDeLaudoDeLaboratorio:
 
     def test_nome_quebrado_entre_linhas_na_assinatura(self):
         texto = red.redigir_para_llm(
-            "Assinatura\nDarlan\nSevero dos Santos",
-            valores_conhecidos=["DARLANSEVERODOSSANTOS"],
+            "Assinatura\nFictino\nSevero dos Santos",
+            valores_conhecidos=["FICTINOSEVERODOSSANTOS"],
         )
-        assert "Darlan" not in texto and "Severo" not in texto
+        assert "Fictino" not in texto and "Severo" not in texto
 
     def test_nome_com_cauda_corrompida_pelo_ocr(self):
         """'Severo dos Serntor': a sequência inteira não casa, o prefixo casa."""
         texto = red.redigir_para_llm(
-            "Darlan Severo dos Serntor", valores_conhecidos=["DARLANSEVERODOSSANTOS"]
+            "Fictino Severo dos Serntor", valores_conhecidos=["FICTINOSEVERODOSSANTOS"]
         )
-        assert "Darlan" not in texto and "Severo" not in texto
+        assert "Fictino" not in texto and "Severo" not in texto
 
 
 class TestNaoEstraga:

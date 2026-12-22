@@ -32,7 +32,9 @@ Regras:
    a 0,25 kHz em 28% dos laudos; a tabela de 11 frequências traz 8 valores), pela posição na página, quando há layout:
    o deslocamento que alinha os valores às frequências com a menor variação. Sem layout ou sem alinhamento claro, os
    valores ficam sem frequência (o pior limiar e o "acima de 25 dB" continuam valendo).
-5. Alterado: algum limiar acima de 25 dB (Lloyd & Kaplan, NR-7). Uma tabela por orelha: a primeira (as repetidas de
+5. Sem tabela, vale a grade em que cada valor fica embaixo do próprio rótulo ("OD 250 VA", "OE 1000" / "VA"), que o OCR
+   entrega com os números longe dos rótulos (Cisviver, 22/12/2026). Só com layout: a posição na página é o que liga o valor à frequência.
+6. Alterado: algum limiar acima de 25 dB (Lloyd & Kaplan, NR-7). Uma tabela por orelha: a primeira (as repetidas de
    laudo em duas páginas são a mesma).
 """
 from __future__ import annotations
@@ -41,7 +43,7 @@ import re
 import statistics
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 from app.services import layout_ocr
 
@@ -271,6 +273,43 @@ def _lado_pela_posicao(idx_vals: list[int], titulos: Optional[dict[str, int]], p
     return min(xs, key=lambda lado: abs(xs[lado] - meio))
 
 
+_ROTULO_GRADE = re.compile(r"^(OD|OE) (\d{3,4})( VA)?$")
+MIN_FREQUENCIAS_GRADE = 6
+
+
+def _embaixo(alvo, candidatas: list, distancia: float):
+    """A linha logo abaixo de `alvo`, na mesma página e alinhada à esquerda com ela; None se não houver."""
+    x, y, _, h = alvo.caixa
+    perto = [l for l in candidatas if l.pagina == alvo.pagina and abs(l.caixa[0] - x) <= 0.015 * layout_ocr.ESCALA
+             and 0 < l.caixa[1] - y <= distancia * h]
+    return min(perto, key=lambda l: l.caixa[1], default=None)
+
+
+def _pela_grade(linhas: list[str], por_indice: dict) -> list[Limiares]:
+    """Os limiares da grade de rótulos (regra 5), por orelha. Orelha com menos de 6 frequências fica de fora."""
+    rotulos = [(por_indice[k], m) for k in por_indice if k < len(linhas) and (m := _ROTULO_GRADE.match(linhas[k]))]
+    if len(rotulos) < MIN_FREQUENCIAS_GRADE:
+        return []
+    numeros = [l for k, l in por_indice.items() if k < len(linhas) and _NUMERO_DB.match(linhas[k])]
+    vas = [l for k, l in por_indice.items() if k < len(linhas) and linhas[k] == "VA"]
+    achados: dict[str, dict[float, Any]] = {}
+    for rotulo, m in rotulos:
+        khz = _HZ.get(m.group(2))
+        topo = rotulo if m.group(3) else _embaixo(rotulo, vas, 3)
+        valor = _embaixo(topo, numeros, 3) if topo is not None and khz is not None else None
+        if valor is not None:
+            achados.setdefault(m.group(1), {}).setdefault(khz, valor)
+    out = []
+    for lado, por_khz in sorted(achados.items()):
+        freqs = sorted(por_khz)
+        vals = [int(linhas[por_khz[f].linha_markdown]) for f in freqs]
+        if (len(freqs) >= MIN_FREQUENCIAS_GRADE and len({l.pagina for l in por_khz.values()}) == 1
+                and all(v % 5 == 0 and -10 <= v <= 120 for v in vals)):
+            out.append(Limiares(lado=lado, valores=vals, frequencias=freqs,
+                                linhas=[por_khz[f].linha_markdown for f in freqs]))
+    return out
+
+
 def ler(markdown: str, linhas_layout: Optional[list] = None) -> list[Limiares]:
     """Uma tabela de limiares por orelha (a primeira de cada), na ordem do laudo."""
     brutas = (markdown or "").split("\n")
@@ -317,7 +356,7 @@ def ler(markdown: str, linhas_layout: Optional[list] = None) -> list[Limiares]:
             continue
         vistos.add(chave)
         achadas.append(Limiares(lado=lado, valores=vals, frequencias=mapeadas, linhas=idx_vals))
-    return achadas
+    return achadas or _pela_grade(linhas, por_indice)
 
 
 def texto_frequencia(khz: float) -> str:

@@ -38,6 +38,7 @@ import extrair_caso as _ec  # noqa: E402
 import montar_features as _mf  # noqa: E402
 import motivo_sem_resultado as _motivo  # noqa: E402
 import paciente as _paciente  # noqa: E402
+import qual_psico as _psico  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.services import ficha_clinica as _fc  # noqa: E402
@@ -280,6 +281,11 @@ def features_do_documento(markdown: str, data_documento: Optional[str], exames_o
                      else _ficha_plana(entrada, valores_conhecidos, usar_llm))
     llm_falhou = caso["ficha"].pop("llm_falhou", False)
     linha = _mf.montar_features(caso)
+    # A página com "Encaminhamento" sai inteira da entrada, e com ela ia a conclusão da psicológica: o "Não recomendado"
+    # sumia e valia o "Apto" da psicossocial (22/12/2026). O resultado da avaliação não é conduta: lê o texto todo.
+    for chave, resultado in _psico.ler(markdown).items():
+        if resultado:
+            linha[f"avaliacao_{chave}__resultado"] = resultado
     # Features 2026-12-01.19: laboratório feito sem valor lido diz por quê (nao_lido / nao_anexado).
     _motivo.aplicar(linha, entrada)
     # De onde veio a ficha (regras, regras+llm, llm, sem_ficha): fica na resposta, não vai ao modelo (_NUNCA_SAI).
