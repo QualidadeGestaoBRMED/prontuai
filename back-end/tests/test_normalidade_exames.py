@@ -1623,3 +1623,20 @@ def test_tipagem_fora_do_laudo_nao_e_lida(markdown):
 
 def test_exame_do_brnet_da_tipagem():
     assert ne.parametros_do_exame("TIPAGEM SANGUÍNEA / FATOR RH") == ("tipagem",)
+
+
+def test_hba1c_meta_terapeutica_nao_e_referencia():
+    """A meta de quem trata diabetes ("Adultos menor que 7,0%") não troca a referência diagnóstica (22/12/2026)."""
+    md = """HEMOGLOBINA GLICADA
+Hb A1c
+:
+5,8 %
+Normal: Menor que 5,7%
+Pré-diabetes: 5,7 a 6,4%
+Diabetes: Maior ou igual a 6,5%
+Meta terapêutica:
+Adultos menor que 7,0%
+Idoso Saudável menor que 7,5%
+"""
+    lida = ne.ler_valores(md, "M", 40)["hba1c"]
+    assert (lida.valor, lida.faixa.maximo) == (5.8, 5.7)

@@ -1502,6 +1502,10 @@ def _faixa_linha_adulto(p: Parametro, texto: str, sexo: Optional[str]) -> Option
     return None
 
 
+# A tabela da SBD: a referência diagnóstica e, depois dela, a meta de quem já trata diabetes, por idade.
+_RX_HBA1C_META = re.compile(r"\bMETAS?\b|\bIDOSOS?\b|\bCONTROLE (?:ADEQUADO|GLICEMICO)\b")
+
+
 def _faixa_hba1c(depois: str) -> Optional[FaixaLaudo]:
     return FaixaLaudo(None, 5.7, True) if _RX_HBA1C_NORMAL.search(depois) else None
 
@@ -1512,6 +1516,10 @@ def _faixa_do_laudo(p: Parametro, depois: str, sexo: Optional[str]) -> Optional[
     nada: assim ele não muda faixa que já era lida ("150 450" sem conector é um par,
     e juntar viraria 150.450).
     """
+    if p.chave == "hba1c":
+        # O "ADULTOS MENOR QUE 7,0%" da meta terapêutica vencia o "NORMAL MENOR QUE 5,7%" impresso antes dela: 46 de 308
+        # laudos desde 03/12, com 5,7% a 6,7% saindo normal (22/12/2026).
+        depois = _RX_HBA1C_META.split(depois, maxsplit=1)[0]
     # O OCR lê o zero do começo da faixa como a letra O: "o a 240 /mm³".
     depois = _RX_ZERO_LIDO_COMO_O.sub("0", depois)
     # v35: "8700 MM 3 4.000 A 12.000": o "3" solto virava o par "3 4.000" e a faixa era descartada (mesmo comprimento).
@@ -2144,6 +2152,10 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                 pela_idade = _faixa_por_sexo_e_idade(p, trecho, sexo, idade_paciente)
                 if pela_idade is None:
                     pela_idade = _faixa_por_idade(p, trecho, sexo, idade_paciente)
+                if chave == "hba1c" and pela_idade is not None and (faixa is not None or (pela_idade.maximo or 0) >= 6.5):
+                    # "META TERAPEUTICA: ADULTOS MENOR QUE 7,0% IDOSO SAUDAVEL MENOR QUE 7,5%" é a meta de quem já trata
+                    # diabetes, não a referência: um 5,7% ("NORMAL MENOR QUE 5,7%") saía normal (22/12/2026).
+                    pela_idade = None
                 if pela_idade is not None:
                     faixa = pela_idade
                 if faixa is None:
