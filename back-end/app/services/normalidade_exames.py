@@ -2015,6 +2015,9 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
     # Horário da assinatura eletrônica ("ASSINADO ... (18/12/2026 - 12:43 BRT)" vira "12 43 BRT"): não é número do
     # laudo. Lido como faixa "12 a 43", dava ao TGP uma referência que o laudo não tem (DASA, 21/12/2026).
     norm = _RX_HORA.sub(lambda m: " " * len(m.group()), norm)
+    # O número do conselho não é resultado: "HEMOGRAMA COMPLETO COM PLAQUETAS 21/12/2026 ... CRM-PA 22.785" dava
+    # 22.785 plaquetas a um ASO sem hemograma nenhum (22/12/2026). Vira espaço, com o mesmo comprimento.
+    norm = _RX_NUMERO_CONSELHO.sub(lambda m: m.group(1) + " " * len(m.group(2)), norm)
     nomes_em = [m.span() for m in _RX_FRONTEIRA.finditer(norm)]
     fronteiras = [a for a, _ in nomes_em]
 
@@ -2434,6 +2437,7 @@ _IBE_PREFERIDA = ("IBE", "EXPOSICAO", "FINAL")
 # "0,56 G/G DE CREATININA ATE 1,50 EXPOSICAO AO TOLUENO", "< 0,10 G/G IBE/EE 1,50"): a unidade é a do resultado.
 _RX_IBE_TETO_LOGO_DEPOIS = re.compile(rf"^{_LACUNA_IBE}{{0,40}}?(?:{_TETO_IBE}|(IBE\W{{0,3}}[ES][EC]))\W{{0,4}}{_NUM_REF}"
                                       rf"(?:\s*{_RX_UNIDADE_IBE})?")
+_RX_NUMERO_CONSELHO = re.compile(r"\b((?:CRM|CRF|CRBM|CRBIO|COREN|CRO|CRP|RQE)\b[ ./-]{0,3}(?:[A-Z]{2}\b[ ./-]{0,3})?)(\d[\d.]{2,9})(?![\d,])")
 _RX_IBE_SEM_REFERENCIA = re.compile(r"NAO ESTABELECE\w* (?:VALOR|IBE)")
 
 

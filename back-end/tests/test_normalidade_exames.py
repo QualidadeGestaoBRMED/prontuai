@@ -1625,6 +1625,16 @@ def test_exame_do_brnet_da_tipagem():
     assert ne.parametros_do_exame("TIPAGEM SANGUÍNEA / FATOR RH") == ("tipagem",)
 
 
+def test_crm_do_medico_nao_vira_plaquetas():
+    """ASO sem hemograma: o número do CRM logo depois da lista de exames não é resultado (22/12/2026)."""
+    md = """HEMOGRAMA COMPLETO COM PLAQUETAS 10/12/2026
+Dra. FULANA DE TAL
+CRM-PA 12.345
+"""
+    lida = ne.ler_valores(md).get("plaquetas")
+    assert lida is None or lida.valor is None
+
+
 def test_hba1c_meta_terapeutica_nao_e_referencia():
     """A meta de quem trata diabetes ("Adultos menor que 7,0%") não troca a referência diagnóstica (22/12/2026)."""
     md = """HEMOGLOBINA GLICADA
