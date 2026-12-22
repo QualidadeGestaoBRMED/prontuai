@@ -48,7 +48,14 @@ def _norm(t: str) -> str:
 
 _TITULO = re.compile(
     r"AUDIOMETRI|AUDIOME ?TRIA|AUDIOMETRICA|AUDIOGRAMA|AVALIACAO AUDIOLOGICA|LAUDO AUDIOLOGICO"
-    r"|PARECER AUDIOLOGICO|PARECER DO FONOAUDIOLOG|EXAME AUDIOMETRICO|AUDIOMETRIA DE TONS"
+    r"|PARECER AUDIOLOGICO|PARECER DO FONOAUDIOLOG|EXAME AUDIOMETRICO|AUDIOMETRIA DE TONS|EXAME AUDIOLOGICO"
+)
+# Laudo sem título na página (Pirapora, 22/12/2026: só "Repouso auditivo: 14 horas" e "LAUDO: LIMIARES AUDITIVOS DENTRO
+# DOS PADRÕES"): 38 de 488 audiometrias de dezembro saíam "Não lido". Vale só quando nenhum título abriu janela.
+_SEM_TITULO = re.compile(
+    r"^REPOUSO AUDITIVO|^AUDIOMETRO\b"
+    r"|^(?:(?:LAUDO|CONCLUSAO|PARECER|RESULTADO|O\.? ?[DE]\.?|ORELHA (?:DIREITA|ESQUERDA))\s*[:-]?\s*)*"
+    r"(?:LIMIARES (?:AUDITIV|TONAIS|AUDIOLOGIC)|PERDA AUDITIVA (?:DE GRAU|LEVE|MODERADA|SEVERA|PROFUNDA|NEURO|CONDUT|MISTA|SENSORIO))"
 )
 # Não é título de laudo: logoaudiometria/weber (campos internos), pergunta de questionário,
 # frase corrida de declaração, linha do audiômetro.
@@ -174,10 +181,15 @@ def _eh_titulo(linhas: list[str], i: int) -> bool:
 
 
 def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
-    out = []
-    for i in range(len(linhas)):
-        if not _eh_titulo(linhas, i):
-            continue
+    return (_janelas_de(linhas, [i for i in range(len(linhas)) if _eh_titulo(linhas, i)])
+            or _janelas_de(linhas, [i for i, n in enumerate(linhas) if _SEM_TITULO.search(n)], sem_titulo=True))
+
+
+def _janelas_de(linhas: list[str], inicios: list[int], sem_titulo: bool = False) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for i in inicios:
+        if sem_titulo and out and i < out[-1][1]:
+            continue  # sem título, o mesmo laudo tem várias âncoras: uma janela só
         # Só linha com texto conta no limite: a grade do audiograma solta centenas de números soltos (eixo, frequências,
         # limiares) e a conclusão na página seguinte ficava fora da janela (Cisviver, 21/12/2026).
         fim, com_texto = len(linhas), 0
@@ -189,7 +201,8 @@ def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
             if com_texto >= MAX_LINHAS:
                 fim = j
                 break
-        if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i + 1, fim)):
+        # Sem título, a própria âncora pode ser a conclusão.
+        if any(_MARCADOR_LAUDO.search(linhas[k]) for k in range(i if sem_titulo else i + 1, fim)):
             out.append((i, fim))
     return out
 

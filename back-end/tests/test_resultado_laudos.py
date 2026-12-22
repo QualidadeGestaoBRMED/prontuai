@@ -742,3 +742,12 @@ def test_ritmo_sinusal_so_e_conclusao_do_ecg():
     linhas = [SimpleNamespace(texto=t, pagina=1) for t in ("PARECER PSICOLÓGICO", "O ritmo sinusal;")]
     assert rl._buscar("normal", "avaliacao_psicossocial", 0, linhas, []) == []
     assert [c[2] for c in rl._buscar("normal", "ecg", 0, linhas, [])] == [1]
+
+
+def test_audiometria_sem_titulo_na_pagina():
+    from app.services.conduta.leitores import qual_audiometria as qa
+    md = "Repouso auditivo: 14 horas\nMeatoscopia: NORMAL\n## LAUDO\n"
+    assert qa.ler(md + "LIMIARES AUDITIVOS DENTRO DOS PADRÕES DE NORMALIDADE BILATERALMENTE (OMS,2014)")["audiometria"] == "normal"
+    assert qa.ler(md + "OD: PERDA AUDITIVA MODERADA\nOE: PERDA AUDITIVA LEVE")["audiometria"] == "alterado"
+    assert qa.ler("## Exame Audiológico\nRepouso auditivo 14 horas\nConclusão :\n"
+                  "OD: Limiares auditivos dentro dos padrões de normalidade")["audiometria"] == "normal"
