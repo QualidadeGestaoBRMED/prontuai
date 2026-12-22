@@ -346,6 +346,9 @@ async def update_user(
         # O checkbox só existe para o Gestor; para os outros cargos não se grava nada.
         if user_update.ver_dashboard is not None and user.tem_papel(UserRole.MANAGER):
             user_db.definir_dashboard(user_id, user_update.ver_dashboard, autor=admin.email)
+        elif alvo.tem_papel(UserRole.MANAGER) and not user.tem_papel(UserRole.MANAGER):
+            # Deixou de ser Gestor: se um dia voltar, volta com o padrão (vê), e não com o checkbox antigo.
+            user_db.limpar_dashboard(user_id)
         user = com_dashboard(user, user_db.acesso_dashboard(user_id))
         logger.info(f"Admin {admin.email} atualizou usuário {user.email}")
         return user

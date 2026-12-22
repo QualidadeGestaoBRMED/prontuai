@@ -1073,6 +1073,17 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
+    def limpar_dashboard(self, user_id: str) -> None:
+        """Apaga o checkbox de quem deixou de ser Gestor: sem linha, vale o padrão do cargo."""
+        session = self._get_session()
+        try:
+            session.query(UsuarioAcessoDashboardModel).filter(
+                UsuarioAcessoDashboardModel.user_id == user_id
+            ).delete(synchronize_session=False)
+            session.commit()
+        finally:
+            session.close()
+
     def get_users_activity(
         self,
         user_ids: List[str],

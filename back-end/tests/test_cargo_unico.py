@@ -211,6 +211,15 @@ def test_gestao_grava_o_checkbox_do_gestor(monkeypatch):
     assert set(banco.dashboard) == {"novo", "gestor"}
 
 
+def test_quem_deixa_de_ser_gestor_perde_o_checkbox_gravado(monkeypatch):
+    """Sem isto, quem voltasse a ser Gestor herdava o "não vê" antigo."""
+    banco = BancoFalso([conta("g", "g@grupobrmed.com.br", M)])
+    banco.definir_dashboard("g", False, autor="admin@grupobrmed.com.br")
+    users = carregar(monkeypatch, banco, "app.api.v1.users")
+    editar(users, "g", {"roles": ["CHECKER"]}, ADMIN)
+    assert banco.dashboard == {}
+
+
 def test_editar_sem_mudar_o_cargo_nao_pede_a_confirmacao_de_novo(monkeypatch):
     """A tela manda `roles` em toda edição; a confirmação é para o cargo que muda."""
     banco = BancoFalso([conta("v", "visita@cliente.com.br", CH)])

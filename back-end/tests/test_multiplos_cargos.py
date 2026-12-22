@@ -64,6 +64,9 @@ class BancoFalso:
     def definir_dashboard(self, user_id, ver, autor=None):
         self.dashboard[user_id] = (ver, autor)
 
+    def limpar_dashboard(self, user_id):
+        self.dashboard.pop(user_id, None)
+
     def acesso_dashboard(self, user_id):
         return self.dashboard[user_id][0] if user_id in self.dashboard else None
 
