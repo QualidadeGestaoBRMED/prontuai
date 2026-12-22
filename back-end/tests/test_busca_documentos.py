@@ -3,8 +3,8 @@ Condição da busca das telas de lista — `_filtro_busca_documento`.
 
 **Por que existe.** Histórico, Pendentes e Checagem têm UM campo de busca que
 atende a CPF, nome do paciente, nome do arquivo e e-mail de quem enviou. O CPF é
-o caso delicado: a coluna guarda só dígitos (`05700231735`) e a tela exibe
-formatado (`057.002.317-35`), então o usuário copia da própria tela um valor que
+o caso delicado: a coluna guarda só dígitos (`52998224725`) e a tela exibe
+formatado (`529.982.247-25`), então o usuário copia da própria tela um valor que
 o `ILIKE` cru não encontra.
 
 Isso já foi regressão uma vez: enquanto o Histórico filtrava no cliente, ele
@@ -36,20 +36,20 @@ def test_busca_cobre_as_quatro_colunas(coluna):
 
 
 def test_cpf_formatado_vira_comparacao_por_digitos():
-    """`057.002.317-35` precisa achar a linha gravada como `05700231735`."""
-    sql = _sql("057.002.317-35")
+    """`529.982.247-25` precisa achar a linha gravada como `52998224725`."""
+    sql = _sql("529.982.247-25")
     # A comparação normalizada usa só os dígitos do termo, direto na coluna.
-    assert "%05700231735%" in sql.replace("'", "")
+    assert "%52998224725%" in sql.replace("'", "")
 
 
 def test_cpf_parcial_tambem_normaliza():
-    assert "%057002%" in _sql("057.002").replace("'", "")
+    assert "%529982%" in _sql("529.982").replace("'", "")
 
 
 def test_nenhuma_condicao_transforma_a_coluna():
     """Função sobre a coluna (`regexp_replace(cpf)`) impede o índice trigram da migration 033 e o OR inteiro
     vira varredura da tabela (STC-1368: 175 ms → 0,8 ms)."""
-    for termo in ("MARIA", "057.002.317-35", "ASO 2026.pdf"):
+    for termo in ("MARIA", "529.982.247-25", "ASO 2026.pdf"):
         assert "regexp_replace" not in _sql(termo)
 
 

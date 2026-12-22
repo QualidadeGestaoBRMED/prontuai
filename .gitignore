@@ -88,7 +88,7 @@ CONTEXTO.md
 prontuai-security.md
 .worktrees/
 
-/JOSE EVERTON DAMASCENO.pdf
+/*.pdf
 
 back-end/cloudflared/*.json
 

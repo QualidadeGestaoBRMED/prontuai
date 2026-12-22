@@ -68,8 +68,8 @@ def test_pagina_tem_imagem_com_resources_indireto():
 
 def test_extrair_cpf_regex():
     # CPF com dígito verificador válido: extrair_cpf_regex valida o checksum.
-    markdown = "Paciente: Fulano\nCPF: 104.134.126-10\n"
-    assert ocr_service.extrair_cpf_regex(markdown) == "10413412610"
+    markdown = "Paciente: Fulano\nCPF: 529.982.247-25\n"
+    assert ocr_service.extrair_cpf_regex(markdown) == "52998224725"
 
 
 def test_extrair_cnpj_regex():
@@ -237,11 +237,11 @@ def test_extrair_cpf_regex_rotulo_combinado_cpf_passport():
     10 do passo por rótulo, então sem tratamento próprio o CPF só era achado
     pelo fallback por linha - que falha quando o OCR funde as colunas.
     """
-    markdown = "Nome / Name: PATRICIA\nCPF / Passport: 10413412610\n"
-    assert ocr_service.extrair_cpf_regex(markdown) == "10413412610"
+    markdown = "Nome / Name: FULANA\nCPF / Passport: 52998224725\n"
+    assert ocr_service.extrair_cpf_regex(markdown) == "52998224725"
 
-    fundido = "CPF / Passport: 10413412610 Identidade / ID Number: 16041755\n"
-    assert ocr_service.extrair_cpf_regex(fundido) == "10413412610"
+    fundido = "CPF / Passport: 52998224725 Identidade / ID Number: 12345678\n"
+    assert ocr_service.extrair_cpf_regex(fundido) == "52998224725"
 
 
 def test_extrair_passaporte_regex_ignora_cpf_em_rotulo_combinado():
@@ -251,7 +251,7 @@ def test_extrair_passaporte_regex_ignora_cpf_em_rotulo_combinado():
     paciente nunca era encontrado ("Paciente não encontrado para o CNPJ, CPF ou
     Passaporte informados"), porque o desempate descartava o CPF correto.
     """
-    markdown = "Nome / Name: PATRICIA\nCPF / Passport: 10413412610\n"
+    markdown = "Nome / Name: FULANA\nCPF / Passport: 52998224725\n"
     assert ocr_service.extrair_passaporte_regex(markdown) is None
 
 

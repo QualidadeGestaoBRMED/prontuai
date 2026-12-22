@@ -78,8 +78,8 @@ def _filtro_busca_documento(termo: str):
     quem enviou, então a condição é um OR sobre as quatro colunas.
 
     **O CPF é comparado também sem pontuação.** A coluna guarda só dígitos
-    (`05700231735`), mas o usuário copia o CPF da própria tela, que o exibe
-    formatado (`057.002.317-35`) — e aí o `ILIKE` não casava com nada. A busca
+    (`52998224725`), mas o usuário copia o CPF da própria tela, que o exibe
+    formatado (`529.982.247-25`) — e aí o `ILIKE` não casava com nada. A busca
     do Histórico fazia essa normalização quando ainda filtrava no cliente; ao
     passar para o banco ela se perdeu, e com ela a busca por CPF.
 

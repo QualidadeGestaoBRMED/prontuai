@@ -71,12 +71,12 @@ def test_chaves_vao_limpas_para_a_consulta():
     reenvio_service.liberado_anterior(
         banco,
         {"brmed_result": {"pedido_exame_id": "987"}, "cnpj_processado": "12.345.678/0001-90"},
-        cpf="057.002.317-35", content_hash="abc", clinic_id="c1", agora=AGORA,
+        cpf="529.982.247-25", content_hash="abc", clinic_id="c1", agora=AGORA,
     )
     assert banco.recebido == {
         "content_hash": "abc",
         "pedido_exame_id": 987,
-        "cpf": "05700231735",
+        "cpf": "52998224725",
         "cnpj_empresa": "12345678000190",
         "clinic_id": "c1",
         "desde": AGORA - timedelta(days=30),
@@ -93,7 +93,7 @@ def test_cpf_que_nao_e_cpf_nao_entra_na_regra_de_cpf_empresa(cpf):
 
 def test_cnpj_incompleto_nao_entra():
     banco = BancoFalso()
-    reenvio_service.liberado_anterior(banco, {"cnpj_processado": "1234"}, cpf="05700231735", content_hash=None, clinic_id="c1", agora=AGORA)
+    reenvio_service.liberado_anterior(banco, {"cnpj_processado": "1234"}, cpf="52998224725", content_hash=None, clinic_id="c1", agora=AGORA)
     assert banco.recebido["cnpj_empresa"] is None
 
 
@@ -307,7 +307,7 @@ def processar(monkeypatch, tmp_path, liberado, resultado, banco=None):
 
 RESULTADO_APROVADO = {
     "status": "success",
-    "cpf_processado": "05700231735",
+    "cpf_processado": "52998224725",
     "brmed_result": {"pedido_exame_id": 987},
     "validation_result": {"exames_faltantes": []},
 }
@@ -328,7 +328,7 @@ def test_reenvio_de_liberado_vai_para_a_checagem_com_a_marcacao(monkeypatch, tmp
 def test_reenvio_com_expedicao_fechada_vai_para_a_checagem_rejeitado_com_o_motivo(monkeypatch, tmp_path):
     """O BRNET recusa ("expedição em aberto não encontrada") porque o pedido já fechou."""
     resultado = {"status": "error", "erro": "Expedição em aberto não encontrada para o paciente informado.",
-                 "cpf_processado": "05700231735", "cnpj_processado": "12345678000190"}
+                 "cpf_processado": "52998224725", "cnpj_processado": "12345678000190"}
     achado = {"documento_id": "original", "liberado_em": "2026-10-15T13:00:00+00:00", "criterio": "cpf_empresa"}
     banco, jobs = processar(monkeypatch, tmp_path, achado, resultado)
     # Rejeitado pela IA, com o motivo, e a tag "Já liberado" ao lado: o revisor decide.

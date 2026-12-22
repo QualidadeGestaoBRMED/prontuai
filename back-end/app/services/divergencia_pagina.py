@@ -75,7 +75,7 @@ def _grafia_parecida(texto: str, nome_paciente: str) -> bool:
 def _nome_rotulado_do_paciente(texto: str, nome_paciente: str) -> bool:
     """O valor depois de "Nome:", "Paciente:" é o paciente pela mesma regra que
     `identidade_laudo` usa para não acusá-lo de outra pessoa: o nome abreviado
-    ("Nome: Marcos A L Pinheiro" por MARCOS ANTONIO LEMES PINHEIRO) é o paciente
+    ("Nome: Mario F T Exemplo" por MARIO FICTICIO TESTE EXEMPLO) é o paciente
     lá, e não pode ser "laudo sem o nome" aqui (21/12/2026). Só linha rotulada e
     com duas palavras de nome, no mínimo."""
     valor = identidade_laudo._nome_rotulado(texto)

@@ -55,7 +55,7 @@ class BancoFalso:
         self.recebido = kwargs
         return {
             "items": [{
-                "id": "d1", "filename": "a.pdf", "cpf": "05700231735", "validation_status": "validated",
+                "id": "d1", "filename": "a.pdf", "cpf": "52998224725", "validation_status": "validated",
                 "uploaded_at": datetime(2026, 10, 19, 20, 57), "reviewed_by": None, "reviewed_at": None,
                 "confidence_score": 91.0, "analysis": "ok", "approval_reason": None, "rejection_reason": None,
             }],
@@ -83,11 +83,11 @@ def test_rota_repassa_os_filtros_e_devolve_a_pagina(monkeypatch):
     mod = carregar(monkeypatch, banco)
     admin = User(id="a", email="a@grupobrmed.com.br", name="a", role=UserRole.ADMIN, is_active=True)
     resposta = asyncio.run(mod.list_revisoes(
-        current_user=admin, page=2, page_size=20, cpf="057.002", revisor="maria",
+        current_user=admin, page=2, page_size=20, cpf="529.982", revisor="maria",
         status_filter="pending", texto="liberação", so_com_justificativa=True,
     ))
     assert banco.recebido == {
-        "page": 2, "page_size": 20, "cpf": "057.002", "revisor": "maria",
+        "page": 2, "page_size": 20, "cpf": "529.982", "revisor": "maria",
         "status": "pending", "texto": "liberação", "so_com_justificativa": True,
     }
     assert resposta.total_items == 21

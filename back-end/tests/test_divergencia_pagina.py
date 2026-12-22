@@ -119,7 +119,7 @@ def test_nome_desfigurado_pelo_ocr_conta_pela_grafia():
 
 
 def test_nome_abreviado_no_rotulo_e_o_paciente():
-    """21/12/2026: "Nome: Marcos A L Pinheiro" dava "laudo sem o nome". É o paciente pela mesma regra que não o
+    """21/12/2026: "Nome: Mario F T Exemplo" dava "laudo sem o nome". É o paciente pela mesma regra que não o
     acusa de outra pessoa (primeiro nome e sobrenome iguais)."""
     paciente = "Fulano Beltrano Ciclano de Tal"
     assert divergencia_pagina.nome_presente(["Nome: Fulano B C de Tal"], paciente)

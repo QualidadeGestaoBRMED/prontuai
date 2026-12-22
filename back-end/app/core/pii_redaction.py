@@ -384,8 +384,8 @@ def _regex_tolerante_a_espaco(valor: str) -> Optional[re.Pattern]:
     """Casa o nome independentemente de como o OCR separou as letras.
 
     O mesmo documento traz o nome colado na página do voucher
-    ("DARLANSEVERODOSSANTOS") e espaçado nas páginas de laudo
-    ("DARLAN SEVERO DOS SANTOS"). Comparar a forma extraída letra a letra,
+    ("FICTINOSEVERODOSSANTOS") e espaçado nas páginas de laudo
+    ("FICTINO SEVERO DOS SANTOS"). Comparar a forma extraída letra a letra,
     com separador opcional entre elas, cobre as duas — e também o preenchimento
     por pontos.
 
@@ -396,7 +396,7 @@ def _regex_tolerante_a_espaco(valor: str) -> Optional[re.Pattern]:
     if len(letras) < 8:
         return None
     # Uma quebra de linha é tolerada entre letras porque o OCR parte o nome em
-    # duas linhas na área de assinatura ("Darlan" / "Severo dos Santos"). Uma
+    # duas linhas na área de assinatura ("Fictino" / "Severo dos Santos"). Uma
     # só, e não `\s*`, para o padrão não varrer letras avulsas página afora.
     separador = r"[ \t.\-]*\n?[ \t.\-]*"
     return re.compile(

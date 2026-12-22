@@ -38,11 +38,11 @@ def test_uses_bounded_name_without_colon_even_with_one_occurrence():
     ("markdown", "expected"),
     [
         (
-            "Nome / Name: ADRIANA CARDOSO FONSECA Matrícula / Register: 123\n",
-            "ADRIANA CARDOSO FONSECA",
+            "Nome / Name: ADRIANA FICTICIA FONSECA Matrícula / Register: 123\n",
+            "ADRIANA FICTICIA FONSECA",
         ),
         ("Nome do paciente: José da Silva\n", "José da Silva"),
-        ("## Paciente : SAMUEL SILVA CUNHA\n", "SAMUEL SILVA CUNHA"),
+        ("## Paciente : SAMUEL FICTICIO CUNHA\n", "SAMUEL FICTICIO CUNHA"),
         ("## Nome: ANA CLÁUDIA DE ASSIS\n", "ANA CLÁUDIA DE ASSIS"),
     ],
 )
@@ -63,13 +63,13 @@ NOME: JOÃO ANTÔNIO DA SILVA
 
 def test_does_not_treat_nascimento_surname_as_a_trailing_field():
     markdown = """
-Nome / Name: ANA RAQUEL SILVA DO NASCIMENTO
-Nome: ANA RAQUEL SILVA DO NASCIMENTO
+Nome / Name: ANA FICTICIA SILVA DO NASCIMENTO
+Nome: ANA FICTICIA SILVA DO NASCIMENTO
 """
 
     assert (
         extract_patient_name_from_markdown(markdown)
-        == "ANA RAQUEL SILVA DO NASCIMENTO"
+        == "ANA FICTICIA SILVA DO NASCIMENTO"
     )
 
 
@@ -84,27 +84,27 @@ def test_strips_birth_field_only_when_followed_by_a_date():
 
 def test_groups_candidates_that_only_differ_by_word_spacing():
     markdown = """
-Nome / Name: JETHER PONTES E SILVA JUNIOR
-Nome: JETHER PONTES E SILVAJUNIOR
-Nome: JETHER PONTES E SILVAJUNIOR
+Nome / Name: FICTINO PONTES E SILVA JUNIOR
+Nome: FICTINO PONTES E SILVAJUNIOR
+Nome: FICTINO PONTES E SILVAJUNIOR
 """
 
     assert (
         extract_patient_name_from_markdown(markdown)
-        == "JETHER PONTES E SILVA JUNIOR"
+        == "FICTINO PONTES E SILVA JUNIOR"
     )
 
 
 def test_does_not_prefer_an_ocr_split_over_a_bilingual_name():
     markdown = """
-Nome / Name: LINDEMBERG DA COSTA BERNARDO
-Nome LINDEMBERG DA COSTA BERNARDO Empresa ACME LTDA.
+Nome / Name: FICTINO DA COSTA BERNARDO
+Nome FICTINO DA COSTA BERNARDO Empresa ACME LTDA.
 Nome: Lindem berg da Costa Bernardo Idade: 38
 """
 
     assert (
         extract_patient_name_from_markdown(markdown)
-        == "LINDEMBERG DA COSTA BERNARDO"
+        == "FICTINO DA COSTA BERNARDO"
     )
 
 
