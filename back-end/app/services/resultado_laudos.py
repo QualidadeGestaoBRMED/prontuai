@@ -31,6 +31,7 @@ import unicodedata
 from typing import Any, Iterable, Optional
 
 from app.services import layout_ocr, limiares_audiometria as la, normalidade_exames as ne
+from app.services.conduta.leitores import qual_audiometria
 
 logger = logging.getLogger(__name__)
 
@@ -480,6 +481,14 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
                           if c[2] < i0]
             if candidatas:
                 break
+    if not candidatas and exame == "audiometria":
+        # A conclusão numa folha sem título, longe da grade ("OE: Perda auditiva em 6 e 8Khz", Cisviver, 22/12/2026): o
+        # clique parava no título da grade, 12 páginas antes.
+        for i, l in enumerate(linhas):
+            if l.pagina not in paginas_lista and qual_audiometria.eh_folha_sem_titulo(l.texto):
+                candidatas = _buscar(situacao, exame, i, linhas, inicios)
+                if candidatas:
+                    break
     if not candidatas:
         i0 = starts[0]
         return {"pagina": linhas[i0].pagina, "caixas": [layout_ocr.caixa_json(linhas[i0].caixa)]}, None

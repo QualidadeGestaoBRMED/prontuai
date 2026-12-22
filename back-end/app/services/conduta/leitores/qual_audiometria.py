@@ -51,11 +51,11 @@ _TITULO = re.compile(
     r"|PARECER AUDIOLOGICO|PARECER DO FONOAUDIOLOG|EXAME AUDIOMETRICO|AUDIOMETRIA DE TONS|EXAME AUDIOLOGICO"
 )
 # Laudo sem título na página (Pirapora, 22/12/2026: só "Repouso auditivo: 14 horas" e "LAUDO: LIMIARES AUDITIVOS DENTRO
-# DOS PADRÕES"): 38 de 488 audiometrias de dezembro saíam "Não lido". Vale só quando nenhum título abriu janela.
+# DOS PADRÕES"): 38 de 488 audiometrias de dezembro saíam "Não lido". Vale só quando nenhum título tem conclusão.
 _SEM_TITULO = re.compile(
     r"^REPOUSO AUDITIVO|^AUDIOMETRO\b"
     r"|^(?:(?:LAUDO|CONCLUSAO|PARECER|RESULTADO|O\.? ?[DE]\.?|ORELHA (?:DIREITA|ESQUERDA))\s*[:-]?\s*)*"
-    r"(?:LIMIARES (?:AUDITIV|TONAIS|AUDIOLOGIC)|PERDA AUDITIVA (?:DE GRAU|LEVE|MODERADA|SEVERA|PROFUNDA|NEURO|CONDUT|MISTA|SENSORIO))"
+    r"(?:LIMIARES (?:AUDITIV|TONAIS|AUDIOLOGIC)|PERDA AUDITIVA (?:EM \d|DE GRAU|LEVE|MODERADA|SEVERA|PROFUNDA|NEURO|CONDUT|MISTA|SENSORIO))"
 )
 # Não é título de laudo: logoaudiometria/weber (campos internos), pergunta de questionário,
 # frase corrida de declaração, linha do audiômetro.
@@ -189,8 +189,19 @@ def _eh_titulo(linhas: list[str], i: int) -> bool:
 
 
 def _janelas(linhas: list[str]) -> list[tuple[int, int]]:
-    return (_janelas_de(linhas, [i for i in range(len(linhas)) if _eh_titulo(linhas, i)])
-            or _janelas_de(linhas, [i for i, n in enumerate(linhas) if _SEM_TITULO.search(n)], sem_titulo=True))
+    com_titulo = _janelas_de(linhas, [i for i in range(len(linhas)) if _eh_titulo(linhas, i)])
+    if any(_conclusao(_linhas_lidas(linhas, a, b)) != "sem_conclusao" for a, b in com_titulo):
+        return com_titulo
+    # Nenhum título com conclusão: a folha com ela pode estar solta, longe do título (Cisviver, 22/12/2026: a grade na
+    # página 7 e "OE: Perda auditiva em 6 e 8Khz" na 19, sem título).
+    soltas = [i for i, n in enumerate(linhas)
+              if _SEM_TITULO.search(n) and not any(a <= i < b for a, b in com_titulo)]
+    return com_titulo + _janelas_de(linhas, soltas, sem_titulo=True)
+
+
+def eh_folha_sem_titulo(texto: str) -> bool:
+    """Linha que abre a leitura do laudo sem título ("OD: Limiares auditivos dentro..."): o clique da tela usa."""
+    return bool(_SEM_TITULO.search(_norm(texto)))
 
 
 def _janelas_de(linhas: list[str], inicios: list[int], sem_titulo: bool = False) -> list[tuple[int, int]]:
@@ -202,6 +213,10 @@ def _janelas_de(linhas: list[str], inicios: list[int], sem_titulo: bool = False)
         # limiares) e a conclusão na página seguinte ficava fora da janela (Cisviver, 21/12/2026).
         fim, com_texto = len(linhas), 0
         for j in range(i + 1, len(linhas)):
+            # A folha sem título não passa da página dela: ia até "testes alterados" da glicemia (22/12/2026).
+            if sem_titulo and linhas[j].startswith("<!-- PAGINA"):
+                fim = j
+                break
             if len(linhas[j]) <= 90 and _FIM_JANELA.search(linhas[j]) and not _TITULO.search(linhas[j]):
                 fim = j
                 break

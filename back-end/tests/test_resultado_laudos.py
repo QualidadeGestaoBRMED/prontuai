@@ -769,3 +769,24 @@ def test_normal_so_na_media_tritonal_com_entalhe_e_alterado():
           "BILATERALMENTE, COM CONFIGURAÇÃO{}\n{} (OMS,2014)\n")
     assert qa.ler(md.format(" EM", "ENTALHE À ESQUERDA."))["audiometria"] == "alterado"
     assert qa.ler(md.format("", "DESCENDENTE BILATERAL."))["audiometria"] == "alterado"
+
+
+def test_audiometria_com_a_conclusao_em_folha_sem_titulo():
+    # Cisviver (22/12/2026): a grade tem título e nenhuma conclusão; a conclusão vem noutra página, sem título.
+    from types import SimpleNamespace
+    from app.services.conduta.leitores import qual_audiometria as qa
+    texto = ["<!-- pagina 7 -->", "AUDIOMETRIA TONAL OCUPACIONAL", "OD 1000 VA", "15", "<!-- pagina 11 -->",
+             "HEMOGRAMA COMPLETO", "<!-- pagina 19 -->", "Conclusão",
+             "OD: Limiares auditivos dentro dos padrões de normalidade", "OE: Perda auditiva em 6 e 8Khz",
+             "<!-- pagina 20 -->", "O diagnóstico de diabetes requer dois testes alterados"]
+    assert qa.ler("\n".join(texto))["audiometria"] == "alterado"
+    assert qa.ler("\n".join(texto[:9] + texto[10:]))["audiometria"] == "normal"
+    linhas, pagina = [], 0
+    for t in texto:
+        if t.startswith("<!--"):
+            pagina = int(t.split()[2])
+        else:
+            linhas.append(SimpleNamespace(texto=t, pagina=pagina, caixa=(1000, 100 * len(linhas), 3000, 80)))
+    grade = {"pagina": 7, "caixas": [rl.layout_ocr.caixa_json(linhas[0].caixa)]}
+    local, _ = rl._conclusao_no_pdf("alterado", [grade], linhas, set(), (), "audiometria")
+    assert local["pagina"] == 19 and local["caixas"] == [rl.layout_ocr.caixa_json(linhas[6].caixa)]
