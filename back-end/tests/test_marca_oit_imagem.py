@@ -72,8 +72,10 @@ def test_falha_no_pdf_nao_quebra_o_processamento(tmp_path):
 
 @pytest.mark.parametrize("tinta_sim, tinta_nao, esperado", [
     # medidas reais da calibração (21/12/2026)
-    (0.342, 0.077, "normal"), (0.066, 0.0, "normal"), (0.364, 0.141, "normal"),
+    (0.342, 0.077, "normal"), (0.227, 0.036, "normal"), (0.364, 0.141, "normal"),
     (0.124, 0.111, None), (0.095, 0.101, None), (0.030, 0.046, None),
+    # lote da staging: as duas caixas vazias, a borda do SIM mais escura
+    (0.1404, 0.0653, None), (0.066, 0.0, None),
 ])
 def test_decisao_pela_tinta(tinta_sim, tinta_nao, esperado):
     assert moi.decidir(tinta_sim, tinta_nao) == esperado
@@ -94,3 +96,19 @@ def test_marca_gravada_chega_nas_features_e_na_tela(tmp_path):
 
     p = rl.avaliar(MARKDOWN, ["RADIOGRAFIA DE TÓRAX - PADRÃO OIT"], layout=layout)[0]["parametros"][0]
     assert p["situacao"] == "normal" and rl.MARCA_OIT_NA_IMAGEM in p["detalhe"]
+
+
+def test_marca_gravada_antes_do_piso_de_tinta_nao_vale():
+    """Marca gravada como "normal" antes do piso (caixas vazias): a tela e as features decidem de novo pela tinta."""
+    marca = {"resultado": "normal", "pagina": 1, "tinta_sim": 0.1404, "tinta_nao": 0.0653, "versao": 1}
+    layout = {**LAYOUT, "marcas": {"oit_1b": marca}}
+    assert moi.resultado(layout) is None
+
+    from app.services.conduta import conduta_sugerida as cs
+    f = cs.features_do_documento(MARKDOWN, None, usar_llm=False, layout=layout)
+    assert f["rx_torax__oit"] == "ilegivel"
+
+
+def test_piso_de_tinta_igual_no_leitor_do_treino():
+    from app.services.conduta.leitores import extrair_caso
+    assert extrair_caso._TINTA_MINIMA_OIT == moi.TINTA_MINIMA_MARCADA

@@ -605,6 +605,10 @@ def extrair_caso(doc: dict[str, Any], md: str) -> tuple[dict[str, Any], list[str
     return caso, blocos
 
 
+# Igual a `marca_oit_imagem.TINTA_MINIMA_MARCADA` (o teste confere): este leitor roda fora do back-end no treino.
+_TINTA_MINIMA_OIT = 0.18
+
+
 def _marca_oit_da_imagem(conclusoes: dict[str, Any], layout: Any) -> None:
     """RX OIT com a marca da 1B perdida no OCR: vale a lida na imagem do PDF no processamento
     (app/services/marca_oit_imagem.py, gravada no layout; 21/12/2026). Só quando o texto deu "ilegivel"; fora do
@@ -613,6 +617,10 @@ def _marca_oit_da_imagem(conclusoes: dict[str, Any], layout: Any) -> None:
     marca = marcas.get("oit_1b") if isinstance(marcas, dict) else None
     v = marca.get("resultado") if isinstance(marca, dict) else None
     if v not in ("normal", "alterado") or conclusoes.get("rx_torax_oit") != "ilegivel":
+        return
+    # Marca gravada antes do piso de tinta (caixas vazias com a borda do SIM mais escura): não vale.
+    tinta = marca.get("tinta_sim" if v == "normal" else "tinta_nao")
+    if isinstance(tinta, (int, float)) and tinta < _TINTA_MINIMA_OIT:
         return
     conclusoes["rx_torax_oit"] = v
     # Como em qual_rx: a conclusão do RX só sai da OIT quando não há laudo descritivo.

@@ -201,7 +201,41 @@ LINHAS_DO_LAUDO = 120
 MAX_TRECHO = 90
 MAX_TITULO = 60
 # Resposta de formulário embaixo do rótulo ("Radiografia normal:" / "X Sim").
-_RESPOSTA_MARCADA = re.compile(r"^\W*X\W*(?:SIM|NAO)\W*$|^\W*(?:SIM|NAO)\W*X\W*$")
+# Resposta de pergunta de formulário nas linhas de baixo: "X" / "Sim", "(X) SIM (finalizar a leitura) ( ) NÃO (passe
+# p/ a seção 2)", "( )SIM (complete 2B e 2C) (X)NÃO". A instrução entre parênteses e a linha "Comentário:" não contam;
+# outra palavra encerra a resposta.
+_RX_PERGUNTA_OIT = re.compile(r"\bALGUMA ANORMALIDADE\b")
+_INSTRUCAO_DA_OPCAO = re.compile(r"\((?:FINALIZ|PASSE|COMPLETE)[^)]*\)?")
+_LINHA_COMENTARIO = re.compile(r"^\W*COMENTARIOS?\W*$")
+_SO_OPCOES = re.compile(r"^(?:[\W\s]|SIM|NAO|X)*$")
+# A caixa vem antes da opção quando há caixa ou X antes da primeira opção ("( ) SIM (X) NÃO", "X / SIM / NÃO"). Sem
+# nada antes, só vale a marca que fecha o texto depois de uma opção só ("Sim X"): o X entre "SIM" e "NÃO" pode ser
+# da caixa vazia do SIM que o OCR não viu ou da do NÃO.
+_MARCA_ANTES = re.compile(r"(?:[\(\[]\s*X\s*[\)\]]?|(?<![A-Z])X)\s*(SIM|NAO)\b")
+_CAIXA_ANTES = re.compile(r"^[^A-Z]*[\(\[]|^[^A-Z]*\bX\b")
+_MARCA_NO_FIM = re.compile(r"^\W*(SIM|NAO)\W*X\W*$")
+
+
+def _resposta_do_formulario(linhas: list, i: int) -> tuple[Optional[str], list]:
+    """("Sim"/"Não", linhas lidas) da pergunta na linha i; (None, []) sem exatamente uma opção marcada."""
+    partes, usadas = [], []
+    for linha in linhas[i + 1:i + 6]:
+        t = _normalizar(linha.texto.strip().lstrip("#* "))
+        if _LINHA_COMENTARIO.match(t) and not partes:
+            continue
+        t = _INSTRUCAO_DA_OPCAO.sub(" ", t)
+        if not _SO_OPCOES.match(t):
+            break
+        partes.append(t)
+        usadas.append(linha)
+    texto = " ".join(partes)
+    if _CAIXA_ANTES.match(texto):
+        marcadas = {m.group(1) for m in _MARCA_ANTES.finditer(texto)}
+    else:
+        marcadas = {m.group(1) for m in _MARCA_NO_FIM.finditer(texto)}
+    if len(marcadas) != 1:
+        return None, []
+    return ("Sim" if marcadas == {"SIM"} else "Não"), usadas
 # Formulário: "(X) DENTRO DOS PADRÕES DA NORMALIDADE ( ) ALTERAÇÃO DA VISÃO". A linha tem opção vazia, mas a marcada
 # com X é a conclusão; só ela é lida (18/12/2026).
 _OPCAO_VAZIA = re.compile(r"[\(\[]\s*[\)\]]")
@@ -358,9 +392,18 @@ _RX_NOME_NO_INICIO = re.compile(
     r"(?=(?i:no momento|atualmente|est[áa]|encontra-se|se encontra|apresenta-se|foi considerad|tem sido)\b)")
 
 
+# Palavra do parecer no lugar do nome: "Conclusão Final Apto encontra-se em condições" não tem nome a tirar, e cortar
+# levava o "Apto" junto (revisão do PR #176, 21/12/2026).
+_RX_PARECER_NO_SUJEITO = re.compile(r"(?i)\b(?:in)?apt[oa]s?\b|favor[áa]vel|normal|parecer|conclus|resultado|avalia[çc]|psicol"
+                                    r"|laudo|recomend|indicad|restri")
+
+
 def _sem_sujeito(trecho: str) -> str:
     m = _RX_NOME_NO_INICIO.match(trecho)
     if not m:
+        return trecho
+    # O rótulo antes dos dois-pontos ("Parecer: Fulano está apto") pode ter essas palavras; o sujeito, não.
+    if _RX_PARECER_NO_SUJEITO.search(trecho[:m.end()].rsplit(":", 1)[-1]):
         return trecho
     resto = trecho[m.end():]
     return resto[:1].upper() + resto[1:]
@@ -433,16 +476,23 @@ def _conclusao_no_pdf(situacao: str, ocorrencias: list[dict], linhas: list, pagi
     marcada = _opcao_marcada(trecho)
     if marcada:
         trecho = f"(X) {marcada}"
-    # Rótulo de formulário ("Radiografia normal:" / "X Sim" na folha OIT): junta a resposta da linha de baixo.
-    # O "X" e o "Sim" podem vir em linhas separadas.
+    # Rótulo de formulário ("Radiografia normal:" / "X Sim" na folha OIT, "Avaliação normal:" / "(X) SIM ( ) NÃO"
+    # na acuidade): junta só a resposta marcada das linhas de baixo ("Radiografia normal: Sim"). Sem resposta legível,
+    # a pergunta sozinha não diz nada: a célula fica sem trecho e o clique continua na linha (lote da staging,
+    # 21/12/2026).
+    # A pergunta 2A/3A da OIT quebrada em duas linhas ("ALGUMA ANORMALIDADE DE PARÊNQUIMA" / "CONSISTENTE COM
+    # PNEUMOCONIOSE:"): a primeira sozinha virava o texto da célula de um RX normal.
+    if (_RX_PERGUNTA_OIT.search(_normalizar(trecho)) and not trecho.endswith(":") and i + 1 < len(linhas)
+            and linhas[i + 1].texto.strip().endswith(":")):
+        i += 1
+        trecho = f"{trecho} {linhas[i].texto.strip().lstrip('#* ').strip()}"
+        loc["caixas"].append(layout_ocr.caixa_json(linhas[i].caixa))
     if trecho.endswith(":"):
-        for n in (1, 2):
-            resposta = linhas[i + 1:i + 1 + n]
-            texto = " ".join(l.texto.strip().lstrip("#* ") for l in resposta)
-            if len(resposta) == n and _RESPOSTA_MARCADA.match(_normalizar(texto)):
-                trecho = f"{trecho} {texto}"
-                loc["caixas"].extend(layout_ocr.caixa_json(l.caixa) for l in resposta)
-                break
+        resposta_lida, usadas = _resposta_do_formulario(linhas, i)
+        if resposta_lida is None:
+            return loc, None
+        loc["caixas"].extend(layout_ocr.caixa_json(l.caixa) for l in usadas)
+        trecho = f"{trecho} {resposta_lida}"
     return loc, (trecho[:MAX_TRECHO].rstrip() + "…") if len(trecho) > MAX_TRECHO else trecho
 
 

@@ -1081,8 +1081,12 @@ async def update_document(
         # `request.state.audit` (o `set_audit_context` lá embaixo não chega ao middleware); só `metadata`, para a
         # ação continuar a de sempre (`patch:/v1/documents/...`) nas consultas que já existem.
         if request is not None and e_decisao and payload.validation_status == "validated" and payload.conferencia_divergencias:
+            # Mescla com o que já estiver lá (mesma convenção de `app/core/auth.py`), sem apagar outra anotação.
+            estado = getattr(request.state, "audit", None) or {}
             request.state.audit = {
+                **estado,
                 "metadata": {
+                    **(estado.get("metadata") or {}),
                     "conferencia_divergencias": [c.model_dump() for c in payload.conferencia_divergencias],
                 },
             }

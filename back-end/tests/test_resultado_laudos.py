@@ -160,8 +160,43 @@ def test_folha_oit_ignora_aviso_e_para_no_laudo_seguinte():
                       "Importante: a análise do médico assistente é soberana e uma espirometria alterado ou normal",
                       "não exclue diagnósticos"])
     loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), inicios=[8], exame="rx_torax")
-    assert trecho == "Radiografia normal: X Sim"
+    assert trecho == "Radiografia normal: Sim"
     assert loc["caixas"][0] == _no(linhas[1])[0]["caixas"][0]
+
+
+@pytest.mark.parametrize("respostas,esperado", [
+    (["## (X) SIM () NÃO"], "Avaliação normal: Sim"),
+    (["( ) SIM ( X) NÃO"], "Avaliação normal: Não"),
+    (["Comentário:", "(X) SIM (finalizar a leitura) ( ) NÃO (passe p/ a seção 2)"], "Avaliação normal: Sim"),
+    (["x", "SIM (finalizar a leitura)", "NÃO (passe para a seção 2)"], "Avaliação normal: Sim"),
+    (["( )SIM (complete 2B e 2C) (X)NÃO (passe para a seção 3)"], "Avaliação normal: Não"),
+    (["Comentário:", "[X] SIM (finalizar a leitura)", "[ ]"], "Avaliação normal: Sim"),
+])
+def test_pergunta_do_formulario_mostra_so_a_resposta_marcada(respostas, esperado):
+    """Lote da staging (21/12/2026): a célula mostrava só a pergunta ("Avaliação normal:", "RADIOGRAFIA NORMAL:")."""
+    linhas = _linhas(["ACUIDADE VISUAL", "OLHO DIREITO: 20/20", "CONCLUSÃO:", "Avaliação normal:", *respostas,
+                      "Observações:"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
+    assert trecho == esperado
+    assert len(loc["caixas"]) >= 2
+
+
+@pytest.mark.parametrize("respostas", [
+    ["Comentário:", "X"],                                       # marca sem a opção
+    ["SIM (finalizar a leitura)", "X", "NÃO (passe para a seção 2)"],  # entre as duas: ambígua
+    ["(X) SIM (X) NÃO"],
+])
+def test_pergunta_com_resposta_ambigua_fica_sem_texto(respostas):
+    linhas = _linhas(["ACUIDADE VISUAL", "CONCLUSÃO:", "Avaliação normal:", *respostas, "Observações:"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="acuidade_visual")
+    assert trecho is None and loc == _no(linhas[2])[0]
+
+
+def test_pergunta_sem_resposta_legivel_nao_vira_texto_da_celula():
+    """Folha OIT com o "Radiologia normal:" e a marca perdida pelo OCR: a pergunta sozinha não diz nada."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "RADIOLOGIA NORMAL:", "1 2 3 4", "Comentário:"])
+    loc, trecho = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="rx_torax")
+    assert trecho is None and loc == _no(linhas[1])[0]
 
 
 def test_aviso_padrao_nao_e_conclusao_e_importante_encerra():
@@ -322,6 +357,9 @@ def test_parecer_sem_o_nome_do_avaliado():
     ("o avaliado Fulano de Tal encontra-se apto", "Encontra-se apto"),
     ("Conclui-se que o candidato encontra-se apto", "Conclui-se que o candidato encontra-se apto"),
     ("Apto para Função do Ponto de Vista Psicológico", "Apto para Função do Ponto de Vista Psicológico"),
+    # Palavras do parecer antes do verbo não são nome: nada sai (revisão do PR #176).
+    ("Conclusão Final Apto encontra-se em condições", "Conclusão Final Apto encontra-se em condições"),
+    ("Parecer Psicológico Favorável está apto", "Parecer Psicológico Favorável está apto"),
 ])
 def test_parecer_sem_o_nome_em_caixa_mista(frase, esperado):
     """~50 pareceres mostravam o nome do avaliado na célula (medição de 21/12/2026)."""
@@ -501,3 +539,16 @@ def test_acuidade_marcada_na_celula_sem_o_x():
     p = rl.avaliar(texto, ["ACUIDADE VISUAL"], ocorrencias={"ACUIDADE VISUAL": _no(linhas[0])},
                    layout={"versao": 1, "linhas": [[l.pagina, *l.caixa, []] for l in linhas]})[0]["parametros"][0]
     assert (p["situacao"], p["valor_texto"]) == ("normal", "Exame Normal")
+
+
+@pytest.mark.parametrize("respostas,esperado", [
+    (["SIM (complete 2B e 2C)", "X", "NÃO (passe para a seção 3)"], None),
+    (["( )SIM (complete 2B e 2C) (X)NÃO (passe para a seção 3)"],
+     "ALGUMA ANORMALIDADE DE PARÊNQUIMA CONSISTENTE COM PNEUMOCONIOSE: Não"),
+])
+def test_pergunta_da_oit_em_duas_linhas(respostas, esperado):
+    """Lote da staging (21/12/2026): a célula do RX normal mostrava só "ALGUMA ANORMALIDADE DE PARÊNQUIMA"."""
+    linhas = _linhas(["FOLHA DE LEITURA RADIOLOGICA", "2A", "ALGUMA ANORMALIDADE DE PARÊNQUIMA",
+                      "CONSISTENTE COM PNEUMOCONIOSE:", *respostas, "2B", "PEQUENAS OPACIDADES:"])
+    i = rl._conclusao_no_pdf("normal", _no(linhas[0]), linhas, set(), exame="rx_torax")[1]
+    assert i == esperado

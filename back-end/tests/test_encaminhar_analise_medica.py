@@ -293,3 +293,29 @@ def test_conferencia_das_paginas_de_outra_pessoa_vai_para_a_trilha(monkeypatch):
         "metadata": {"conferencia_divergencias": [{"campo": "nome_paciente", "pagina": 13}]}
     }
     assert "action" not in request.state.audit
+
+
+def test_conferencia_mescla_com_a_trilha_ja_anotada(monkeypatch):
+    """O que outro trecho da requisição já escreveu em `request.state.audit` continua lá (revisão do PR #176)."""
+    from app.models.document import ConferenciaDivergencia
+
+    banco = BancoDaChecagem(documento_do_patch(uploaded_by_user_id="clinica"))
+    documents = carregar(monkeypatch, "app.api.v1.documents", banco)
+    monkeypatch.setattr(documents.fila_conduta, "CONDUTA_NA_APROVACAO", False)
+    request = SimpleNamespace(state=SimpleNamespace(audit={"action": "outra", "metadata": {"motivo": "x"}}))
+    asyncio.run(
+        documents.update_document(
+            document_id="doc1",
+            payload=DocumentUpdate(
+                validation_status="validated",
+                conferencia_divergencias=[ConferenciaDivergencia(campo="nome_paciente", pagina=13)],
+            ),
+            background_tasks=BackgroundTasks(),
+            current_user=usuario("revisora", UserRole.CHECKER),
+            request=request,
+        )
+    )
+    assert request.state.audit == {
+        "action": "outra",
+        "metadata": {"motivo": "x", "conferencia_divergencias": [{"campo": "nome_paciente", "pagina": 13}]},
+    }
