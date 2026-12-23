@@ -299,6 +299,8 @@ class PostgresUserDatabase:
                 executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'VIEWER'", em_transacao=False)
                 # Médico: tela Conduta Médica e regras de conduta; pode ser o único cargo.
                 executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MEDICO'", em_transacao=False)
+                # Auditor (STC-1374): vê tudo e não altera nada; é cargo único, então pode ser o principal.
+                executar_ddl_idempotente(autocommit, "ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'AUDITOR'", em_transacao=False)
 
     def _ensure_user_columns(self) -> None:
         """Garante a coluna `roles` (migration 012) antes de qualquer consulta a users.
@@ -769,7 +771,7 @@ class PostgresUserDatabase:
     ) -> bool:
         """Mesma regra de `v1_jobs._can_access_job`: cada cargo soma um recorte."""
         metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
-        if UserRole.ADMIN in papeis:
+        if UserRole.ADMIN in papeis or UserRole.AUDITOR in papeis:
             return True
         if (UserRole.SENDER in papeis or UserRole.MANAGER in papeis or UserRole.MEDICO in papeis) and user_id \
                 and metadata.get("uploaded_by_user_id") == user_id:

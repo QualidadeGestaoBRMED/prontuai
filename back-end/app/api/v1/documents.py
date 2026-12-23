@@ -778,7 +778,7 @@ async def envios_anteriores(
 async def reenvios_por_clinica(
     dias: int = Query(30, ge=1, le=180),
     current_user: User = Depends(
-        require_roles([UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR])
+        require_roles([UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.AUDITOR])
     ),
 ):
     """
@@ -805,9 +805,7 @@ def envios_do_colaborador(document_id: str, current_user: User = Depends(require
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    restrito = not current_user.tem_papel(
-        UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO
-    )
+    restrito = not current_user.tem_papel(*GLOBAL_READ_ROLES)
     if restrito and (not current_user.clinic_id or document.clinic_id != current_user.clinic_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Você não tem permissão para acessar este documento")
     envios = user_db.envios_relacionados(document_id)

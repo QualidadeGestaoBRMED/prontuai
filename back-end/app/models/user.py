@@ -11,6 +11,7 @@ class UserRole(str, Enum):
     CURATOR = "CURATOR"  # Curadoria do catálogo de exames + Menu Principal em somente leitura
     CHECKER = "CHECKER"  # Apenas checagem de exames
     MEDICO = "MEDICO"    # Tela Conduta Médica + regras de conduta por empresa; não aprova na Checagem
+    AUDITOR = "AUDITOR"  # Vê tudo o que o ADMIN vê e não altera nada (STC-1374)
     SENDER = "SENDER"    # Apenas enviar documentos (pendentes)
     VIEWER = "VIEWER"    # Visualizador: só o dashboard de indicadores, sem acesso a documentos
 
@@ -21,6 +22,7 @@ class UserRole(str, Enum):
 # lembrado em cada um — esquecer um deles fazia o papel cair no ramo do SENDER.
 GLOBAL_READ_ROLES = frozenset({
     UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO,
+    UserRole.AUDITOR,
 })
 
 
@@ -46,11 +48,14 @@ GLOBAL_READ_ROLES = frozenset({
 # acumula os dois continuar com a revisão contada no dashboard. Pode ser o único
 # cargo, e por isso está no enum `userrole` do Postgres.
 #
+# AUDITOR (STC-1374) lê documentos de todas as clínicas, então também vem antes
+# do SENDER. Como não decide nada, nunca aparece como revisão no dashboard.
+#
 # Permissão é outra coisa: para PODER algo, basta ter o cargo em qualquer
 # posição da lista (ver `User.tem_papel` e `_exigir_papel` em core/auth.py).
 PRECEDENCIA_PAPEIS = (
     UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO,
-    UserRole.SENDER, UserRole.VIEWER,
+    UserRole.AUDITOR, UserRole.SENDER, UserRole.VIEWER,
 )
 
 
@@ -155,13 +160,23 @@ class User(BaseModel):
 
 def pode_ver_dashboard(user: "User", definido: Optional[bool] = None) -> bool:
     """Dashboard de indicadores (STC-1333, 17/12/2026): só o Administrador e o Gestor. O Administrador sempre vê;
-    o Gestor vê por padrão, e o checkbox "Ver o dashboard" da gestão de usuários (`definido`) pode tirar. Os outros
+    o Auditor (STC-1374) vê como o Administrador; o Gestor vê por padrão, e o checkbox "Ver o dashboard" da gestão de usuários (`definido`) pode tirar. Os outros
     cargos não veem — o cargo Visualizador saiu. Espelho de `canViewDashboard` em front-end/hooks/usePermissions.ts."""
-    if user.tem_papel(UserRole.ADMIN):
+    if user.tem_papel(UserRole.ADMIN, UserRole.AUDITOR):
         return True
     if user.tem_papel(UserRole.MANAGER):
         return True if definido is None else definido
     return False
+
+
+def somente_leitura(user: "User") -> bool:
+    """Auditor (STC-1374): vê tudo o que o ADMIN vê e não altera nada.
+
+    Vale enquanto o Auditor for o único cargo; somado a outro, o outro cargo
+    continua podendo o que pode. Quem barra a escrita é `get_current_user` em
+    core/auth.py; quem libera a leitura é `_exigir_papel`. Espelho de
+    `somenteLeitura` em front-end/hooks/usePermissions.ts."""
+    return bool(user.roles) and all(p == UserRole.AUDITOR for p in user.roles)
 
 
 def com_dashboard(user: "User", definido: Optional[bool]) -> "User":

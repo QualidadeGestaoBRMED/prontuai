@@ -19,10 +19,12 @@ def _job_metadata(job_payload: dict[str, Any]) -> dict[str, Any]:
     return metadata if isinstance(metadata, dict) else {}
 
 
-def _can_access_job(current_user: User, job_payload: dict[str, Any]) -> bool:
+def _can_access_job(current_user: User, job_payload: dict[str, Any], leitura: bool = True) -> bool:
     # Cada cargo concede um recorte, e quem acumula cargos soma os recortes: o
     # CHECKER + SENDER vê os próprios envios E os da própria clínica.
-    if current_user.tem_papel(UserRole.ADMIN):
+    # O Auditor (STC-1374) vê todos, como o ADMIN, mas só na leitura: numa conta antiga com outro cargo, cancelar
+    # (`leitura=False`) segue o recorte do outro cargo.
+    if current_user.tem_papel(UserRole.ADMIN) or (leitura and current_user.tem_papel(UserRole.AUDITOR)):
         return True
 
     metadata = _job_metadata(job_payload)
@@ -157,7 +159,7 @@ async def cancel_job(job_id: str, current_user: User = Depends(get_current_user)
             detail=f"Job {job_id} não encontrado"
         )
 
-    if not _can_access_job(current_user, job_status_payload):
+    if not _can_access_job(current_user, job_status_payload, leitura=False):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Você não tem permissão para cancelar este job."

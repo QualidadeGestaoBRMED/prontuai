@@ -36,7 +36,7 @@ router = APIRouter(tags=["Localização no PDF"])
 
 # Quem checa ou acompanha a checagem, e o MEDICO na tela Conduta Médica. Espelha o modal: CHECKER decide, CURATOR
 # acompanha em modo leitura, gestão vê tudo.
-_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO]
+_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO, UserRole.AUDITOR]
 # A divergência por página vai também à clínica, no Histórico e nos Pendentes: é
 # o PDF que ela mesma enviou (`_garantir_leitura` a prende aos próprios envios).
 _LEITORES_DIVERGENCIA = [*_LEITORES, UserRole.SENDER]

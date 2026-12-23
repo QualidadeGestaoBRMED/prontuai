@@ -50,7 +50,7 @@ router = APIRouter(tags=["Normalidade de Exames"])
 
 # Quem checa ou acompanha a checagem, e o MEDICO na tela Conduta Médica. Espelha o modal: CHECKER decide, CURATOR
 # acompanha em modo leitura, gestão vê tudo.
-_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO]
+_LEITORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER, UserRole.CURATOR, UserRole.MEDICO, UserRole.AUDITOR]
 # Quem decide na Checagem corrige o valor lido; o CURATOR só acompanha.
 _CORRETORES = [UserRole.ADMIN, UserRole.MANAGER, UserRole.CHECKER]
 

@@ -10,7 +10,7 @@ from jose import JWTError, jwt
 from jose.exceptions import ExpiredSignatureError
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.models.user import User, TokenData, UserRole, pode_ver_dashboard
+from app.models.user import User, TokenData, UserRole, pode_ver_dashboard, somente_leitura
 from app.core.database import user_db
 from app.core.config import settings
 from app.core.logging import set_user_context
@@ -324,6 +324,7 @@ async def get_current_user(
             try:
                 existing_user = user_db.get_user_by_email(dev_email)
                 if existing_user:
+                    _barrar_escrita_do_auditor(request, existing_user)
                     return existing_user
 
                 # Garantir que exista ao menos uma clínica para associar ao usuário dev
@@ -354,8 +355,12 @@ async def get_current_user(
                     role=dev_role,
                     clinic_id=clinic_id
                 )
+                _barrar_escrita_do_auditor(request, created_user)
                 set_user_context(created_user)
                 return created_user
+            except HTTPException:
+                # A trava do Auditor: não pode cair no usuário dev ADMIN de baixo.
+                raise
             except Exception as e:
                 logger.warning(f"Falha ao montar usuário dev no banco: {e}")
                 dev_user = User(
@@ -409,8 +414,47 @@ async def get_current_user(
             detail="Usuário inativo"
         )
 
+    _barrar_escrita_do_auditor(request, user)
     set_user_context(user)
     return user
+
+
+# O que o Auditor (STC-1374) pode chamar: toda leitura e, de escrita, só o que
+# não muda dado do sistema — conferir o próprio token e as próprias notificações
+# (criar o aviso que a tela mostra e marcar como lido).
+_METODOS_DE_LEITURA = frozenset({"GET", "HEAD", "OPTIONS"})
+_ESCRITAS_DO_AUDITOR = ("/v1/auth/verify", "/v1/notifications")
+
+
+def _leitura_do_auditor(request: Request) -> bool:
+    if request.method in _METODOS_DE_LEITURA:
+        return True
+    # O caminho da rota, não `request.url.path`: a URL é montada com o cabeçalho Host, e num Starlette antigo um Host
+    # como "x/v1/notifications?" fazia qualquer escrita parecer notificação.
+    caminho = request.scope["path"].rstrip("/")
+    return any(caminho == rota or caminho.startswith(rota + "/") for rota in _ESCRITAS_DO_AUDITOR)
+
+
+def _barrar_escrita_do_auditor(request: Optional[Request], user: User) -> None:
+    """403 para toda escrita do Auditor, em qualquer rota, antes da guarda dela.
+
+    É a trava central: uma rota nova de escrita fica fechada para ele sem
+    ninguém lembrar de incluí-la numa lista."""
+    if request is None or not somente_leitura(user) or _leitura_do_auditor(request):
+        return
+    _registrar_recusa(
+        request,
+        "auth.access.denied",
+        "cargo_somente_leitura",
+        email=user.email,
+        papel=user.role.value,
+        rota=request.url.path,
+        metodo=request.method,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Seu cargo é somente leitura: você pode ver, mas não alterar",
+    )
 
 
 def _exigir_papel(
@@ -429,6 +473,10 @@ def _exigir_papel(
     principal é MANAGER, que não entra lá) e o CHECKER + SENDER no envio.
     """
     if current_user.tem_papel(*permitidos):
+        return current_user
+    # O Auditor passa por toda guarda numa leitura: vê o que o ADMIN vê. A escrita
+    # já foi barrada em `get_current_user`; aqui é a segunda trava.
+    if somente_leitura(current_user) and request is not None and request.method in _METODOS_DE_LEITURA:
         return current_user
     _registrar_recusa(
         request,
