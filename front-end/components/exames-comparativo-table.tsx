@@ -90,16 +90,24 @@ export const foraDaFaixa = (p: ParametroLido) =>
  * os gravados antes, que vinham como encontrados com o selo "Só na lista do ASO". O que tem o valor lido no laudo segue
  * encontrado: o laudo às vezes imprime outro nome ("Hormônio Tireoestimulante" para o TSH). Mesma régua do back-end
  * (`reconhecer_pelo_valor_lido`): um terço dos parâmetros, para um "Eritrócitos" da urina não valer como hemograma.
+ * O que o BRNET não pediu sai da tabela: "além do previsto" é só o que está de fato no PDF. Sem a lista do BRNET, não dá
+ * para negar que foi pedido.
  */
 export function soNaListaComoNaoEncontrado(
   tabela: TabelaComparacaoItem[],
   porExame?: Record<string, ParametroLido[]>,
+  examesBrnet?: string[] | null,
 ): TabelaComparacaoItem[] {
-  return tabela.map((item) => {
+  const nome = (e: string) => e.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/gi, " ").trim().toUpperCase();
+  const pedidos = new Set((examesBrnet ?? []).map(nome));
+  return tabela.flatMap((item) => {
     if (item.evidencia !== "so_lista") return item;
     const parametros = porExame?.[item.exame]?.filter((p) => !ehLaudo(p)) ?? [];
     const lidos = parametros.filter((p) => p.situacao !== "sem_resultado").length;
-    if (lidos === 0 || lidos * 3 < parametros.length) return { ...item, status: "faltante", evidencia: undefined };
+    if (lidos === 0 || lidos * 3 < parametros.length) {
+      const pedido = pedidos.size === 0 || pedidos.has(nome(item.exame));
+      return pedido ? { ...item, status: "faltante" as const, evidencia: undefined } : [];
+    }
     return {
       ...item,
       evidencia: "com_resultado",

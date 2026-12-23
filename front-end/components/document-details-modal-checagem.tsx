@@ -478,6 +478,7 @@ export function DocumentDetailsModalChecagem({
   const tabela = soNaListaComoNaoEncontrado(
     Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : [],
     normalidade.fase === "pronta" ? normalidade.porExame : undefined,
+    result.result.brmed_result?.exames_obrigatorios,
   )
   // A pessoa achada no laudo de um exame aparece na linha do exame; as demais,
   // como item da Checklist de Campos.
