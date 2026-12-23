@@ -3,8 +3,8 @@ Reordenação das páginas do PDF no envio da clínica (STC-1347, só staging po
 
 O PDF chega na ordem em que a clínica escaneou. Este passo, logo depois do OCR
 por página, classifica cada página pelo texto lido e regrava o documento com o
-ASO primeiro, o voucher por último e o resto agrupado por tipo, mantendo a ordem
-dentro de cada grupo.
+ASO primeiro, o voucher por último e o resto agrupado por tipo. Dentro do grupo
+vale a numeração impressa no laudo ("Página 2/3"); sem ela, a ordem de chegada.
 
 A numeração muda junto, ANTES de qualquer outra etapa ler o OCR: o markdown
 (`<!-- pagina N -->`) e o layout (`[pagina, x, y, ...]`, pareado com o markdown
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import io
 import re
+from itertools import groupby
 from typing import Optional
 
 VERSAO = 2
@@ -255,10 +256,72 @@ ORDEM_TIPOS = (
 )
 
 
-def ordem_por_tipo(tipos: list[str]) -> list[int]:
-    """Números (a partir de 1) das páginas originais na ordem nova. Empate mantém a ordem de chegada."""
+# "Página 2/3", "Pág. 2 de 3", "Folha: 2/3". A data ("folha 10/12/2026") não conta.
+_RE_NUMERACAO = re.compile(
+    r"\b(?:P[ÁA]GINA|P[ÁA]G|FOLHA|FL)\b\.?\s*:?\s*(\d{1,2})\s*(?:/|DE\b)\s*(\d{1,2})(?!\d|\s*/)", re.IGNORECASE
+)
+Numeracao = Optional[tuple[int, int]]
+
+
+def numeracao_impressa(texto: str) -> Numeracao:
+    """(folha, total) que o próprio laudo imprime. None em laudo de folha única ou sem numeração."""
+    m = _RE_NUMERACAO.search(texto)
+    if not m:
+        return None
+    folha, total = int(m.group(1)), int(m.group(2))
+    return (folha, total) if total > 1 and 1 <= folha <= total else None
+
+
+def herdar_da_continuacao(tipos: list[str], numeracoes: list[Numeracao]) -> list[str]:
+    """A folha sem tipo ("outro") que continua a numeração da vizinha é do mesmo laudo que ela."""
+    tipos = list(tipos)
+
+    def _herda(i: int, vizinha: int) -> None:
+        if not 0 <= vizinha < len(tipos) or tipos[i] != "outro" or tipos[vizinha] in ("outro", "em_branco"):
+            return
+        a, b = numeracoes[i], numeracoes[vizinha]
+        if a and b and a[1] == b[1] and abs(a[0] - b[0]) == 1:
+            tipos[i] = tipos[vizinha]
+
+    for i in range(len(tipos)):
+        _herda(i, i - 1)
+    for i in reversed(range(len(tipos))):
+        _herda(i, i + 1)
+    return tipos
+
+
+def _ordenar_folhas(paginas: list[int], numeracoes: list[Numeracao]) -> list[int]:
+    """
+    Põe em ordem as folhas numeradas de um mesmo grupo. Trabalha por trecho de
+    folhas seguidas com o mesmo total: sem folha repetida, segue a numeração; com
+    repetida (dois laudos de 2 folhas, ou número mal lido), só desvira o trecho
+    que chegou de trás para a frente. Página sem número não sai do lugar.
+    """
+    saida: list[int] = []
+    for total, trecho in groupby(paginas, key=lambda n: (numeracoes[n - 1] or (0, 0))[1]):
+        trecho = list(trecho)
+        folhas = [(numeracoes[n - 1] or (0, 0))[0] for n in trecho]
+        if total and len(set(folhas)) == len(folhas):
+            trecho = [n for _, n in sorted(zip(folhas, trecho))]
+        elif total:
+            passos = [b - a for a, b in zip(folhas, folhas[1:])]
+            if sum(p < 0 for p in passos) > sum(p > 0 for p in passos):
+                trecho.reverse()
+        saida.extend(trecho)
+    return saida
+
+
+def ordem_por_tipo(tipos: list[str], numeracoes: Optional[list[Numeracao]] = None) -> list[int]:
+    """
+    Números (a partir de 1) das páginas originais na ordem nova. Dentro do tipo
+    vale a numeração impressa no laudo; sem ela, a ordem de chegada.
+    """
     posicao = {tipo: i for i, tipo in enumerate(ORDEM_TIPOS)}
-    return sorted(range(1, len(tipos) + 1), key=lambda n: (posicao.get(tipos[n - 1], len(posicao)), n))
+    grupos: dict[int, list[int]] = {}
+    for n, tipo in enumerate(tipos, start=1):
+        grupos.setdefault(posicao.get(tipo, len(posicao)), []).append(n)
+    numeracoes = numeracoes or [None] * len(tipos)
+    return [n for grupo in sorted(grupos) for n in _ordenar_folhas(grupos[grupo], numeracoes)]
 
 
 # ---------------------------------------------------------------------------
@@ -339,8 +402,10 @@ def aplicar(markdown: str, layout: list[list], conteudo_pdf: bytes) -> Optional[
     if contar_paginas(conteudo_pdf) != total:
         return None
 
-    tipos = [tipo_da_pagina(*_texto_e_palavras(trechos[n])) for n in range(1, total + 1)]
-    ordem = ordem_por_tipo(tipos)
+    paginas = [_texto_e_palavras(trechos[n]) for n in range(1, total + 1)]
+    numeracoes = [numeracao_impressa(texto) for texto, _ in paginas]
+    tipos = herdar_da_continuacao([tipo_da_pagina(*pagina) for pagina in paginas], numeracoes)
+    ordem = ordem_por_tipo(tipos, numeracoes)
     alterada = ordem != list(range(1, total + 1))
     reordenacao = {"versao": VERSAO, "estrategia": ESTRATEGIA, "alterada": alterada, "ordem": ordem, "tipos": tipos}
     if not alterada:

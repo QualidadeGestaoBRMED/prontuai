@@ -227,6 +227,42 @@ def test_falha_na_troca_do_arquivo_nao_deixa_copia_orfa(tmp_path, monkeypatch):
     assert [p.name for p in tmp_path.iterdir()] == ["job_exame.pdf"]
 
 
+# ── Folhas numeradas pelo próprio laudo ("Página 2/3") ──────────────────────
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("Hemograma\nPágina 2/3", (2, 3)),
+    ("Pág.: 1 de 4", (1, 4)),
+    ("Página: 1/1", None),
+    ("Folha 10/12/2026", None),
+    ("Página 5/3", None),
+    ("sem numeração", None),
+])
+def test_numeracao_impressa(texto, esperado):
+    assert reordenacao_paginas.numeracao_impressa(texto) == esperado
+
+
+@pytest.mark.parametrize("numeracoes, ordem", [
+    ([(2, 3), (1, 3), (3, 3)], [2, 1, 3]),
+    ([(4, 4), (3, 4), (2, 4), (1, 4)], [4, 3, 2, 1]),
+    # Dois laudos de duas folhas já em ordem: não mistura um com o outro.
+    ([(1, 2), (2, 2), (1, 2), (2, 2)], [1, 2, 3, 4]),
+    # Número mal lido no meio do laudo invertido (8/11 lido duas vezes).
+    ([(9, 11), (8, 11), (7, 11), (8, 11), (6, 11)], [5, 4, 3, 2, 1]),
+    ([None, (2, 2), (1, 2), None], [1, 3, 2, 4]),
+])
+def test_folhas_do_mesmo_exame_seguem_a_numeracao(numeracoes, ordem):
+    tipos = ["laboratorio"] * len(numeracoes)
+    assert reordenacao_paginas.ordem_por_tipo(tipos, numeracoes) == ordem
+
+
+def test_continuacao_numerada_herda_o_tipo_da_folha_vizinha():
+    herdar = reordenacao_paginas.herdar_da_continuacao
+    assert herdar(["imagem", "outro", "outro"], [(1, 3), (2, 3), (3, 3)]) == ["imagem"] * 3
+    assert herdar(["outro", "imagem"], [(2, 2), (1, 2)]) == ["imagem"] * 2
+    assert herdar(["imagem", "outro"], [(1, 2), (2, 5)]) == ["imagem", "outro"]
+    assert herdar(["em_branco", "outro"], [(1, 2), (2, 2)]) == ["em_branco", "outro"]
+
+
 # ── O arquivo que não pôde ser regravado sai na ordem certa ao abrir ────────
 
 def _documento(reordenacao):
