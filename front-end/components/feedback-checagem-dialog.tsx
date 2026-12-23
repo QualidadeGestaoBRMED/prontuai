@@ -94,6 +94,11 @@ type Props = {
    * em caso de falha: o diálogo fica aberto com tudo marcado.
    */
   onConfirmarDecisao?: (dados: DecisaoConfirmada) => Promise<void>;
+  /**
+   * Auditor (STC-1374): vê o diálogo inteiro, mas não aprova, não rejeita e não
+   * salva parecer. O back-end recusa a escrita de qualquer forma.
+   */
+  somenteLeitura?: boolean;
 };
 
 /** Para comparar nomes de exame: sem caixa, sem acento, sem espaço sobrando. */
@@ -340,7 +345,7 @@ function Marca({ ativa }: { ativa: boolean }) {
  * Enquanto está aberto o cronômetro de revisão fica pausado, então o tempo de
  * responder não entra no `review_active_ms` (ver docs/tempo-de-revisao-desenho.md).
  */
-export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Props) {
+export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao, somenteLeitura = false }: Props) {
   // O último alvo aberto, para desenhar a tela enquanto ela SOME. Quem fecha
   // zera `alvo` na hora, mas o Radix ainda anima a saída por ~200ms; sem isto,
   // nesse intervalo o título e as perguntas trocavam no meio do fade.
@@ -623,6 +628,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
   }
 
   async function confirmar() {
+    if (somenteLeitura) return;
     const parecer = montarParecer();
     if (!alvo || !parecer || pendencia) return;
     setSalvando(true);
@@ -1146,8 +1152,12 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
             </p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {pendencia && !carregando && (
-              <span className="mr-auto text-xs text-destructive">{pendencia}</span>
+            {somenteLeitura ? (
+              <span className="mr-auto text-xs font-medium text-muted-foreground">
+                Somente leitura: seu cargo vê o parecer, mas não aprova, não rejeita nem salva.
+              </span>
+            ) : (
+              pendencia && !carregando && <span className="mr-auto text-xs text-destructive">{pendencia}</span>
             )}
             <Button variant="ghost" onClick={onClose} disabled={salvando}>
               Cancelar
@@ -1155,7 +1165,7 @@ export function FeedbackChecagemDialog({ alvo, onClose, onConfirmarDecisao }: Pr
             <Button
               id="feedback-confirmar"
               onClick={confirmar}
-              disabled={salvando || carregando || Boolean(pendencia)}
+              disabled={somenteLeitura || salvando || carregando || Boolean(pendencia)}
               // Mesmas cores dos botões do modal de detalhes. `variant="destructive"`
               // não serve — neste tema ele é âmbar, e o "Rejeitar" saía alaranjado.
               className={

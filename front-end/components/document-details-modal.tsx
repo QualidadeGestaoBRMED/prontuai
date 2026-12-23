@@ -23,6 +23,7 @@ import { TagReenvio } from "@/components/tag-reenvio"
 import { EnviosDoColaborador } from "@/components/envios-do-colaborador"
 import { AvisoDivergencia, divergenciasDoCampo } from "@/components/divergencias-pagina"
 import { useDivergenciasPagina } from "@/hooks/use-localizacoes"
+import { usePermissions } from "@/hooks/usePermissions"
 
 interface DocumentDetailsModalProps {
   open: boolean
@@ -72,6 +73,8 @@ export function DocumentDetailsModal({
   onDownloadPDF,
 }: DocumentDetailsModalProps) {
   const router = useRouter()
+  // Auditor (STC-1374): vê os detalhes, sem reenviar.
+  const { somenteLeitura } = usePermissions()
   // Em que página o CPF ou o nome não bate (11/12/2026): a clínica vê embaixo do campo, sem o atalho até o PDF.
   const divergencias = useDivergenciasPagina(open ? result?.id : null)
   if (!result) return null
@@ -134,7 +137,7 @@ export function DocumentDetailsModal({
     return <Badge variant="secondary">{status}</Badge>
   }
 
-  const canResend = result.status === "pending_review" || result.status === "rejected"
+  const canResend = !somenteLeitura && (result.status === "pending_review" || result.status === "rejected")
   const highlightLiberacao = (text?: string | null) => {
     if (!text) return null
     const phrase = "Liberação concedida"

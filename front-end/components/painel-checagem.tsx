@@ -74,7 +74,9 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
   const reviewTimer = useReviewTimer()
   // Só lê quem não tem cargo que decide: o CURATOR, sozinho ou junto de um
   // SENDER (que envia, mas não aprova). Com CHECKER na lista, decide.
-  const { canValidateExams } = usePermissions()
+  // O Auditor (STC-1374) também só lê, mas abre o diálogo de feedback para ver
+  // o parecer; o diálogo não o deixa prosseguir.
+  const { canValidateExams, somenteLeitura: auditor } = usePermissions()
   const isReadOnly = !canValidateExams
   const {
     options: clinicOptions,
@@ -189,7 +191,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
    * cancelar e voltar não perde nada (ver docs/tempo-de-revisao-desenho.md).
    */
   const solicitarDecisao = (decisao: "aprovado" | "rejeitado", conferencia?: ConferenciaDivergencia[]) => {
-    if (isReadOnly || !selectedResult) return
+    if ((isReadOnly && !auditor) || !selectedResult) return
     const result = selectedResult
     // As páginas de outra pessoa que o revisor conferiu no modal (21/12/2026): seguem no PATCH da aprovação.
     conferenciaRef.current = decisao === "aprovado" && conferencia?.length ? { documentId: result.id, conferencia } : null
@@ -207,7 +209,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
 
   /** Avaliar a IA num documento JÁ decidido, pelo botão do modal de detalhes. */
   const abrirAvaliacao = (result: ProcessResult) => {
-    if (isReadOnly) return
+    if (isReadOnly && !auditor) return
     setFeedbackAlvo({
       documentId: result.id,
       paciente: result.patientName,
@@ -242,7 +244,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
     observacaoEncaminhamento,
   }: DecisaoConfirmada) => {
     const alvo = feedbackAlvo
-    if (!alvo) return
+    if (!alvo || auditor) return
     if (alvo.decisao === "aprovado")
       await handleAprovar(alvo.documentId, aprovacao?.motivo, encaminharMedico, observacaoEncaminhamento)
     else await handleRejeitar(alvo.documentId, rejeicao)
@@ -603,6 +605,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
         onAvaliarIA={selectedResult ? () => abrirAvaliacao(selectedResult) : undefined}
         onSolicitarDecisao={solicitarDecisao}
         somenteLeitura={isReadOnly}
+        verDecisao={auditor}
         documentUrl={documentPreviewUrl}
         documentBlob={documentPreviewBlob}
         documentLoading={documentPreviewLoading}
@@ -611,6 +614,7 @@ export function PainelChecagem({ atualizarACadaMs = 0 }: { atualizarACadaMs?: nu
         alvo={feedbackAlvo}
         onClose={fecharFeedback}
         onConfirmarDecisao={confirmarDecisao}
+        somenteLeitura={auditor}
       />
     </>
   )

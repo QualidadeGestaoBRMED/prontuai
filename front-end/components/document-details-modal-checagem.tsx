@@ -266,6 +266,11 @@ interface DocumentDetailsModalChecagemProps {
    * os botões; o PATCH da decisão é barrado no back-end por `require_checker`.
    */
   somenteLeitura?: boolean
+  /**
+   * Auditor (STC-1374): mesmo em somente leitura, Aprovar, Rejeitar e Avaliar IA
+   * aparecem e abrem o diálogo de feedback, que não deixa prosseguir.
+   */
+  verDecisao?: boolean
 }
 
 export function DocumentDetailsModalChecagem({
@@ -281,6 +286,7 @@ export function DocumentDetailsModalChecagem({
   documentLoading,
   onAvaliarIA,
   somenteLeitura = false,
+  verDecisao = false,
 }: DocumentDetailsModalChecagemProps) {
   // Atalho "clicar no exame e ir até ele no PDF". Os hooks vêm antes do
   // `return null` abaixo: a ordem deles não pode depender de haver documento.
@@ -617,7 +623,8 @@ export function DocumentDetailsModalChecagem({
   const conferido = Boolean(result.id) && conferidoEm === result.id
   const conferencia: ConferenciaDivergencia[] = outraPessoa.map((d) => ({ campo: d.campo, pagina: d.pagina }))
   const pedirDecisao = (decisao: "aprovado" | "rejeitado") => {
-    if (decisao === "aprovado" && outraPessoa.length) {
+    // O Auditor (STC-1374) não confere páginas: não vai aprovar, então vai direto ao diálogo de feedback.
+    if (decisao === "aprovado" && outraPessoa.length && !somenteLeitura) {
       if (!conferido) {
         setConferindo(true)
         return
@@ -1135,7 +1142,7 @@ export function DocumentDetailsModalChecagem({
                   Somente leitura
                 </span>
               )}
-              {!isPending && !somenteLeitura && onAvaliarIA && (
+              {!isPending && (!somenteLeitura || verDecisao) && onAvaliarIA && (
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -1150,7 +1157,7 @@ export function DocumentDetailsModalChecagem({
                   Avaliar IA
                 </Button>
               )}
-              {isPending && !somenteLeitura && (
+              {isPending && (!somenteLeitura || verDecisao) && (
                 <>
                   <Button
                     variant="outline"
