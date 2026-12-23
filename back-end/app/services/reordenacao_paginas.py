@@ -27,7 +27,7 @@ from __future__ import annotations
 import io
 import re
 from itertools import groupby
-from typing import Optional
+from typing import Any, Optional
 
 VERSAO = 2
 ESTRATEGIA = "por_tipo"
@@ -415,3 +415,62 @@ def aplicar(markdown: str, layout: list[list], conteudo_pdf: bytes) -> Optional[
     # numeração mudasse e o arquivo não, tudo apontaria para a página errada.
     reordenar_pdf(conteudo_pdf, ordem)
     return renumerar_markdown(markdown, ordem), renumerar_layout(layout, ordem), reordenacao
+
+
+# ---------------------------------------------------------------------------
+# Reenvio do mesmo arquivo: refazer só a ordem
+# ---------------------------------------------------------------------------
+
+def _trocar_paginas(valor: Any, nova_posicao: dict[int, int]) -> Any:
+    """Cópia de `valor` com os números de página trocados (`pagina` e `paginas_sem_exame`)."""
+    if isinstance(valor, list):
+        return [_trocar_paginas(item, nova_posicao) for item in valor]
+    if not isinstance(valor, dict):
+        return valor
+    saida = {}
+    for chave, item in valor.items():
+        if chave == "pagina" and isinstance(item, int):
+            saida[chave] = nova_posicao[item]
+        elif chave == "paginas_sem_exame" and isinstance(item, list):
+            trocadas = [nova_posicao[p] if isinstance(p, int) else p for p in item]
+            saida[chave] = sorted(trocadas, key=lambda p: (p is None, p or 0))
+        else:
+            saida[chave] = _trocar_paginas(item, nova_posicao)
+    return saida
+
+
+def refazer(resultado: dict, layout: Optional[dict], conteudo_pdf: bytes) -> Optional[tuple[dict, Optional[dict]]]:
+    """
+    (resultado, layout) reaproveitados de um envio anterior do mesmo arquivo, com
+    as páginas na ordem da regra atual e sem refazer OCR nem IA. `conteudo_pdf` é
+    o arquivo como a clínica mandou.
+
+    Volta primeiro à ordem de chegada, que é a base da classificação e do
+    desempate, e troca junto as páginas que a análise já gravou (outra pessoa,
+    data do exame). None quando a ordem já é a da regra atual ou não dá para
+    refazer: quem chama segue com o resultado como estava.
+    """
+    anterior = resultado.get("reordenacao_paginas") or {}
+    if anterior.get("versao") == VERSAO:
+        return None
+    ocr = resultado.get("ocr_result") or {}
+    divisao = _dividir(ocr.get("text") or "")
+    if divisao is None:
+        return None
+    chegada = list(range(1, len(divisao[1]) + 1))
+    ordem_anterior = (anterior.get("ordem") if anterior.get("alterada") else None) or chegada
+    volta = [ordem_anterior.index(n) + 1 for n in chegada]
+    linhas = (layout or {}).get("linhas") or []
+    aplicado = aplicar(renumerar_markdown(ocr["text"], volta), renumerar_layout(linhas, volta), conteudo_pdf)
+    if aplicado is None:
+        return None
+    markdown, linhas, reordenacao = aplicado
+
+    # Página do resultado anterior -> página original -> página na ordem nova.
+    nova_posicao = {n: reordenacao["ordem"].index(original) + 1 for n, original in enumerate(ordem_anterior, start=1)}
+    resultado = _trocar_paginas({k: v for k, v in resultado.items() if k != "reordenacao_paginas"}, nova_posicao)
+    resultado["ocr_result"] = {**resultado["ocr_result"], "text": markdown}
+    resultado["reordenacao_paginas"] = reordenacao
+    if layout:
+        layout = {**_trocar_paginas({k: v for k, v in layout.items() if k != "linhas"}, nova_posicao), "linhas": linhas}
+    return resultado, layout

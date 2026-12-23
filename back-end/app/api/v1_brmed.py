@@ -1028,6 +1028,16 @@ async def process_document_background(
                 )
                 resultado, layout = None, None
 
+        # O original pode ter sido ordenado por uma regra anterior: refaz só a ordem.
+        if resultado is not None and settings.REORDENAR_PAGINAS_NO_ENVIO and not do_medico:
+            try:
+                refeito = await asyncio.to_thread(reordenacao_paginas.refazer, resultado, layout, file_content)
+                if refeito is not None:
+                    resultado, layout = refeito
+                    logger.info("[JOB %s] Ordem das páginas refeita no reaproveitamento", job_id)
+            except Exception as erro_ordem:
+                logger.warning("[JOB %s] Ordem das páginas não refeita: %s", job_id, type(erro_ordem).__name__)
+
         # Processar documento
         if resultado is None:
             resultado = await workflow_service.processar_documento_completo(

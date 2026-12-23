@@ -283,3 +283,55 @@ def test_view_reordena_na_leitura_so_quando_a_gravacao_falhou(tmp_path):
     regravado = _documento({"alterada": True, "ordem": [3, 1, 2], "arquivo_reordenado": True})
     assert documents._pdf_reordenado_na_leitura(regravado, str(arquivo)) is None
     assert documents._pdf_reordenado_na_leitura(_documento(None), str(arquivo)) is None
+
+
+# ── Reenvio do mesmo arquivo: a ordem da regra atual sobre a leitura anterior ──
+
+def _envio_anterior(paginas, ordem=None):
+    """Resultado e layout como ficaram gravados: na `ordem` da regra antiga, com páginas apontadas pela análise."""
+    markdown, linhas = _ocr(paginas)
+    reordenacao = None
+    if ordem:
+        markdown = reordenacao_paginas.renumerar_markdown(markdown, ordem)
+        linhas = reordenacao_paginas.renumerar_layout(linhas, ordem)
+        reordenacao = {"versao": 1, "alterada": True, "ordem": ordem, "tipos": [], "arquivo_original": "original_antigo.pdf"}
+    # O laudo de outra pessoa é a audiometria, na posição em que ela ficou.
+    audio = 1 + next(i for i, n in enumerate(ordem or range(1, len(paginas) + 1)) if "AUDIO" in paginas[n - 1][0].upper())
+    resultado = {
+        "status": "success",
+        "ocr_result": {"text": markdown, "exames_extraidos": ["AUDIOMETRIA"]},
+        "reordenacao_paginas": reordenacao,
+        "confidence_details": {"paginas": len(paginas)},
+        "analysis_details": {"outra_pessoa": [{"pagina": audio, "paginas_sem_exame": [audio, None]}]},
+    }
+    return resultado, layout_ocr.montar(linhas)
+
+
+@pytest.mark.parametrize("ordem_antiga", [None, [3, 2, 4, 1]])
+def test_reenvio_refaz_a_ordem_e_as_paginas_apontadas(ordem_antiga):
+    audiologico = ["Exame Audiológico", "Orelha direita e esquerda", "Audiômetro AD229 calibrado"]
+    paginas = [audiologico, LAB, ASO, VOUCHER]
+    resultado, layout = _envio_anterior(paginas, ordem_antiga)
+    antes = str((resultado, layout))
+
+    refeito, layout_novo = reordenacao_paginas.refazer(resultado, layout, _pdf(4))
+
+    direto = reordenacao_paginas.aplicar(*_ocr(paginas), _pdf(4))
+    assert refeito["reordenacao_paginas"] == direto[2]
+    assert refeito["reordenacao_paginas"]["ordem"] == [3, 1, 2, 4]
+    assert refeito["ocr_result"]["text"].split() == direto[0].split()
+    assert layout_novo["linhas"] == direto[1]
+    assert layout_ocr.alinhar(refeito["ocr_result"]["text"], layout_novo) is not None
+    assert refeito["analysis_details"]["outra_pessoa"] == [{"pagina": 2, "paginas_sem_exame": [2, None]}]
+    assert refeito["confidence_details"] == {"paginas": 4}
+    assert str((resultado, layout)) == antes  # o do documento anterior não muda
+
+
+def test_reenvio_com_a_regra_atual_ou_sem_paginas_fica_como_esta():
+    resultado, layout = _envio_anterior([ASO, AUDIO])
+    resultado["reordenacao_paginas"] = {"versao": reordenacao_paginas.VERSAO, "alterada": False, "ordem": [1, 2]}
+    assert reordenacao_paginas.refazer(resultado, layout, _pdf(2)) is None
+    sem_marcador = {"ocr_result": {"text": "texto sem página"}}
+    assert reordenacao_paginas.refazer(sem_marcador, None, _pdf(1)) is None
+    resultado, layout = _envio_anterior([ASO, AUDIO])
+    assert reordenacao_paginas.refazer(resultado, layout, _pdf(3)) is None
