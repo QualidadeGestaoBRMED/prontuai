@@ -21,7 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { FieldCheck, OutraPessoa, ProcessResult, TabelaComparacaoItem } from "@/types/process"
 import type { ConferenciaDivergencia, DivergenciaPagina } from "@/types/localizacao"
 import { ParametroLido } from "@/types/normalidade"
-import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo, semSeloComValorLido } from "@/components/exames-comparativo-table"
+import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo, soNaListaComoNaoEncontrado } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
 import { OrdemDasPaginas } from "@/components/ordem-das-paginas"
@@ -475,7 +475,7 @@ export function DocumentDetailsModalChecagem({
   // da faixa subindo como na tabela), campos na da Checklist; à direita, as
   // ocorrências do trecho, quando há mais de uma (não no valor lido, que é um só).
   const fieldChecks = result.result.analysis_details?.field_checks ?? []
-  const tabela = semSeloComValorLido(
+  const tabela = soNaListaComoNaoEncontrado(
     Array.isArray(result.result.tabela_comparacao) ? result.result.tabela_comparacao : [],
     normalidade.fase === "pronta" ? normalidade.porExame : undefined,
   )
@@ -1212,28 +1212,19 @@ export function DocumentDetailsModalChecagem({
 }
 
 /**
- * Linha do documento de onde o nome de cada exame foi lido. O exame que só
- * aparece na lista de procedimentos do ASO vem primeiro, em âmbar, com o aviso
- * de que não há resultado no PDF. Documento antigo, sem `linha_origem`, não
- * mostra nada.
+ * Linha do documento de onde o nome de cada exame foi lido. O exame não
+ * encontrado fica fora, assim como o documento antigo, sem `linha_origem`.
  */
 function EvidenciasExames({ tabela }: { tabela?: TabelaComparacaoItem[] }) {
   const itens = (Array.isArray(tabela) ? tabela : [])
-    .filter((item) => item.linha_origem?.trim())
-    .sort((a, b) => Number(b.evidencia === "so_lista") - Number(a.evidencia === "so_lista"))
+    .filter((item) => item.status !== "faltante" && item.linha_origem?.trim())
   if (!itens.length) return null
   return (
     <div className="text-sm">
       <p className="font-medium">Exames</p>
       <ul className="list-disc ml-5">
         {itens.map((item, idx) =>
-          item.evidencia === "so_lista" ? (
-            <li key={`exame-${idx}`} className="text-yellow-500">
-              {item.exame} · Linha de origem:{" "}
-              <span className="font-mono break-words">{item.linha_origem?.trim()}</span>. Nenhum resultado
-              encontrado no PDF.
-            </li>
-          ) : item.data_antiga ? (
+          item.data_antiga ? (
             <li key={`exame-${idx}`} className="text-yellow-500">
               {item.exame} · Linha de origem:{" "}
               <span className="font-mono break-words">{item.linha_origem?.trim()}</span>.{" "}
