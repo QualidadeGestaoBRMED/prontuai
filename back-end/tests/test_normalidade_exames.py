@@ -702,16 +702,17 @@ Triglicérides
 < 115 mg/dL"""
 
 
-@pytest.mark.parametrize("tabela,hdl", [(_TABELA_ROTULO_ANTES, (40, None, False)), (_TABELA_ROTULO_DEPOIS, None)])
-def test_lipidograma_sabin_tabela_longe_do_valor(tabela, hdl):
+@pytest.mark.parametrize("tabela,hdl,ldl", [(_TABELA_ROTULO_ANTES, (40, None, False), (None, 115, True)),
+                                            (_TABELA_ROTULO_DEPOIS, None, None)])
+def test_lipidograma_sabin_tabela_longe_do_valor(tabela, hdl, ldl):
     # O gráfico do histórico entre os valores e a tabela: ela fica ~2.000 letras adiante.
     md = _SABIN_LIPIDES.format(grafico="\n".join(f"{100 + i}\n24/09/21 07:00:40" for i in range(80)), tabela=tabela)
     lidas = ne.ler_valores(md)
     assert (lidas["colesterol"].faixa, ne.classificar(lidas["colesterol"])) == ((None, 190, True), ne.ACIMA)
     assert (lidas["triglic"].faixa, ne.classificar(lidas["triglic"])) == ((None, 150, True), ne.NORMAL)
     assert lidas["hdl"].faixa == hdl
-    # LDL: meta por risco cardiovascular, sem um normal.
-    assert lidas["ldl"].faixa is None
+    # LDL: meta por risco cardiovascular, sem um normal; 148 passa até da meta do risco baixo (23/12/2026).
+    assert lidas["ldl"].faixa == ldl
 
 
 # ---------------------------------------------------------------------------
@@ -1825,3 +1826,50 @@ Valor do IBE/EE: até 0,30 mg/g de creatinina
 """
     lida = ne.ler_valores(md)["ibe_orto_cresol"]
     assert (lida.faixa.maximo, ne.classificar(lida)) == (0.3, "normal")
+
+
+@pytest.mark.parametrize("valor, situacao", [(142, "acima"), (130, "acima"), (122, "sem_referencia")])
+@pytest.mark.parametrize("modelo", [
+    "COLESTEROL LDL\n{} mg/dL\nValores de meta terapêutica conforme avaliação de risco cardiovascular\n"
+    "Categoria de risco:\nBaixo: Inferior a 130 mg/dL\nIntermediário: Inferior a 100 mg/dL\nAlto: Inferior a 70 mg/dL\n",
+    "Categoria de risco:\nBaixo: Inferior a 130 mg/dL\nIntermediário: Inferior a 100 mg/dL\nLDL COLESTEROL\n{} mg/dL\n"
+    "Alto: Inferior a 70 mg/dL\nCategoria de risco:\nBaixo: Inferior a 160 mg/dL\nCOLESTEROL NAO HDL\n157,00 mg/dL\n",
+])
+def test_ldl_acima_ate_da_meta_do_risco_baixo(modelo, valor, situacao):
+    """Quem passa da meta mais folgada está acima em qualquer categoria; abaixo dela, depende do risco."""
+    assert ne.classificar(ne.ler_valores(modelo.format(valor), "M", 40)["ldl"]) == situacao
+
+
+def test_meta_do_colesterol_nao_hdl_nao_e_a_do_ldl():
+    md = "COLESTEROL LDL\n150 mg/dL\nCOLESTEROL NAO HDL\n170 mg/dL\nCategoria de risco:\nBaixo: Inferior a 160 mg/dL\n"
+    assert ne.classificar(ne.ler_valores(md, "M", 40)["ldl"]) == "sem_referencia"
+
+
+def test_bastonetes_zero_com_faixa_zero_a_zero():
+    md = """HEMOGRAMA COMPLETO
+Leucócitos 9.200 /mm3 4.000 a 10.000 /mm3
+Bastonetes {} % {} /mm3 0,0 % - 0,0 cels/mm3
+Segmentados 52,0 % 4784 /mm3 40,0 a 70,0 % 1.300 a 6.000 cels/mm3
+"""
+    lidas = ne.ler_valores(md.format("0,0", "0"), "M", 40)
+    assert [ne.classificar(lidas[c]) for c in ("bastonetes", "bastonetes_abs")] == ["normal", "normal"]
+    lidas = ne.ler_valores(md.format("2,0", "184"), "M", 40)
+    assert ne.classificar(lidas["bastonetes"]) != "normal"
+
+
+def test_basofilos_sem_o_zero_da_faixa_e_monocitos_com_o_teto_mal_lido():
+    md = """HEMOGRAMA COMPLETO
+LEUCÓCITOS 5020 /mm3 4 a 120 anos: 3.600 a 12.000 /mm3
+BASÓFILOS 0,3 /% 15 /mm3 0 2% 200/mm3
+MONÓCITOS 6,3 /% 316 /mm3 2 10% 300/mm3
+"""
+    lidas = ne.ler_valores(md, "M", 40)
+    assert (lidas["basofilos_abs"].valor, lidas["basofilos_abs"].faixa.maximo) == (15, 200)
+    assert ne.classificar(lidas["monocitos_abs"]) == "sem_referencia"
+
+
+@pytest.mark.parametrize("resultado, situacao", [("0,1 g/L", "acima"), ("0,05 g/L", "normal"), ("1,2 g/L", "acima")])
+def test_etanol_em_gramas_por_litro_contra_mg_por_dl(resultado, situacao):
+    """0,1 g/L são 10 mg/dL, e negativo é menor que 10."""
+    md = f"ETANOL - (Alcool)\nMétodo: Imunoenzimático\nResultado: {resultado}\nValor de Referência: Negativo: Menor que 10 mg/dL\n"
+    assert ne.classificar(ne.ler_valores(md)["ibe_etanol"]) == situacao

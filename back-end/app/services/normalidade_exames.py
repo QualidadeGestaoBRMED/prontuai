@@ -2139,7 +2139,23 @@ def _faixa_da_contagem_depois_do_percentual(p: Parametro, depois: str) -> Option
     if not p.chave.endswith("_abs"):
         return None
     m = re.match(rf"\W*{_unidade_solta(p)}?{_NUM_REF}\s+{_NUM_REF}\s*%\W*{_NUM_REF}\s+{_NUM_REF}\s*(?:{p.unidade_rx})", depois)
-    return _intervalo(p, _Grupos.de(m.group(3), m.group(4))) if m else None
+    if m:
+        return _intervalo(p, _Grupos.de(m.group(3), m.group(4)))
+    # "[0 - 2%] [0 - 200/MM3]" lido "0 2% 200/MM3": o basófilo sempre parte do zero, então só o teto basta. Nos outros o
+    # número solto não prova nada (no mesmo laudo o monócito "0 - 800" saiu "300").
+    if p.chave != "basofilos_abs":
+        return None
+    m = re.match(rf"\W*{_unidade_solta(p)}?0\s*-?\s*[1-3]\s*%\W*{_NUM_REF}\s*(?:{p.unidade_rx})", depois)
+    return _intervalo(p, _Grupos.de("0", m.group(1))) if m else None
+
+
+def _faixa_zero_a_zero(p: Parametro, valor: float, depois: str) -> Optional[FaixaLaudo]:
+    """"BASTONETES 0,0 % 0 /MM3 0,0 % - 0,0 CELS/MM3": o esperado é nenhum, e o resultado é nenhum."""
+    if p.chave not in ("bastonetes", "bastonetes_abs") or valor != 0:
+        return None
+    zero = r"0(?:[.,]0+)?(?![\d.,])"
+    # Entre o percentual e a faixa vem a contagem dele, que também tem de ser zero.
+    return FaixaLaudo(0.0, 0.0) if re.match(rf"\s*%?\W*(?:(?:{zero}\s*/?\s?)?MM\s?3\W*)?{zero}\s*%?\s*(?:-|A)\s*{zero}", depois) else None
 
 
 def _faixa_sexo_antes_do_nome(p: Parametro, antes: str, depois: str, sexo: Optional[str]) -> Optional[FaixaLaudo]:
@@ -2423,6 +2439,7 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
                              or _faixa_entre_nome_e_resultado(p, antes_nome, norm[m.end():ini + a])
                              or _faixa_sexo_em_volta_do_resultado(p, norm[m.end():ini + a], depois_valor, sexo)
                              or _faixa_da_contagem_depois_do_percentual(p, depois_valor)
+                             or _faixa_zero_a_zero(p, valor, depois_valor)
                              or _faixa_na_linha_de_baixo(p, norm, m.end(), ini + a, fim_valor, nomes_em, sexo)
                              or _faixa_sexo_antes_do_nome(p, antes_nome, depois_valor, sexo)
                              or _faixa_adulto_depois_dos_menores(p, trecho)
@@ -2463,6 +2480,10 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
         metas = _metas_ldl_por_risco(norm[lida.valor_em[1]:lida.valor_em[1] + 500])
         if metas:
             leituras["ldl"] = replace(lida, referencia_texto=metas)
+        folgada = _meta_ldl_mais_folgada(norm, *lida.nome_em, lida.valor_em[1])
+        if folgada is not None and lida.valor is not None and lida.valor >= folgada:
+            leituras["ldl"] = replace(lida, faixa=FaixaLaudo(None, folgada, teto_exclusivo=True),
+                                      referencia_texto=metas or f"meta do risco baixo: < {_fmt(folgada)} mg/dL")
     for chave, p in PARAMETROS.items():
         if p.linha and (lida := _ler_linha(p, markdown, inicios)) is not None:
             leituras[chave] = lida
@@ -2480,10 +2501,31 @@ def _ler_texto(markdown: str, sexo_paciente: Optional[str], idade_paciente: Opti
 
 # Meta do LDL por categoria de risco ("< 115 < 115 BAIXO < 100 < 100 INTERMEDIARIO ... < 40 < 40 EXTREMO", com e sem
 # jejum). Não há faixa normal única: a meta depende do risco do paciente, então o LDL continua sem classificação e a
-# tela mostra a tabela (15/12/2026).
+# tela mostra a tabela (15/12/2026). A exceção é o que passa até da meta do risco baixo, a mais folgada: está acima em
+# qualquer categoria (23/12/2026).
 _RX_META_LDL = re.compile(r"<\s*(\d+)\s*(?:<\s*\d+\s*)?(?:MG\s?/\s?DL\s*)?(MUITO ALTO|BAIXO|INTERMEDIARIO|ALTO|EXTREMO)\b")
 _NOME_RISCO = {"BAIXO": "baixo", "INTERMEDIARIO": "intermediário", "ALTO": "alto", "MUITO ALTO": "muito alto",
                "EXTREMO": "extremo"}
+
+
+_RX_META_RISCO_BAIXO = re.compile(
+    r"\bBAIXO(?: RISCO)?(?: CARDIOVASCULAR)?\W*(?:INFERIOR A|MENOR QUE|<)\s*(\d{3})\b|<\s*(\d{3})\s*(?:<\s*\d+\s*)?(?:MG\s?/\s?DL\s*)?BAIXO\b")
+# A meta do LDL no risco baixo é 115 ou 130; a do colesterol não HDL, impressa ao lado, é 145 ou 160.
+_META_LDL_BAIXO = (100, 130)
+
+
+def _meta_ldl_mais_folgada(norm: str, nome_ini: int, nome_fim: int, valor_fim: int) -> Optional[float]:
+    """O limite do LDL no risco baixo, na tabela logo acima do nome ("RISCO BAIXO INFERIOR A 130 MG/DL INTERMEDIARIO
+    INFERIOR A 100 MG/DL LDL COLESTEROL 142 MG/DL") ou depois do resultado."""
+    antes = re.search(r"\bRISCO\W+BAIXO\b.{0,30}\bINTERMEDIARIO\b.{0,30}$", norm[max(0, nome_ini - 90):nome_ini])
+    for trecho in ((antes.group(0),) if antes else ()) + (norm[nome_fim:valor_fim + 1300],):
+        if not re.search(r"\bRISCO\b", trecho):
+            continue
+        for m in _RX_META_RISCO_BAIXO.finditer(trecho):
+            meta = float(m.group(1) or m.group(2))
+            if _META_LDL_BAIXO[0] <= meta <= _META_LDL_BAIXO[1]:
+                return meta
+    return None
 
 
 def _metas_ldl_por_risco(trecho: str) -> Optional[str]:
@@ -2726,6 +2768,11 @@ def _fator_ibe(un: tuple, un_ref: tuple) -> Optional[float]:
     """Quanto multiplicar o resultado para ficar na unidade da referência; None quando não se comparam (g/L contra g/g
     de creatinina). Sem prefixo num lado e µ no outro é o "µ" que a normalização tirou; contra mg, o sem prefixo é g."""
     (pre, den, _), (pre_ref, den_ref, _) = un, un_ref
+    if {den, den_ref} == {"L", "DL"} and "%" not in (pre, pre_ref):
+        # Etanol "0,1 g/L" contra "menor que 10 mg/dL" (23/12/2026). Sem prefixo contra µ pode ser o "µ" perdido.
+        if pre != pre_ref and "" in (pre, pre_ref) and {pre, pre_ref} & {"U", "MC"}:
+            return None
+        return round(_PREFIXO_IBE[pre] / _PREFIXO_IBE[pre_ref] * (10 if den == "DL" else 0.1), 9)
     if den != den_ref:
         return None
     if pre == pre_ref or "%" in (pre, pre_ref) or ("" in (pre, pre_ref) and {pre, pre_ref} & {"U", "MC"}):
@@ -3381,6 +3428,7 @@ def texto_referencia(leitura: Optional[Leitura], chave: str) -> str:
         homem, mulher = leitura.faixas_por_sexo
         return f"Homens: {texto_faixa(chave, homem)} · Mulheres: {texto_faixa(chave, mulher)}"
     if leitura is not None and leitura.referencia_texto and (PARAMETROS[chave].qualitativo or leitura.faixa is None
+                                                              or chave == "ldl"
                                                               or PARAMETROS[chave].leitor == "ibe"):
         # Também o LDL com a meta por risco no lugar da faixa (`_metas_ldl_por_risco`).
         return leitura.referencia_texto
