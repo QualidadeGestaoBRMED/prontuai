@@ -1713,6 +1713,56 @@ def test_hba1c_com_a_referencia_na_pagina_seguinte():
     assert lida(laudo.format("Vide abaixo") + "Ácido úrico\nMulheres: menor que 5,7 mg/dL\n")["situacao"] == "sem_referencia"
 
 
+# ── Bateria de 30 documentos (23/12/2026): faixa impressa fora do lugar de sempre ──
+
+@pytest.mark.parametrize("chave, sexo, idade, texto, valor, faixa, situacao", [
+    # O "+" de "19 anos +" some na normalização.
+    ("tgp", "M", 40, "TGP - ALANINA AMINOTRANSFERASE\nMaterial: Soro\nResultado\nValores de referência\n56 U/L\n"
+     "Resultados anteriores\n19 anos +: 10 a 49 U/L\n", 56, (10, 49), "acima"),
+    ("tgp", "M", 40, "ALANINA AMINOTRANSFERASE - TGP\nResultado: 43,6 UI/mL\nValores de Referência:\n"
+     "Homens: inferior a 42,0 U/L\nMulheres: inferior a 32,0 U/L\n", 43.6, (None, 42), "acima"),
+    # O adulto na linha de cima do nome, a criança na de baixo do valor.
+    ("colesterol", "M", 40, "Adultos (acima de 20 anos): Inferior a 190 mg/dL\nCOLESTEROL TOTAL\n199 mg/dL\n"
+     "Crianças e adolescentes: Inferior a 170 mg/dL\n", 199, (None, 190), "acima"),
+    ("creatinina", "M", 40, "1,11 mg/dL\nAdulto: 0,60 a 1,30 mg/dL\nCREATININA\nCriança: 0 a 1 semana: 0,60 a 1,30 mg/dL\n",
+     1.11, (0.6, 1.3), "normal"),
+    # A tabela depois de todos os resultados do lipidograma.
+    ("hdl", "F", 40, "LIPIDOGRAMA\nColesterol total: 168 mg/dL\nTriglicérides: 115 mg/dL\nColesterol HDL: 35 mg/dL\n"
+     "Colesterol LDL: 110 mg/dL\nValores referenciais desejáveis\nColesterol total\nCom ou sem jejum: inferior a 190 mg/dL\n"
+     "Colesterol HDL\nCom ou sem jejum: superior a 40 mg/dL\nTriglicérides\nCom jejum: inferior a 150 mg/dL\n"
+     "Para crianças e adolescentes\n", 35, (40, None), "abaixo"),
+    ("triglic", "M", 40, "TRIGLICERÍDEOS\n109,0 mg/dL\nReferência: 150 Desejável\n150 200 Limítrofe\n", 109, (None, 150), "normal"),
+    ("tsh", "F", 40, "TSH ULTRA SENSIVEL\nResultado: 5,77 microUI/mL\nValores de referência\n"
+     "Crianças: de 1 a 23 meses: de 0,62 a 7,55 microUI/mL\nde 13 a 18 anos: de 0,42 a 5,23 microUI/mL\n"
+     "Adultos: de 0,35 a 4,94 microUI/mL\nGestantes: primeiro trimestre: de 0,13 a 4,16 microUI/mL\n", 5.77, (0.35, 4.94), "acima"),
+    ("ureia", "M", 40, "UREIA\n1 a 13 anos: 8 a 36\nMétodo: Automatizado\nAdultos: 15 a 45\nResultado: 36 mg/dL\n", 36, (15, 45), "normal"),
+    # O resultado entre a linha do homem e a da mulher.
+    ("tgp", "M", 40, "ALANINA AMINOTRANSFERASE - TGP\nHomem: Inferior a 45 U/L\nResultado: 36 U/L\nMulher: Inferior a 34 U/L\n",
+     36, (None, 45), "normal"),
+    ("tgp", "F", 40, "ALANINA AMINOTRANSFERASE - TGP\nHomem: Inferior a 45 U/L\nResultado: 36 U/L\nMulher: Inferior a 34 U/L\n",
+     36, (None, 34), "acima"),
+    ("fosfatase_alcalina", "M", 40, "FOSFATASE ALCALINA\nResultado: 58 U/L\nMulher: 49 a 232 U/L\nHomem: 61 a 232 U/L\n"
+     "Criança: até 15 anos: < 488 U/L\nde 15 a 17 anos: < 366 U/L\n", 58, (61, 232), "abaixo"),
+])
+def test_faixa_impressa_fora_do_lugar(chave, sexo, idade, texto, valor, faixa, situacao):
+    lida = ne.ler_valores(texto, sexo, idade)[chave]
+    assert (lida.valor, lida.faixa.minimo, lida.faixa.maximo, ne.classificar(lida)) == (valor, *faixa, situacao)
+
+
+def test_hemograma_com_a_faixa_uma_linha_abaixo():
+    md = """HEMOGRAMA COMPLETO
+Leucócitos 9.200 /mm3 4.000 - 11.000
+Neut. Segmentados 56 % 5.152 /mm3 40.0 - 70.0
+Linfócitos Típicos 1.700 8.000
+37 % 3.404 /mm3 20.0 - 40.0
+Linfócitos Atípicos 900 - 2.900
+0 % 0 /mm3 0.0 - 0.0
+"""
+    lidas = ne.ler_valores(md, "F", 40)
+    assert (lidas["linfocitos_abs"].valor, lidas["linfocitos_abs"].faixa.maximo) == (3404, 2900)
+    assert ne.classificar(lidas["segmentados_abs"]) == "normal"
+
+
 @pytest.mark.parametrize("percentual, esperado", [("18", 8), ("8", 8)])
 def test_monocito_com_digito_a_mais(percentual, esperado):
     """A contagem (256 de 3.200) e a soma dizem 8%; o OCR pôs um 1 na frente."""
@@ -1753,3 +1803,25 @@ Giardia lamblia
 """
     lida = ne.ler_valores(md).get("parasitologico")
     assert lida is None or ne.classificar(lida) == "normal"
+
+
+def test_ala_com_as_duas_referencias_usa_a_mais_rigida():
+    md = """ACIDO DELTA AMINOLEVULINICO
+Resultado: 5,2 mg/g de creatinina
+Valor de referência: 4,5 mg/g de creatinina
+IBE/SC - Exposição a chumbo: 10 mg/g de creatinina
+"""
+    lida = ne.ler_valores(md)["ibe_ala"]
+    assert (lida.faixa.maximo, ne.classificar(lida)) == (4.5, "acima")
+
+
+def test_orto_cresol_com_o_resultado_depois_do_rotulo_da_referencia():
+    md = """ORTO-CRESOL
+Resultado
+Valores de referência
+< 0,10 mg/g creatinina
+Pessoas expostas a tolueno
+Valor do IBE/EE: até 0,30 mg/g de creatinina
+"""
+    lida = ne.ler_valores(md)["ibe_orto_cresol"]
+    assert (lida.faixa.maximo, ne.classificar(lida)) == (0.3, "normal")
