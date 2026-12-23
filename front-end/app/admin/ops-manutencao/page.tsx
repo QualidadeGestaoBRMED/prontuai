@@ -5,6 +5,7 @@ import { CalendarClock, RefreshCw, ShieldAlert, Wrench } from "lucide-react"
 import { toast } from "sonner"
 
 import { RequireRole } from "@/components/require-role"
+import { usePermissions } from "@/hooks/usePermissions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -73,6 +74,8 @@ function formatDate(value?: string | null) {
 }
 
 function OpsManutencaoContent() {
+  // Auditor (STC-1374): vê o estado e as janelas, sem agendar, ativar, cancelar ou finalizar.
+  const { somenteLeitura } = usePermissions()
   const [form, setForm] = useState<FormState>(() => initialFormState())
   const [windows, setWindows] = useState<MaintenanceWindow[]>([])
   const [publicStatus, setPublicStatus] = useState<MaintenanceStatusResponse | null>(null)
@@ -198,7 +201,8 @@ function OpsManutencaoContent() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
+        <div className={somenteLeitura ? "grid gap-6" : "grid gap-6 lg:grid-cols-[1fr_1.2fr]"}>
+          {!somenteLeitura && (
           <Card className="border-slate-800 bg-slate-900 text-slate-50">
             <CardHeader>
               <CardTitle>Agendar manutenção</CardTitle>
@@ -235,6 +239,7 @@ function OpsManutencaoContent() {
               </Button>
             </CardFooter>
           </Card>
+          )}
 
           <Card className="border-slate-800 bg-slate-900 text-slate-50">
             <CardHeader>
@@ -260,7 +265,7 @@ function OpsManutencaoContent() {
                           {formatDate(item.starts_at)} até {formatDate(item.ends_at)}
                         </p>
                       </div>
-                      <div className="flex shrink-0 flex-wrap gap-2">
+                      <div className={somenteLeitura ? "hidden" : "flex shrink-0 flex-wrap gap-2"}>
                         {item.status === "scheduled" && (
                           <Button type="button" size="sm" disabled={loading} onClick={() => runAction(item.id, "activate")}>
                             Ativar agora

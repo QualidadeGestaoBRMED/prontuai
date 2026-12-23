@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sidebar";
 import UserDropdown from "@/components/user-dropdown";
 import { RequireRole } from "@/components/require-role";
+import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -87,6 +88,8 @@ function haQuantoTempo(iso: string | null): { texto: string; titulo?: string; al
 }
 
 export default function ClinicsAdminPage() {
+  // Auditor (STC-1374): vê a lista e os usuários de cada clínica, sem criar nem editar.
+  const { somenteLeitura } = usePermissions();
   const { data: session } = useSession();
   const [clinics, setClinics] = useState<Clinic[]>([]);
   // Usuários da clínica que está aberta no modal de edição. Só ADMIN enxerga a
@@ -397,12 +400,14 @@ export default function ClinicsAdminPage() {
                   Gerencie as clínicas credenciadas do sistema
                 </p>
               </div>
-              <Button
-                onClick={abrirCriacao}
-                className="hover:scale-105 transition-transform"
-              >
-                + Nova Clínica
-              </Button>
+              {!somenteLeitura && (
+                <Button
+                  onClick={abrirCriacao}
+                  className="hover:scale-105 transition-transform"
+                >
+                  + Nova Clínica
+                </Button>
+              )}
             </div>
 
             <div className="bg-white rounded-lg shadow">
@@ -481,20 +486,24 @@ export default function ClinicsAdminPage() {
                           {new Date(clinic.created_at).toLocaleDateString("pt-BR")}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm space-x-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => openEditModal(clinic)}
-                          >
-                            Editar
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleToggleActive(clinic)}
-                          >
-                            {clinic.is_active ? "Desativar" : "Ativar"}
-                          </Button>
+                          {!somenteLeitura && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openEditModal(clinic)}
+                              >
+                                Editar
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleToggleActive(clinic)}
+                              >
+                                {clinic.is_active ? "Desativar" : "Ativar"}
+                              </Button>
+                            </>
+                          )}
                         </td>
                       </tr>
                     ))

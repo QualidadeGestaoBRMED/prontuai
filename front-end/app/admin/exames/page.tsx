@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/sidebar";
 import UserDropdown from "@/components/user-dropdown";
 import { RequireRole } from "@/components/require-role";
+import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -383,6 +384,8 @@ function Situacao({ ativo }: { ativo: boolean }) {
 
 export default function ExamesAdminPage() {
   const { data: session, status: statusSessao } = useSession();
+  // Auditor (STC-1374): navega pelo catálogo, pendências e conflitos sem criar, vincular, editar nem resolver.
+  const { somenteLeitura } = usePermissions();
 
   // Com DEV_AUTH_BYPASS não existe sessão do NextAuth, mas o proxy injeta o
   // Bearer do mesmo jeito. Esperar por session.user.email deixaria a tabela
@@ -1047,16 +1050,18 @@ export default function ExamesAdminPage() {
                   documentos.
                 </p>
               </div>
-              <Button
-                className="shrink-0 bg-[#0f2a44] hover:bg-[#0f2a44]/90"
-                onClick={() => {
-                  limparFormulario();
-                  setModalCriar(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Novo exame
-              </Button>
+              {!somenteLeitura && (
+                <Button
+                  className="shrink-0 bg-[#0f2a44] hover:bg-[#0f2a44]/90"
+                  onClick={() => {
+                    limparFormulario();
+                    setModalCriar(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" />
+                  Novo exame
+                </Button>
+              )}
             </div>
 
             <div role="tablist" className="mb-5 flex gap-1 border-b border-gray-200">
@@ -1195,7 +1200,7 @@ export default function ExamesAdminPage() {
                             <Button size="sm" variant="outline" onClick={() => abrirPaiDaPendencia(pendencia)}>
                               Ver variações
                             </Button>
-                          ) : (
+                          ) : somenteLeitura ? null : (
                             <div className="flex flex-wrap items-center gap-2">
                               <Select value={escolhido} onValueChange={escolher}>
                                 <SelectTrigger className="w-[280px] bg-white">
@@ -1456,7 +1461,7 @@ export default function ExamesAdminPage() {
                               </button>
                             </div>
                             {detalhe.notes && <p className="mt-2 text-xs text-gray-600">{detalhe.notes}</p>}
-                            <div className="mt-3 flex items-center gap-2">
+                            <div className={somenteLeitura ? "hidden" : "mt-3 flex items-center gap-2"}>
                               <Button size="sm" variant="outline" onClick={() => abrirEdicao(detalhe)}>
                                 Editar exame
                               </Button>
@@ -1474,9 +1479,10 @@ export default function ExamesAdminPage() {
 
                           <div className="p-5">
                             <form
-                              className="flex items-start gap-2"
+                              className={somenteLeitura ? "hidden" : "flex items-start gap-2"}
                               onSubmit={(e) => {
                                 e.preventDefault();
+                                if (somenteLeitura) return;
                                 adicionarVariacao(detalhe.id);
                               }}
                             >
@@ -1558,7 +1564,9 @@ export default function ExamesAdminPage() {
                                           >
                                             {variacao.name}
                                           </span>
-                                          {variacao.is_active ? (
+                                          {somenteLeitura ? (
+                                            !variacao.is_active && <span className="text-xs text-gray-400">Inativa</span>
+                                          ) : variacao.is_active ? (
                                             <DropdownMenu>
                                               <DropdownMenuTrigger asChild>
                                                 <Button
@@ -1737,7 +1745,7 @@ export default function ExamesAdminPage() {
                               </Select>
                             )}
                           </div>
-                          <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <div className={somenteLeitura ? "hidden" : "mt-4 flex flex-wrap items-center gap-2"}>
                             <Button
                               size="sm"
                               className="bg-[#0f2a44] hover:bg-[#0f2a44]/90"

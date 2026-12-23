@@ -64,10 +64,11 @@ function Chave({ ligado, desabilitado, onTrocar, rotulo }: {
   );
 }
 
-function LinhaParametro({ parametro, desligado, ocupado, onSalvar, onRestaurar, onHistorico }: {
+function LinhaParametro({ parametro, desligado, ocupado, somenteLeitura, onSalvar, onRestaurar, onHistorico }: {
   parametro: ParametroProtocolo;
   desligado: boolean;
   ocupado: boolean;
+  somenteLeitura: boolean;
   onSalvar: (valor: number) => Promise<boolean>;
   onRestaurar: () => void;
   onHistorico: () => void;
@@ -103,6 +104,7 @@ function LinhaParametro({ parametro, desligado, ocupado, onSalvar, onRestaurar, 
           aria-label={parametro.rotulo}
           className={cn("h-8 w-28 bg-white text-right", foraDaFaixa && "border-red-400")}
           value={texto}
+          readOnly={somenteLeitura}
           onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && mudou) salvar();
@@ -114,7 +116,7 @@ function LinhaParametro({ parametro, desligado, ocupado, onSalvar, onRestaurar, 
           padrão {numero(parametro.padrao)}
         </span>
         <div className="flex w-[190px] justify-end gap-1">
-          {mudou && (
+          {mudou && !somenteLeitura && (
             <>
               <Button size="sm" className="h-8" disabled={ocupado || valor === null} onClick={salvar}>
                 Salvar
@@ -124,7 +126,7 @@ function LinhaParametro({ parametro, desligado, ocupado, onSalvar, onRestaurar, 
               </Button>
             </>
           )}
-          {!mudou && parametro.ajustado && (
+          {!mudou && parametro.ajustado && !somenteLeitura && (
             <Button size="sm" variant="ghost" className="h-8" disabled={ocupado} onClick={onRestaurar}>
               <RiArrowGoBackLine /> Padrão
             </Button>
@@ -138,7 +140,8 @@ function LinhaParametro({ parametro, desligado, ocupado, onSalvar, onRestaurar, 
   );
 }
 
-export function PainelProtocolo() {
+/** `somenteLeitura`: o Auditor (STC-1374) vê os fluxos e os limites, sem ligar, desligar nem ajustar. */
+export function PainelProtocolo({ somenteLeitura = false }: { somenteLeitura?: boolean }) {
   const [fluxos, setFluxos] = useState<FluxoProtocolo[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [historico, setHistorico] = useState<{
@@ -220,7 +223,7 @@ export function PainelProtocolo() {
               <div className="pt-0.5">
                 <Chave
                   ligado={f.ligado}
-                  desabilitado={ocupado}
+                  desabilitado={ocupado || somenteLeitura}
                   rotulo={`${f.ligado ? "Desligar" : "Ligar"} ${f.nome}`}
                   onTrocar={() =>
                     executar(
@@ -258,6 +261,7 @@ export function PainelProtocolo() {
                         parametro={p}
                         desligado={!f.ligado}
                         ocupado={ocupado}
+                        somenteLeitura={somenteLeitura}
                         onSalvar={(valor) =>
                           executar(
                             () => pedir(API_ENDPOINTS.CONDUTA_REGRAS_PROTOCOLO_PARAMETRO(p.chave), json("PUT", { valor })),

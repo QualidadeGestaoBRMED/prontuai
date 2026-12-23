@@ -29,7 +29,7 @@ import { DadosEmpresa, EmpresaDialog, ObservacaoDialog } from "@/components/regr
 import { FormularioRegra } from "@/components/regras-conduta/formulario-regra";
 import { HistoricoDialog } from "@/components/regras-conduta/historico-dialog";
 import { PainelProtocolo } from "@/components/regras-conduta/painel-protocolo";
-import { CONDUTA_ROLES } from "@/hooks/usePermissions";
+import { CONDUTA_ROLES, usePermissions } from "@/hooks/usePermissions";
 import { RequireRole } from "@/components/require-role";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -165,7 +165,8 @@ function MenuLinha({ ativo, salvando, onHistorico, onAlternar }: {
   ativo: boolean;
   salvando: boolean;
   onHistorico: () => void;
-  onAlternar: () => void;
+  /** Sem ele (Auditor, STC-1374), o menu só tem o Histórico. */
+  onAlternar?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -178,15 +179,19 @@ function MenuLinha({ ativo, salvando, onHistorico, onAlternar }: {
         <DropdownMenuItem onSelect={onHistorico}>
           <RiHistoryLine /> Histórico
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={salvando} onSelect={onAlternar}>
-          {ativo ? "Desativar" : "Reativar"}
-        </DropdownMenuItem>
+        {onAlternar && (
+          <DropdownMenuItem disabled={salvando} onSelect={onAlternar}>
+            {ativo ? "Desativar" : "Reativar"}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 export default function RegrasCondutaPage() {
+  // Auditor (STC-1374): vê empresas, regras, observações e o protocolo, sem criar, editar nem desativar.
+  const { somenteLeitura } = usePermissions();
   const [empresas, setEmpresas] = useState<EmpresaResumo[]>([]);
   const [empresaId, setEmpresaId] = useState<string | null>(null);
   const [detalhe, setDetalhe] = useState<EmpresaDetalhe | null>(null);
@@ -375,7 +380,7 @@ export default function RegrasCondutaPage() {
                   <Button
                     size="icon-sm"
                     variant="ghost"
-                    className="text-white hover:bg-white/10 hover:text-white"
+                    className={cn("text-white hover:bg-white/10 hover:text-white", somenteLeitura && "hidden")}
                     title="Nova empresa"
                     aria-label="Nova empresa"
                     onClick={() => setEmpresaDialog("nova")}
@@ -410,7 +415,7 @@ export default function RegrasCondutaPage() {
               </aside>
 
               <div className="min-w-0 flex-1 space-y-6">
-                {empresaId === PROTOCOLO_BRMED && <PainelProtocolo />}
+                {empresaId === PROTOCOLO_BRMED && <PainelProtocolo somenteLeitura={somenteLeitura} />}
 
                 {detalhe && (
                   <div className="bg-white rounded-xl shadow">
@@ -430,18 +435,22 @@ export default function RegrasCondutaPage() {
                         <Button variant="outline" size="sm" onClick={() => setHistorico({ titulo: detalhe.nome })}>
                           <RiHistoryLine /> Histórico
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => setEmpresaDialog("editar")}>
-                          <RiEditLine /> Editar empresa
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setRegraEmEdicao(null);
-                            setFormularioAberto(true);
-                          }}
-                        >
-                          <RiAddLine /> Nova regra
-                        </Button>
+                        {!somenteLeitura && (
+                          <>
+                            <Button variant="outline" size="sm" onClick={() => setEmpresaDialog("editar")}>
+                              <RiEditLine /> Editar empresa
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setRegraEmEdicao(null);
+                                setFormularioAberto(true);
+                              }}
+                            >
+                              <RiAddLine /> Nova regra
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -575,6 +584,7 @@ export default function RegrasCondutaPage() {
                                 <Button
                                   variant="ghost"
                                   size="icon-sm"
+                                  className={cn(somenteLeitura && "hidden")}
                                   title="Editar"
                                   aria-label="Editar regra"
                                   onClick={() => {
@@ -594,7 +604,7 @@ export default function RegrasCondutaPage() {
                                       registro_id: String(r.id),
                                     })
                                   }
-                                  onAlternar={() => alternarRegra(r)}
+                                  onAlternar={somenteLeitura ? undefined : () => alternarRegra(r)}
                                 />
                               </td>
                             </tr>
@@ -619,6 +629,7 @@ export default function RegrasCondutaPage() {
                       <Button
                         size="sm"
                         variant="ghost"
+                        className={cn(somenteLeitura && "hidden")}
                         onClick={() => {
                           setObsEmEdicao(null);
                           setObsDialogAberto(true);
@@ -639,6 +650,7 @@ export default function RegrasCondutaPage() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              className={cn(somenteLeitura && "hidden")}
                               title="Editar"
                               aria-label="Editar observação"
                               onClick={() => {
@@ -654,7 +666,7 @@ export default function RegrasCondutaPage() {
                               onHistorico={() =>
                                 setHistorico({ titulo: "Observação geral", entidade: "observacao", registro_id: String(o.id) })
                               }
-                              onAlternar={() => alternarObs(o)}
+                              onAlternar={somenteLeitura ? undefined : () => alternarObs(o)}
                             />
                           </div>
                         </li>

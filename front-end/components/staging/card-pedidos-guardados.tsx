@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { authFetch } from "@/lib/auth-fetch"
 import { API_ENDPOINTS } from "@/lib/config"
+import { usePermissions } from "@/hooks/usePermissions"
 
 type Resumo = {
   ligada: boolean
@@ -32,6 +33,8 @@ function formatarData(valor: string | null) {
  * sem saber o estado da chave não há o que oferecer.
  */
 export function CardPedidosGuardados() {
+  // Auditor (STC-1374): vê se a chave está ligada, sem ligar nem desligar.
+  const { somenteLeitura } = usePermissions()
   const [resumo, setResumo] = useState<Resumo | null>(null)
   const [salvando, setSalvando] = useState(false)
 
@@ -102,7 +105,7 @@ export function CardPedidosGuardados() {
         </dl>
         <Button
           onClick={trocar}
-          disabled={salvando}
+          disabled={salvando || somenteLeitura}
           variant={resumo.ligada ? "destructive" : "default"}
           className="shrink-0"
         >
