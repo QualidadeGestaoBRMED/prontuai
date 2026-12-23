@@ -572,7 +572,7 @@ def semear_regras_de_conduta() -> bool:
     from sqlalchemy import create_engine, inspect
     from sqlalchemy.orm import Session
 
-    engine = create_engine(database_url)
+    engine = create_engine(database_url, hide_parameters=True)
     try:
         if not inspect(engine).has_table("conduta_empresas"):
             return False

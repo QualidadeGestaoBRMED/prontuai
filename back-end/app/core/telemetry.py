@@ -84,8 +84,8 @@ _HOSTS_LOCAIS = ("localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0")
 def _endpoint_em_claro() -> str | None:
     """Devolve o endpoint se ele for http:// para um host remoto.
 
-    O payload que sai daqui leva e-mail de usuário nos LogRecords e há CPF em
-    linha de log de nível INFO. Em http:// isso atravessa a rede sem cifra, e o
+    O payload que sai daqui leva e-mail de usuário nos LogRecords, e a redação de
+    dado de paciente é rede de proteção, não garantia. Em http:// isso atravessa a rede sem cifra, e o
     bearer token vai junto — capturável e reutilizável. Autenticar o coletor não
     protege de quem está no caminho.
 
@@ -144,6 +144,81 @@ def _usa_grpc() -> bool:
     return os.getenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf").strip().lower().startswith("grpc")
 
 
+def _exportador_de_spans_redigido(exportador):
+    """O exportador de traces com os atributos passados por `pii.redigir`.
+
+    A instrumentação do httpx grava a URL inteira da consulta ao BRNET no span, com
+    CPF e passaporte, e a do FastAPI a URL da busca por CPF. A exceção gravada no
+    span leva a mensagem dela. Só recria o span que muda.
+    """
+    from opentelemetry.sdk.trace import Event, ReadableSpan
+    from opentelemetry.sdk.trace.export import SpanExporter
+    from opentelemetry.trace import Status
+
+    from app.core.pii import redigir, redigir_estrutura
+
+    def _redigido(span):
+        atributos = dict(span.attributes or {})
+        limpos = redigir_estrutura(atributos)
+        eventos = [Event(e.name, redigir_estrutura(dict(e.attributes or {})), e.timestamp) for e in span.events]
+        descricao = span.status.description
+        if (
+            limpos == atributos
+            and all(dict(a.attributes or {}) == dict(b.attributes or {}) for a, b in zip(span.events, eventos))
+            and redigir(descricao or "") == (descricao or "")
+        ):
+            return span
+        return ReadableSpan(
+            name=span.name,
+            context=span.context,
+            parent=span.parent,
+            resource=span.resource,
+            attributes=limpos,
+            events=eventos,
+            links=span.links,
+            kind=span.kind,
+            status=Status(span.status.status_code, redigir(descricao) if descricao else None),
+            start_time=span.start_time,
+            end_time=span.end_time,
+            instrumentation_scope=span.instrumentation_scope,
+        )
+
+    class ExportadorRedigido(SpanExporter):
+        def export(self, spans):
+            return exportador.export([_redigido(span) for span in spans])
+
+        def shutdown(self):
+            return exportador.shutdown()
+
+        def force_flush(self, timeout_millis: int = 30000):
+            return exportador.force_flush(timeout_millis)
+
+    return ExportadorRedigido()
+
+
+def _handler_de_logs_redigido(nivel: int, provider):
+    """O handler OTLP sem a exceção crua: ele monta `exception.*` a partir de
+    `exc_info`, por fora do texto que o `RedacaoPiiFilter` já limpou."""
+    import copy
+
+    from opentelemetry.sdk._logs import LoggingHandler
+
+    from app.core.pii import redigir
+
+    class HandlerRedigido(LoggingHandler):
+        def emit(self, record):
+            if record.exc_info and record.exc_info[0]:
+                tipo, erro, _ = record.exc_info
+                record = copy.copy(record)
+                record.exc_info = None
+                setattr(record, "exception.type", tipo.__name__)
+                setattr(record, "exception.message", redigir(str(erro)))
+                setattr(record, "exception.stacktrace", record.exc_text or "")
+            super().emit(record)
+
+    return HandlerRedigido(level=nivel, logger_provider=provider)
+
+
 def _span_exporter():
     if _usa_grpc():
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -198,7 +273,7 @@ def _setup_traces(resource, exportar: bool) -> None:
     # e os OTEL_*_LIMIT; BatchSpanProcessor lê os OTEL_BSP_*.
     provider = TracerProvider(resource=resource)
     if exportar:
-        provider.add_span_processor(BatchSpanProcessor(_span_exporter()))
+        provider.add_span_processor(BatchSpanProcessor(_exportador_de_spans_redigido(_span_exporter())))
     trace.set_tracer_provider(provider)
     _providers.append(provider)
     logger.info(
@@ -249,21 +324,20 @@ def _setup_logs(resource) -> None:
     """
     import logging as _logging
 
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 
     provider = LoggerProvider(resource=resource)
     provider.add_log_record_processor(BatchLogRecordProcessor(_log_exporter()))
 
     nivel = os.getenv("OTEL_LOG_LEVEL", os.getenv("LOG_LEVEL", "INFO")).upper()
-    handler = LoggingHandler(
-        level=getattr(_logging, nivel, _logging.INFO), logger_provider=provider
-    )
-    # Mesmo filtro dos handlers locais: sem ele, os logs saem sem request_id e
-    # sem o contexto do usuario.
-    from app.core.logging import ContextoDaRequisicaoFilter
+    handler = _handler_de_logs_redigido(getattr(_logging, nivel, _logging.INFO), provider)
+    # Mesmos filtros dos handlers locais: sem eles, os logs saem sem request_id,
+    # sem o contexto do usuario e sem a redacao de dado de paciente.
+    from app.core.logging import ContextoDaRequisicaoFilter, RedacaoPiiFilter
 
     handler.addFilter(ContextoDaRequisicaoFilter())
+    handler.addFilter(RedacaoPiiFilter())
     _logging.getLogger().addHandler(handler)
     _providers.append(provider)
     logger.info(f"OTEL logs exportando via OTLP (nivel {nivel})")
@@ -299,7 +373,7 @@ def setup_telemetry(app=None, engine=None) -> None:
     if em_claro and not _desligado("OTEL_ALLOW_INSECURE_ENDPOINT"):
         logger.error(
             "OTEL desabilitado: endpoint em texto claro para host remoto (%s). "
-            "A telemetria carrega e-mail de usuário e CPF em log; use https:// "
+            "A telemetria carrega e-mail de usuário; use https:// "
             "(o esquema é o que faz o SDK abrir canal com TLS). Em rede privada, "
             "onde isso é aceitável, reconheça com OTEL_ALLOW_INSECURE_ENDPOINT=true.",
             em_claro,

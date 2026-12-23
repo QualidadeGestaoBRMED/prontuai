@@ -5,6 +5,8 @@ import contextvars
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
+from app.core.pii import redigir
+
 request_id_ctx = contextvars.ContextVar("request_id", default=None)
 user_context_ctx = contextvars.ContextVar("user_context", default={})
 audit_context_ctx = contextvars.ContextVar("audit_context", default={})
@@ -90,6 +92,39 @@ class ContextoDaRequisicaoFilter(logging.Filter):
         return True
 
 
+_CAMPOS_PADRAO = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
+
+
+class RedacaoPiiFilter(logging.Filter):
+    """
+    Passa toda linha por `pii.redigir` antes de sair: mensagem, campos de `extra=`
+    e traceback. Vale também para o que não é nosso — o httpx loga a URL inteira
+    da consulta ao BRNET, com o CPF; o uvicorn, a URL da busca.
+
+    Vai em cada handler e, para os loggers do servidor que têm handler próprio, no
+    logger (ver `setup_logging`). Nunca derruba a linha: se a redação falhar, o
+    texto é descartado, e não impresso cru.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+                # O formatador de acesso do uvicorn lê os argumentos por posição.
+                record.args = tuple(redigir(a) if isinstance(a, str) else a for a in record.args)
+            else:
+                record.msg, record.args = redigir(record.getMessage()), None
+            for chave, valor in list(vars(record).items()):
+                if chave not in _CAMPOS_PADRAO and isinstance(valor, str):
+                    setattr(record, chave, redigir(valor))
+            if record.exc_info and not isinstance(record.exc_info, bool) and record.exc_info[0]:
+                # Os formatadores usam `exc_text` quando ele já existe.
+                record.exc_text = redigir(record.exc_text or logging.Formatter().formatException(record.exc_info))
+        except Exception as erro:  # noqa: BLE001
+            record.msg, record.args = f"[linha descartada: falha na redação ({type(erro).__name__})]", None
+            record.exc_info = record.exc_text = None
+        return True
+
+
 class JsonFormatter(logging.Formatter):
     RESERVED = {
         "name",
@@ -152,7 +187,7 @@ class JsonFormatter(logging.Formatter):
                 continue
             payload[key] = value
         if record.exc_info:
-            payload["exc_info"] = self.formatException(record.exc_info)
+            payload["exc_info"] = record.exc_text or redigir(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False)
 
 def setup_logging(log_file: str = "logs/app.log"):
@@ -179,6 +214,12 @@ def setup_logging(log_file: str = "logs/app.log"):
     # records criados por aquele logger, e nao para os que sobem por propagacao.
     for handler in handlers:
         handler.addFilter(ContextoDaRequisicaoFilter())
+        handler.addFilter(RedacaoPiiFilter())
+    # Estes escrevem em handler próprio, sem passar pelos de cima.
+    for nome in ("uvicorn.error", "uvicorn.access", "gunicorn.error", "gunicorn.access"):
+        servidor = logging.getLogger(nome)
+        if not any(isinstance(f, RedacaoPiiFilter) for f in servidor.filters):
+            servidor.addFilter(RedacaoPiiFilter())
 
     if log_format == "json":
         formatter = JsonFormatter()

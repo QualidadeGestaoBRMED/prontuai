@@ -192,6 +192,7 @@ class PostgresUserDatabase:
         self.engine = create_engine(
             self.database_url,
             echo=False,
+            hide_parameters=True,  # A mensagem de erro do SQLAlchemy traz os valores da consulta (nome, CPF, payload)
             pool_pre_ping=True,  # Verifica se a conexão está viva antes de usar
             pool_recycle=3600,   # Recicla conexões a cada hora (evita conexões stale)
             pool_size=5,         # Tamanho base do pool

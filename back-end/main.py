@@ -164,11 +164,19 @@ if os.getenv("SENTRY_DSN"):
         import sentry_sdk
         from sentry_sdk.integrations.fastapi import FastApiIntegration
 
+        from app.core.pii import redigir_estrutura
+
         sentry_sdk.init(
             dsn=os.getenv("SENTRY_DSN"),
             integrations=[FastApiIntegration()],
             traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
             environment=os.getenv("SENTRY_ENVIRONMENT", "production"),
+            # Sem dado de paciente: variáveis locais e corpo da requisição levam o OCR e o cadastro.
+            send_default_pii=False,
+            include_local_variables=False,
+            max_request_body_size="never",
+            before_send=lambda evento, _: redigir_estrutura(evento),
+            before_send_transaction=lambda evento, _: redigir_estrutura(evento),
         )
         logger.info("Sentry inicializado")
     except Exception as e:
