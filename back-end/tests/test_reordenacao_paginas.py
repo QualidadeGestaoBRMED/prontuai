@@ -335,3 +335,56 @@ def test_reenvio_com_a_regra_atual_ou_sem_paginas_fica_como_esta():
     assert reordenacao_paginas.refazer(sem_marcador, None, _pdf(1)) is None
     resultado, layout = _envio_anterior([ASO, AUDIO])
     assert reordenacao_paginas.refazer(resultado, layout, _pdf(3)) is None
+
+
+# ── Folha solta no meio de um laudo (bateria de 30 documentos, 23/12/2026) ──
+
+def _classificar(*textos):
+    paginas = [(t, len(t.split())) for t in textos]
+    return reordenacao_paginas.classificar_paginas(paginas, [reordenacao_paginas.numeracao_impressa(t) for t in textos])
+
+
+PSICO = "AVALIAÇÃO PSICOSSOCIAL\nNome: Fulano de Tal\nFunção: Operador\nEmpresa: Teste"
+
+
+def test_assinatura_da_fonoaudiologa_e_da_audiometria():
+    assinatura = "Clínica Teste\nAssinado biometricamente\nFULANA DE TAL\nFonoaudiólogo(a) - CRFa 1-00000\n10/12/2026"
+    assert reordenacao_paginas.tipo_da_pagina(assinatura, 14) == "audiometria"
+
+
+def test_folha_sem_titulo_entre_duas_do_mesmo_laudo():
+    meio = "Doença(s) na família? ( ) Não (x) Sim\nPratica atividade física? ( ) Não (x) Sim Quais? Caminhada"
+    assert _classificar(PSICO, meio, PSICO) == ["psicologico"] * 3
+    assert _classificar(PSICO, meio, "AUDIOMETRIA TONAL\nNome: Fulano de Tal\nFunção: Operador")[1] == "outro"
+
+
+@pytest.mark.parametrize("avulsa", [
+    "De: agenda@teste.com\nPara: fulano@teste.com\nAssunto: exames\nSegue a lista",
+    "Comprovante de Recebimento de ASO\nNome: Fulano de Tal\nRecebi a via",
+    "DECLARAÇÃO\nDeclaro que recebi as orientações sobre o uso do protetor",
+    "REPÚBLICA FEDERATIVA DO BRASIL\nNome: Fulano de Tal\nRegistro Geral 00000",
+    "AVALIAÇÃO ODONTOLÓGICA\nNome: Fulano de Tal\nDentes ausentes: nenhum",
+])
+def test_documento_avulso_nao_herda_o_laudo_em_volta(avulsa):
+    assert _classificar(PSICO, avulsa, PSICO)[1] == "outro"
+
+
+def test_numeracao_do_navegador():
+    rodape = "https://laudos.teste.com.br/imprimir/1\n{}/10"
+    laboratorio = "Laboratório Teste\nGLICOSE\nResultado: 90 mg/dL\n" + rodape
+    toxicologico = "Laboratório Teste\nTRIAGEM TOXICOLÓGICO\nCocaína: Negativo\nAnfetamina: Negativo\nOpiáceos: Negativo\n" + rodape
+    assinatura = "laudos.teste.com.br/laboratorio/imprimir/1\nDra. Fulana de Tal\nDra. Beltrana de Tal\n" + rodape
+    assert reordenacao_paginas.numeracao_impressa(laboratorio.format(7)) == (7, 10)
+    assert _classificar(laboratorio.format(7), assinatura.format(8), toxicologico.format(9), assinatura.format(10)) == [
+        "laboratorio", "laboratorio", "toxicologico", "toxicologico"]
+
+
+def test_comprovante_impresso_junto_com_o_aso_nao_vira_aso():
+    rodape = "https://sistema.teste.com.br/aso/1\n{}/2"
+    aso = "ATESTADO DE SAÚDE OCUPACIONAL\nNome: Fulano de Tal\nApto para a função\n" + rodape.format(1)
+    recibo = "Comprovante de Recebimento de ASO\nNome: Fulano de Tal\nRecebi a via\n" + rodape.format(2)
+    assert _classificar(aso, recibo) == ["aso", "outro"]
+
+
+def test_teste_de_cores_e_acuidade_visual():
+    assert reordenacao_paginas.tipo_da_pagina("PACIENTE: Fulano\nEXAME:\nTESTE DE CORES - BINOCULAR\nOBS:", 9) == "acuidade_visual"

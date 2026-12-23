@@ -29,7 +29,7 @@ import re
 from itertools import groupby
 from typing import Any, Optional
 
-VERSAO = 2
+VERSAO = 3
 ESTRATEGIA = "por_tipo"
 
 # ---------------------------------------------------------------------------
@@ -135,7 +135,7 @@ TITULOS_ALTERNATIVOS: tuple[tuple[str, re.Pattern], ...] = tuple(
         ("espirometria", r"ESPIROM[ÉE]TRIC|(?:PROVAS?|TESTES?|RELAT[ÓO]RIO)\s+(?:DE\s+)?FUN\w+\s+PULMONAR|PROVA\s+VENTILAT[ÓO]RIA"),
         ("eletrocardiograma", r"ELETROCARDIOGR[ÁA]F|\bECG|ERGOM[ÉE]TRIC"),
         ("eletroencefalograma", r"ELETROENCEFALOGR[ÁA]F|\bNEUROMAP|\bNEUROTEC|\bNEUROVIRTUAL|MAPEAMENTO\s+CEREBRAL"),
-        ("acuidade_visual", r"\bISHIHARA|\bVISI[ÔO]METR|\bDALTONISMO|SENSO\s+CROM[ÁA]TICO"),
+        ("acuidade_visual", r"\bISHIHARA|\bVISI[ÔO]METR|\bDALTONISMO|SENSO\s+CROM[ÁA]TICO|TESTE\s+DE\s+CORES"),
         ("psicologico", r"\bPALOGR[ÁA]F|ATEN[ÇC][ÃA]O\s+CONCENTRADA"),
         ("imagem", r"\bRAIOS[\s-]*X\b|\bRADIOL[ÓO]GI[CA]|PNEUMOCONIOSE"),
     )
@@ -166,6 +166,11 @@ _RE_ORIENTACOES = re.compile(
     re.IGNORECASE,
 )
 _RE_GMAIL = re.compile(r"^\W*(?:M\s+)?GMAIL\b", re.IGNORECASE | re.MULTILINE)
+
+# Folha que só traz a assinatura da fonoaudióloga, com o carimbo digital: é a última do
+# laudo de audiometria e ia para o fim do documento (23/12/2026).
+_RE_FONOAUDIOLOGO = re.compile(r"FONOAUDI[ÓO]LOG[OA]|\bCRFA\b", re.IGNORECASE)
+MAX_PALAVRAS_ASSINATURA = 100
 
 # "FICHA MÉDICA" também é o cabeçalho que algumas clínicas põem em todo exame.
 _RE_CABECALHO_FICHA = re.compile(r"FICHA (?:M[ÉE]DICA|CL[ÍI]NICA)", re.IGNORECASE)
@@ -202,14 +207,22 @@ def _tracado(texto: str) -> Optional[str]:
     return None
 
 
+def _topo(texto: str) -> str:
+    return "\n".join(texto.splitlines()[:LINHAS_TOPO])
+
+
+def _papel_avulso(topo: str) -> bool:
+    """E-mail impresso (cita ASO, ficha e exames, mas não é nenhum deles) ou recibo de entrega do ASO."""
+    campos = {m.group(1).lower() for m in _RE_CABECALHO_EMAIL.finditer(topo)}
+    return len(campos) >= 2 or bool(_RE_GMAIL.search(topo) or _RE_COMPROVANTE.search(topo))
+
+
 def tipo_da_pagina(texto: str, palavras: int) -> str:
     if palavras < MIN_PALAVRAS:
         return "em_branco"
-    topo = "\n".join(texto.splitlines()[:LINHAS_TOPO])
-    if len(set(m.group(1).lower() for m in _RE_CABECALHO_EMAIL.finditer(topo))) >= 2 or _RE_GMAIL.search(topo):
-        return "outro"  # e-mail impresso: cita ASO, ficha e exames, mas não é nenhum deles
-    if _RE_COMPROVANTE.search(topo):
-        return "outro"  # recibo de entrega do ASO, não o ASO
+    topo = _topo(texto)
+    if _papel_avulso(topo):
+        return "outro"
     no_topo = _primeiro(TIPOS, topo)
     if no_topo in ("voucher", "aso"):
         return no_topo
@@ -232,7 +245,10 @@ def tipo_da_pagina(texto: str, palavras: int) -> str:
             achados.append((m.start(), i, nome))
     if achados:
         return min(achados)[2]
-    return _tracado(texto) or _primeiro(TITULOS_ALTERNATIVOS, texto) or "outro"
+    tipo = _tracado(texto) or _primeiro(TITULOS_ALTERNATIVOS, texto)
+    if tipo is None and palavras <= MAX_PALAVRAS_ASSINATURA and _RE_FONOAUDIOLOGO.search(texto):
+        tipo = "audiometria"
+    return tipo or "outro"
 
 
 # Regra (definida em 10/12/2026): ASO sempre primeiro, voucher sempre por último.
@@ -260,12 +276,14 @@ ORDEM_TIPOS = (
 _RE_NUMERACAO = re.compile(
     r"\b(?:P[ÁA]GINA|P[ÁA]G|FOLHA|FL)\b\.?\s*:?\s*(\d{1,2})\s*(?:/|DE\b)\s*(\d{1,2})(?!\d|\s*/)", re.IGNORECASE
 )
+# Resultado impresso do navegador: o rodapé é o endereço e, na linha de baixo, "9/10".
+_RE_NUMERACAO_NAVEGADOR = re.compile(r"https?://\S+\s*\n\W*(\d{1,2})/(\d{1,2})\W*\Z", re.IGNORECASE)
 Numeracao = Optional[tuple[int, int]]
 
 
 def numeracao_impressa(texto: str) -> Numeracao:
     """(folha, total) que o próprio laudo imprime. None em laudo de folha única ou sem numeração."""
-    m = _RE_NUMERACAO.search(texto)
+    m = _RE_NUMERACAO.search(texto) or _RE_NUMERACAO_NAVEGADOR.search(texto)
     if not m:
         return None
     folha, total = int(m.group(1)), int(m.group(2))
@@ -288,6 +306,49 @@ def herdar_da_continuacao(tipos: list[str], numeracoes: list[Numeracao]) -> list
     for i in reversed(range(len(tipos))):
         _herda(i, i + 1)
     return tipos
+
+
+# Título de outro documento: a folha não é continuação da anterior.
+_RE_OUTRO_DOCUMENTO = re.compile(
+    r"^\W*(?:DECLARA[ÇC][ÃA]O|TERMO|QUESTION[ÁA]RIO|FORMUL[ÁA]RIO|RECEITU[ÁA]RIO|CHECK\s*-?LIST|CARTEIRA|CART[ÃA]O|FICHA|GUIA)\b"
+    r"|ODONTOL|\bROMBERG|REP[ÚU]BLICA\s+FEDERATIVA|SEGURO\s+SOCIAL|COMUNICA[ÇC][ÃA]O\s+DE\s+DECIS[ÃA]O",
+    re.IGNORECASE | re.MULTILINE,
+)
+_TIPOS_SEM_CONTINUACAO = ("outro", "em_branco", "aso", "voucher", "encaminhamento")
+_RE_RESULTADO = re.compile(r"\b(?:RESULTADO|REFER[ÊE]NCIA|M[ÉE]TODO)\s*:", re.IGNORECASE)
+
+
+def herdar_do_laudo_em_volta(tipos: list[str], paginas: list[tuple[str, int]], numeracoes: list[Numeracao]) -> list[str]:
+    """
+    A folha que não se identifica sozinha e está no meio de um laudo (23/12/2026):
+    - sem título, entre duas folhas do mesmo exame: a 2ª de três da avaliação
+      psicológica ia para o fim do documento;
+    - só com as assinaturas, impressa do navegador: a 10/10 é do exame da 9/10,
+      e não do laboratório que o cabeçalho cita.
+    """
+    tipos = list(tipos)
+    for i in range(1, len(tipos)):
+        texto, palavras = paginas[i]
+        anterior, a, b = tipos[i - 1], numeracoes[i - 1], numeracoes[i]
+        if anterior in _TIPOS_SEM_CONTINUACAO:
+            continue
+        if (tipos[i] == "laboratorio" and palavras <= MAX_PALAVRAS_ASSINATURA and _RE_NUMERACAO_NAVEGADOR.search(texto)
+                and not _RE_RESULTADO.search(texto) and a and b and a[1] == b[1] and b[0] == a[0] + 1):
+            tipos[i] = anterior
+        elif tipos[i] == "outro" and i + 1 < len(tipos) and tipos[i + 1] == anterior:
+            topo = _topo(texto)
+            if not (_papel_avulso(topo) or _RE_ORIENTACOES.search(texto) or _RE_TITULO_EXAME.search(topo)
+                    or _RE_OUTRO_DOCUMENTO.search(topo)):
+                tipos[i] = anterior
+    return tipos
+
+
+def classificar_paginas(paginas: list[tuple[str, int]], numeracoes: list[Numeracao]) -> list[str]:
+    """O tipo de cada página (texto, nº de palavras), com o que ela herda das vizinhas."""
+    # O comprovante de recebimento sai do navegador junto com o ASO ("1/2" e "2/2") e continua não sendo ele.
+    de_laudo = [None if _papel_avulso(_topo(texto)) else n for (texto, _), n in zip(paginas, numeracoes)]
+    tipos = herdar_da_continuacao([tipo_da_pagina(*pagina) for pagina in paginas], de_laudo)
+    return herdar_do_laudo_em_volta(tipos, paginas, de_laudo)
 
 
 def _ordenar_folhas(paginas: list[int], numeracoes: list[Numeracao]) -> list[int]:
@@ -404,7 +465,7 @@ def aplicar(markdown: str, layout: list[list], conteudo_pdf: bytes) -> Optional[
 
     paginas = [_texto_e_palavras(trechos[n]) for n in range(1, total + 1)]
     numeracoes = [numeracao_impressa(texto) for texto, _ in paginas]
-    tipos = herdar_da_continuacao([tipo_da_pagina(*pagina) for pagina in paginas], numeracoes)
+    tipos = classificar_paginas(paginas, numeracoes)
     ordem = ordem_por_tipo(tipos, numeracoes)
     alterada = ordem != list(range(1, total + 1))
     reordenacao = {"versao": VERSAO, "estrategia": ESTRATEGIA, "alterada": alterada, "ordem": ordem, "tipos": tipos}
