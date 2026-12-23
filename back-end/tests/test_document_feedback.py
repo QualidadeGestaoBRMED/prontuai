@@ -639,3 +639,21 @@ def test_motivos_externos_do_back_batem_com_os_do_front():
     texto = arquivo.read_text(encoding="utf-8")
     bloco = texto.split("export const MOTIVOS_EXTERNOS")[1].split("];")[0]
     assert set(re.findall(r'codigo:\s*"([A-Z_]+)"', bloco)) == set(MOTIVOS_EXTERNOS)
+
+
+def test_modal_conhece_todo_motivo_de_rejeicao_da_ia():
+    """O modal deduz a decisão da IA do resultado gravado. Motivo de rejeição que
+    `decisao_da_ia` tem e `decisaoDaIA` não lê vira "A IA aprovou", com "Acertou"
+    já marcado para quem libera contra o alerta: 26 pareceres de nov–dez/2026."""
+    import re
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[2]
+    back = (raiz / "back-end/app/services/workflow_service.py").read_text(encoding="utf-8")
+    front = (raiz / "front-end/components/feedback-checagem-dialog.tsx").read_text(encoding="utf-8")
+    funcao = back[back.index("def decisao_da_ia("):]
+    motivos = set(re.findall(r'validacao\.get\("(\w+)"\)', funcao[: funcao.index("\ndef ", 1)]))
+    assert {"exames_faltantes", "outra_pessoa"} <= motivos
+    modal = front[front.index("export function decisaoDaIA("):]
+    modal = modal[: modal.index("\n}\n")]
+    assert [m for m in sorted(motivos) if m not in modal] == []

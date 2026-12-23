@@ -209,6 +209,11 @@ export function examesDoResultado(r?: DocumentProcessingResult | null): ExamePre
  * Erro de negócio ou técnico (paciente não encontrado, CNPJ inválido, expedição
  * em aberto) é rejeição sem comparação: 347 dos 628 motivos de rejeição
  * gravados no dev eram essa mensagem copiada.
+ *
+ * Sem exame faltante ela ainda rejeita por laudo de outra pessoa, coleta antiga
+ * ou sinais vitais impossíveis (`decisao_da_ia` em `workflow_service.py`; motivo
+ * novo lá entra aqui). Lendo só os faltantes, o modal dizia "A IA aprovou" e já
+ * vinha com "Acertou" marcado para quem liberava contra o alerta (23/12/2026).
  */
 export function decisaoDaIA(r?: DocumentProcessingResult | null): DecisaoIA {
   const erro = [r?.erro, r?.error, r?.business_error?.message].find(
@@ -223,6 +228,12 @@ export function decisaoDaIA(r?: DocumentProcessingResult | null): DecisaoIA {
       motivo: `Faltou: ${juntarNomes(faltantes.map(nomeLegivel))}.`,
       faltantes,
     };
+  }
+  const v = r?.validation_result;
+  if (v?.outra_pessoa || v?.data_antiga || v?.sinais_vitais) {
+    // Documento gravado antes da correção do motivo traz a frase de liberação na frente.
+    const motivo = (r?.decisao_final ?? "").replace(/^Todos os exames.*?Liberação concedida\.\s*/, "").trim();
+    return { decisao: "rejeitado", comparou: true, motivo: motivo || "Apontou um problema no documento.", faltantes: [] };
   }
   const exigidos = textos(r?.brmed_result?.exames_obrigatorios).length;
   return {

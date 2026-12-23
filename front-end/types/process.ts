@@ -256,11 +256,16 @@ export interface DocumentProcessingResult {
   }
   tabela_comparacao?: TabelaComparacaoItem[]
   analysis_details?: AnalysisDetails
+  /** O motivo da IA em texto (`mensagem` da validação). */
+  decisao_final?: string
   validation_result?: {
     exames_faltantes: string[]
     exames_extras: string[]
     // Laudo de outra pessoa no documento: rejeitado pela IA sem exame faltante.
     outra_pessoa?: boolean
+    // Coleta 180 dias ou mais antes do ASO, e sinais vitais impossíveis na ficha: também rejeitam sem faltante.
+    data_antiga?: boolean
+    sinais_vitais?: unknown
     analysis?: string
     similarity_scores?: Record<string, number>
   }
