@@ -1082,7 +1082,7 @@ async def _processar_documento_completo_impl(
     _log_event(
         "workflow_start",
         run_id=run_id,
-        filename=arquivo.filename,
+        filename=mask_filename(arquivo.filename),
         content_type=getattr(arquivo, "content_type", None),
         exames_obrigatorios=exames_obrigatorios,
         exames_obrigatorios_count=len(exames_obrigatorios or []),
@@ -1833,7 +1833,7 @@ async def _processar_documento_completo_impl(
     _log_event(
         "workflow_completed",
         run_id=run_id,
-        filename=arquivo.filename,
+        filename=mask_filename(arquivo.filename),
         status=resposta_final.get("status"),
         elapsed_seconds=round(time.perf_counter() - start_total, 3),
     )

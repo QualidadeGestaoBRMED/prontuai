@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 router = APIRouter()
-from app.core.pii import mask_filename
+from app.core.pii import mask_filename, mask_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -351,7 +351,7 @@ async def processar_documento_completo_api(
         current_user.email,
         current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         current_user.clinic_id,
-        arquivo.filename,
+        mask_filename(arquivo.filename),
         file_size,
     )
     metrics.DOCUMENTOS_ENVIADOS.add(
@@ -511,7 +511,7 @@ async def processar_documento_stream_api(
         current_user.id,
         current_user.email,
         current_user.clinic_id,
-        arquivo.filename,
+        mask_filename(arquivo.filename),
         file_size,
     )
     metrics.DOCUMENTOS_ENVIADOS.add(
@@ -703,7 +703,7 @@ async def processar_documento_async_api(
         current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         current_user.clinic_id,
         origem,
-        arquivo.filename,
+        mask_filename(arquivo.filename),
         file_size,
     )
     # O envio do médico não é envio de clínica: fica fora da métrica de envios.
@@ -843,7 +843,7 @@ async def processar_documento_async_api(
                 logger.warning(
                     "[REQUEST-ASYNC] Upload duplicado ignorado (job=%s filename=%s)",
                     existing[1],
-                    arquivo.filename,
+                    mask_filename(arquivo.filename),
                 )
                 return {
                     "job_id": existing[1],
@@ -980,7 +980,7 @@ async def process_document_background(
             uploaded_by_user_id,
             uploaded_by_user_email,
             clinic_id,
-            filename,
+            mask_filename(filename),
         )
         await job_manager.start_job(job_id)
         do_medico = origem == ORIGEM_MEDICO
@@ -1229,7 +1229,7 @@ async def consultar_brmed_api(
                 resultado.get("error_type"),
                 "***" if cpf else None,
                 "***" if passaporte else None,
-                cnpj,
+                mask_identifier(cnpj),
                 resultado["erro"],
             )
             if resultado.get("http_status") in (400, 404):

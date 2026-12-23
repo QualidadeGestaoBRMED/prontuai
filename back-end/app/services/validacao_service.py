@@ -6,6 +6,7 @@ import logging
 import hashlib
 import hmac
 from app.core.config import settings
+from app.core.pii import mask_identifier
 from app.services import exam_catalog_source, regras_identificacao
 from tenacity import retry, wait_exponential, stop_after_attempt
 import numpy as np
@@ -427,7 +428,7 @@ async def validar_exames(cpf: str, exames_obrigatorios: List[str], exames_enviad
         _log_event(
             "comparacao_raw",
             run_id=run_id,
-            cpf=cpf,
+            cpf=mask_identifier(cpf),
             comparacao_raw=comparacao_list,
             comparacao_raw_count=len(comparacao_list or []),
         )
@@ -521,7 +522,7 @@ async def validar_exames(cpf: str, exames_obrigatorios: List[str], exames_enviad
         _log_event(
             "comparacao_corrigida",
             run_id=run_id,
-            cpf=cpf,
+            cpf=mask_identifier(cpf),
             status_counts=status_counts,
             comparacao_corrigida=comparacao_corrigida,
             comparacao_corrigida_count=len(comparacao_corrigida or []),

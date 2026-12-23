@@ -5,6 +5,7 @@ import logging
 import time
 import httpx
 from app.core.config import settings
+from app.core.pii import mask_identifier
 from app.core import metrics
 from app.staging import pedidos_guardados
 
@@ -184,7 +185,7 @@ async def consultar_exames_prontuai_api(
             elapsed,
             "***" if cpf_norm else None,
             "***" if passaporte_norm else None,
-            cnpj_norm,
+            mask_identifier(cnpj_norm),
             exc,
         )
         return {"erro": f"Falha de comunicação com API externa: {exc}", "error_type": "technical", "source": "prontuai_api", "http_status": None}
@@ -194,7 +195,7 @@ async def consultar_exames_prontuai_api(
         "[PRONTUAI-API] request.done source=prontuai_api status=%s elapsed=%.3fs cnpj=%s has_cpf=%s has_passport=%s",
         response.status_code,
         elapsed,
-        cnpj_norm,
+        mask_identifier(cnpj_norm),
         bool(cpf_norm),
         bool(passaporte_norm),
     )
