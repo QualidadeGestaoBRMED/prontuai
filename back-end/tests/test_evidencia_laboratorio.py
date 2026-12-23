@@ -137,50 +137,79 @@ def test_anotar_comparativo():
     assert [i["status"] for i in comparativo] == ["encontrado"] * 4 + ["faltante"]
 
 
-def test_so_lista_troca_a_justificativa_e_guarda_a_da_comparacao():
-    frase = "'URÉIA' foi encontrado na lista de exames recebidos."
-    comparativo = [{"exame": "URÉIA", "status": "encontrado", "justificativa": frase}]
-    ev.anotar_comparativo(comparativo, LISTA_ASO)
+def _so_na_lista(exame, md=None):
+    comparativo = [{"exame": exame, "status": "encontrado", "justificativa": "foi encontrado na lista de exames recebidos."}]
+    assert ev.anotar_comparativo(comparativo, md or LISTA_ASO) == [exame]
+    return comparativo
+
+
+def test_exame_pedido_so_na_lista_vira_faltante():
+    comparativo = _so_na_lista("URÉIA")
+    assert ev.resolver_so_lista(comparativo, lambda _e: True) == (["URÉIA"], [])
     ureia = comparativo[0]
-    assert ureia["justificativa"] == ev.JUSTIFICATIVA_SO_LISTA
-    assert ureia["justificativa_comparacao"] == frase
-    # Anotar de novo não perde a frase original.
-    ev.anotar_comparativo(comparativo, LISTA_ASO)
-    assert ureia["justificativa_comparacao"] == frase
+    assert ureia["status"] == "faltante" and ureia["justificativa"] == ev.JUSTIFICATIVA_SO_LISTA
+    assert ureia["ajuste"] == {"regra": "exigir_laudo", "tipo": "LABORATORIO", "antes": "encontrado"}
+    assert "evidencia" not in ureia and "linha_origem" not in ureia
 
 
-def test_com_resultado_mantem_a_justificativa():
-    frase = "'CREATININA' foi encontrado na lista de exames recebidos."
-    comparativo = [{"exame": "CREATININA", "status": "encontrado", "justificativa": frase}]
-    ev.anotar_comparativo(comparativo, SEPARACAO + "CREATININA 0,9 mg/dL\n")
-    assert comparativo[0]["justificativa"] == frase
-    assert "justificativa_comparacao" not in comparativo[0]
+def test_exame_que_o_brnet_nao_pediu_sai_da_comparacao():
+    # Ficha de recepção com todos os exames impressos, de quem só fez o clínico.
+    comparativo = [{"exame": "CLÍNICO OCUPACIONAL", "status": "encontrado"}] + _so_na_lista(
+        "HEMOGRAMA", "Exame Clinico\nTeste de Ishihara\nHemograma\n## TGO\nAudiometria\n")
+    assert ev.resolver_so_lista(comparativo, lambda e: e != "HEMOGRAMA") == ([], ["HEMOGRAMA"])
+    assert [i["exame"] for i in comparativo] == ["CLÍNICO OCUPACIONAL"]
+
+
+def test_prova_pelo_conteudo_mantem_o_exame():
+    comparativo = _so_na_lista("URÉIA")
+    assert ev.resolver_so_lista(comparativo, lambda _e: True, lambda _e: "laudo com resultado") == ([], [])
+    assert comparativo[0]["status"] == "encontrado" and comparativo[0]["evidencia"] == "com_resultado"
+
+
+def test_foi_pedido_pelo_nome_e_sem_lista_nao_nega():
+    from app.services import validacao_service as vs
+
+    assert vs.foi_pedido("Uréia", ["URÉIA", "CLÍNICO OCUPACIONAL"])
+    assert not vs.foi_pedido("HEMOGRAMA", ["CLÍNICO OCUPACIONAL"])
+    assert vs.foi_pedido("HEMOGRAMA", [])
+
+
+@pytest.mark.parametrize("resultado", [
+    "Inferior a 50 \u03bcg/g de creatinina", "224,18 \u00b5g/g de creatinina", "Indetectável", "Não detectado",
+    "0,4 mg/L", "INDETECTAVEL mcg/L",
+])
+def test_formatos_de_resultado_de_indicador_biologico(resultado):
+    assert ev.avaliar(f"ÁCIDO MANDÉLICO\n{resultado}\n", "ÁCIDO MANDÉLICO")[0] == ev.COM_RESULTADO
 
 
 # ---------------------------------------------------------------------------
-# Integração no workflow: grava o selo, limita a confiança, não muda status.
+# Integração no workflow: exame pedido e só listado vira faltante; o não pedido sai.
 # ---------------------------------------------------------------------------
 
 
-def test_workflow_grava_selo_sem_mudar_status(monkeypatch):
+@pytest.mark.parametrize("pedidos, tabela_final, faltantes", [
+    (["URÉIA", "CLÍNICO OCUPACIONAL"], [("URÉIA", "faltante"), ("CLÍNICO OCUPACIONAL", "encontrado")], ["URÉIA"]),
+    (["CLÍNICO OCUPACIONAL"], [("CLÍNICO OCUPACIONAL", "encontrado")], []),
+])
+def test_workflow_exame_so_listado(monkeypatch, pedidos, tabela_final, faltantes):
     from app.services import workflow_service as ws
 
     markdown = LISTA_ASO
-    brnet = ["URÉIA", "CLÍNICO OCUPACIONAL"]
+    comparados = ["URÉIA", "CLÍNICO OCUPACIONAL"]
 
     async def ocr_falso(arquivo, progress_hook=None, reordenar_paginas=False):
-        return {"cpf": "52998224725", "exames": brnet, "markdown_content": markdown, "patient_name": None}
+        return {"cpf": "52998224725", "exames": comparados, "markdown_content": markdown, "patient_name": None}
 
     async def brmed_falso(cpf=None, passaporte=None, cnpj=None):
-        return {"cpf_processado": cpf, "exames": brnet, "nome": "FULANO FICTICIO", "source": "teste"}
+        return {"cpf_processado": cpf, "exames": pedidos, "nome": "FULANO FICTICIO", "source": "teste"}
 
     async def validar_falso(cpf, exames_obrigatorios, exames_enviados, exames_brnet, run_id=None):
         return {
             "status_liberado": True,
             "mensagem": "Todos os exames obrigatórios foram enviados. Liberação concedida.",
             "exames_faltantes": [],
-            "exames_presentes": list(brnet),
-            "exames_comparativo": [{"exame": e, "status": "encontrado"} for e in brnet],
+            "exames_presentes": list(comparados),
+            "exames_comparativo": [{"exame": e, "status": "encontrado"} for e in comparados],
         }
 
     monkeypatch.setattr(ws.ocr_service, "ocr_pipeline", ocr_falso)
@@ -198,17 +227,12 @@ def test_workflow_grava_selo_sem_mudar_status(monkeypatch):
 
     resultado = asyncio.run(ws._processar_documento_completo_impl(Arquivo(), []))
 
-    tabela = resultado["tabela_comparacao"]
-    assert [i["status"] for i in tabela] == ["encontrado", "encontrado"]
-    assert tabela[0]["evidencia"] == "so_lista"
-    assert tabela[0]["linha_origem"] == "## URÉIA 15/10/2026"
-    assert "evidencia" not in tabela[1] and tabela[1]["linha_origem"]
-    detalhes = resultado["confidence_details"]
-    assert detalhes["exames_so_lista"] == ["URÉIA"]
-    assert detalhes["score"] <= ws.TETO_CONFIANCA_SO_LISTA
+    assert [(i["exame"], i["status"]) for i in resultado["tabela_comparacao"]] == tabela_final
     assert resultado["status"] == "success"
-    assert resultado["validation_result"]["exames_faltantes"] == []
-    assert resultado["decisao_final"].startswith("Todos os exames")
+    assert resultado["validation_result"]["exames_faltantes"] == faltantes
+    assert ws.decisao_da_ia(resultado) == ("pending" if faltantes else "validated")
+    assert resultado["decisao_final"].startswith("Faltam exames" if faltantes else "Todos os exames")
+    assert "exames_so_lista" not in resultado["confidence_details"]
 
 
 # ── extra com o mesmo resultado de um exame pedido (15/12/2026) ───────────────
@@ -242,7 +266,7 @@ def test_extra_com_resultado_proprio_fica():
     assert len(comparativo) == 2
 
 
-# --- O valor lido no laudo tira o selo (22/12/2026) ---------------------------
+# --- O valor lido no laudo prova o exame (22/12/2026) ---------------------------
 
 def test_tsh_com_o_valor_antes_da_sigla_nao_fica_so_na_lista():
     # DASA: "Hormônio Tireoestimulante" / valor / faixa / "Ultrassensível (TSH)".
@@ -251,15 +275,15 @@ def test_tsh_com_o_valor_antes_da_sigla_nao_fica_so_na_lista():
         "## 0,40 a 4,30 µUI/mL\nUltrassensível (TSH)\n(Material:Soro)\n")
     item = _item("TSH", "encontrado", justificativa="ok")
     assert ev.anotar_comparativo([item], markdown) == ["TSH"]
-    assert ev.tirar_selo_com_valor_lido([item], markdown) == ["TSH"]
-    assert item["evidencia"] == "com_resultado" and "justificativa_comparacao" not in item and item["justificativa"] == "ok"
+    assert ev.reconhecer_pelo_valor_lido([item], markdown) == ["TSH"]
+    assert item["evidencia"] == "com_resultado" and item["justificativa"] == "ok"
 
 
 def test_eritrocitos_soltos_nao_provam_o_hemograma():
     markdown = "HEMOGRAMA COMPLETO 01/12/2026\n" + "Texto do ASO sem resultado algum.\n" * 12 + "Eritrócitos\n6,9\n"
     item = _item("HEMOGRAMA COMPLETO", "encontrado")
     assert ev.anotar_comparativo([item], markdown) == ["HEMOGRAMA COMPLETO"]
-    assert ev.tirar_selo_com_valor_lido([item], markdown) == [] and item["evidencia"] == "so_lista"
+    assert ev.reconhecer_pelo_valor_lido([item], markdown) == [] and item["evidencia"] == "so_lista"
 
 
 def test_exame_em_andamento_nao_usa_o_resultado_do_seguinte():

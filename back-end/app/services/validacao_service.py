@@ -265,6 +265,12 @@ def _pedido_equivalente(exame: str, brnet_norm_list: List[tuple]) -> Optional[st
             return exame_brnet
     return None
 
+def foi_pedido(exame: str, exames_brnet: List[str]) -> bool:
+    """O BRNET pediu `exame`, com este nome ou com outro do mesmo exame. Sem a lista do BRNET, não dá para negar."""
+    pedidos = [(e, _normalizar_exame(e)) for e in exames_brnet or []]
+    return not pedidos or _pedido_equivalente(exame, pedidos) is not None
+
+
 async def comparar_exames_com_rag(exames_ocr: list[str], exames_brnet: list[str]) -> Dict[str, Any]:
     """
     Compara listas de exames usando o índice de similaridade e, se necessário, LLM para desempate.

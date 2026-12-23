@@ -43,9 +43,6 @@ MAX_SIMILARITY_TERM_LENGTH = 180
 # como alta — o documento continua seguindo o fluxo normal, só deixa de parecer
 # certo. Ver `_paginas_insuficientes`.
 TETO_CONFIANCA_POUCAS_PAGINAS = 70
-# Teto da confiança quando algum exame de laboratório dado como encontrado só
-# aparece na lista do ASO, sem resultado perto do nome. Ver `evidencia_laboratorio`.
-TETO_CONFIANCA_SO_LISTA = 70
 MAX_SIMILARS_PER_ENTRY = 40
 
 
@@ -451,6 +448,20 @@ def _rejeitar_com_motivo(resultado_validacao: dict, motivo: str) -> None:
         mensagem = (resultado_validacao.get("mensagem") or "").strip()
         resultado_validacao["mensagem"] = f"{mensagem} {motivo}".strip()
     resultado_validacao["status_liberado"] = False
+
+
+def _refazer_veredito(resultado_validacao: dict) -> None:
+    """Faltantes, presentes, liberação e mensagem a partir do comparativo já ajustado."""
+    comparativo = resultado_validacao.get("exames_comparativo", [])
+    faltantes = [e["exame"] for e in comparativo if e.get("status") == "faltante"]
+    resultado_validacao["exames_faltantes"] = faltantes
+    resultado_validacao["exames_presentes"] = [e["exame"] for e in comparativo if e.get("status") == "encontrado"]
+    resultado_validacao["status_liberado"] = not faltantes
+    resultado_validacao["mensagem"] = (
+        f"Faltam exames obrigatórios: {', '.join(faltantes)}"
+        if faltantes
+        else "Todos os exames obrigatórios foram enviados. Liberação concedida."
+    )
 
 
 KIT_VIX_FALTANTE = "KIT VIX (ASO VIXPAR E FICHA CLÍNICA)"
@@ -1463,46 +1474,37 @@ async def _processar_documento_completo_impl(
             exigir_laudo=settings.LAUDO_EXIGIR_EVIDENCIA,
         )
         if mudancas_laudo:
-            faltantes_laudo = [e["exame"] for e in comparativo_laudo if e.get("status") == "faltante"]
-            resultado_validacao["exames_faltantes"] = faltantes_laudo
-            resultado_validacao["exames_presentes"] = [e["exame"] for e in comparativo_laudo if e.get("status") == "encontrado"]
-            resultado_validacao["status_liberado"] = not faltantes_laudo
-            resultado_validacao["mensagem"] = (
-                f"Faltam exames obrigatórios: {', '.join(faltantes_laudo)}"
-                if faltantes_laudo
-                else "Todos os exames obrigatórios foram enviados. Liberação concedida."
-            )
+            _refazer_veredito(resultado_validacao)
             _log_event("laudo_evidencia", run_id=run_id, mudancas=mudancas_laudo)
 
-    # Selo de evidência por exame encontrado: laboratório cujo nome só está na lista
-    # do ASO, sem resultado perto, sai "so_lista". NÃO muda status, faltantes nem
-    # validation_status — só grava no item e limita a confiança mais abaixo.
-    exames_so_lista: list[str] = []
+    # Laboratório cujo nome só está na lista do ASO, sem resultado no PDF: o exame
+    # pedido vira faltante e o que o BRNET não pediu sai da comparação (23/12/2026).
     if not resultado_validacao.get("erro") and evidencia_laboratorio.HABILITADA:
+        comparativo_lab = resultado_validacao.get("exames_comparativo", [])
+        markdown_busca = f" {_normalizar_busca(markdown_content or '')} "
         try:
-            exames_so_lista = evidencia_laboratorio.anotar_comparativo(
-                resultado_validacao.get("exames_comparativo", []),
-                markdown_content or "",
-                exam_catalog_source.sinonimos_de,
+            so_lista = evidencia_laboratorio.anotar_comparativo(
+                comparativo_lab, markdown_content or "", exam_catalog_source.sinonimos_de
             )
-            com_valor = evidencia_laboratorio.tirar_selo_com_valor_lido(
-                resultado_validacao.get("exames_comparativo", []), markdown_content or ""
-            )
-            exames_so_lista = [e for e in exames_so_lista if e not in com_valor]
+            if so_lista:
+                evidencia_laboratorio.reconhecer_pelo_valor_lido(comparativo_lab, markdown_content or "")
+                faltantes_lab, descartados_lab = evidencia_laboratorio.resolver_so_lista(
+                    comparativo_lab,
+                    lambda exame: validacao_service.foi_pedido(exame, exames_brnet),
+                    lambda exame: laudo_evidencia.evidencia_de_faltante(_normalizar_busca(exame), markdown_busca),
+                )
+                if faltantes_lab or descartados_lab:
+                    _refazer_veredito(resultado_validacao)
+                    # Só nomes de exame: a linha de origem pode ter dado do paciente.
+                    _log_event("exames_so_lista", run_id=run_id, faltantes=faltantes_lab, descartados=descartados_lab)
             extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
-                resultado_validacao.get("exames_comparativo", []),
-                markdown_content or "",
-                exam_catalog_source.sinonimos_de,
+                comparativo_lab, markdown_content or "", exam_catalog_source.sinonimos_de
             )
             if extras_repetidos:
                 _log_event("extras_mesmo_resultado", run_id=run_id, descartados=extras_repetidos)
         except Exception as e:
-            # Selo é informativo: falha aqui não pode derrubar a validação.
+            # Falha aqui não pode derrubar a validação: fica o veredito da comparação.
             logger.warning(f"[WORKFLOW] Evidência de laboratório falhou: {type(e).__name__}: {e}")
-            exames_so_lista = []
-        if exames_so_lista:
-            # Só nomes de exame: a linha de origem pode ter dado do paciente.
-            _log_event("exames_so_lista", run_id=run_id, quantos=len(exames_so_lista), exames=exames_so_lista)
 
     # Coleta muito anterior ao ASO: aviso no exame e rejeição pela IA (STC-991).
     # Não muda faltantes nem confiança. Ver `data_exame`.
@@ -1701,8 +1703,6 @@ async def _processar_documento_completo_impl(
     poucas_paginas = _paginas_insuficientes(paginas_documento, len(exames_brnet or []))
     if poucas_paginas:
         confiabilidade_score = min(confiabilidade_score, TETO_CONFIANCA_POUCAS_PAGINAS)
-    if exames_so_lista:
-        confiabilidade_score = min(confiabilidade_score, TETO_CONFIANCA_SO_LISTA)
 
     confidence_details = {
         "score": confiabilidade_score,
@@ -1718,8 +1718,6 @@ async def _processar_documento_completo_impl(
         confidence_details["kit_vix_ausente"] = True
     if sinais_impossiveis:
         confidence_details["sinais_vitais_impossiveis"] = True
-    if exames_so_lista:
-        confidence_details["exames_so_lista"] = exames_so_lista
     if exames_data_antiga:
         confidence_details["exames_data_antiga"] = exames_data_antiga
     if poucas_paginas:

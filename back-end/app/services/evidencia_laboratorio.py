@@ -15,9 +15,10 @@ APAGAR as datas da janela, e devolve:
   "so_lista"       o nome aparece, mas nenhuma ocorrência tem resultado;
   None             o nome nem aparece no texto: a regra não opina.
 
-É só um selo. Não muda status, faltantes nem validation_status: o chamador grava
-a evidência no item e limita a confiança. Não chama API e não envia dado a
-ninguém; roda sobre o markdown local.
+O exame pedido que fica "so_lista" vira faltante ("Não encontrado" na tela), e o que
+o BRNET nem pediu sai da comparação: ver `resolver_so_lista`. Até 23/12/2026 era só um
+selo ("Só na lista do ASO"), que avisava o revisor sem mudar a decisão. Não chama API e
+não envia dado a ninguém; roda sobre o markdown local.
 
 Medido por replay no texto gravado da cópia de produção de 22/10/2026, contra o
 modal de feedback: pega 7 de 7 exames de laboratório que o revisor marcou "Não
@@ -40,10 +41,10 @@ HABILITADA = os.getenv("EVIDENCIA_LABORATORIO", "true").strip().lower() not in (
 
 SO_LISTA = "so_lista"
 COM_RESULTADO = "com_resultado"
-# Justificativa do item "so_lista", no lugar da frase da comparação.
+# Justificativa do exame pedido que só está na lista, no lugar da frase da comparação.
 JUSTIFICATIVA_SO_LISTA = (
-    "O nome do exame só aparece na lista de procedimentos do ASO; nenhum resultado "
-    "foi encontrado no PDF. Confira se o laudo foi anexado."
+    "O nome do exame só aparece na lista de procedimentos do ASO ou da guia; nenhum "
+    "resultado foi encontrado no PDF."
 )
 
 # Caracteres do texto normalizado olhados depois de cada ocorrência do nome. O
@@ -228,11 +229,6 @@ def anotar_comparativo(
             item["linha_origem"] = linha
             if evidencia == SO_LISTA:
                 so_lista.append(exame)
-                # A justificativa da comparação dizia "foi encontrado", o que
-                # contradiz o que a tela mostra. A frase dela fica guardada à
-                # parte, uma vez só, para a anotação poder rodar de novo.
-                item.setdefault("justificativa_comparacao", item.get("justificativa"))
-                item["justificativa"] = JUSTIFICATIVA_SO_LISTA
         else:
             linha = linha_de_origem(doc, termos)
             if linha is not None:
@@ -240,32 +236,69 @@ def anotar_comparativo(
     return so_lista
 
 
-def tirar_selo_com_valor_lido(comparativo: list[dict[str, Any]], markdown: str) -> list[str]:
+def reconhecer_pelo_valor_lido(comparativo: list[dict[str, Any]], markdown: str) -> list[str]:
     """
-    Tira o "so_lista" do exame com o valor lido no laudo pelo leitor da coluna Normalidade, no próprio dict. Devolve os
+    Troca o "so_lista" por "com_resultado" no exame com o valor lido no laudo pelo leitor da coluna Normalidade. Devolve os
     exames. Roda depois de `anotar_comparativo`.
 
     O laudo imprime o analito com um nome que a busca não conhece ("Hormônio Tireoestimulante" / "1,11" / "Ultrassensível
-    (TSH)"): o selo dizia "Só na lista do ASO" e o clique no valor abria o laudo (436 de 829 selos de 01/11 a
-    22/12/2026; dos 33 exames com selo que o revisor marcou como ausentes, só 1 perde o selo, e o laudo dele está no
-    PDF). Exame de vários parâmetros precisa de um terço deles: um "Eritrócitos" solto é da urina, não o hemograma.
+    (TSH)"): era o caso de 436 de 829 exames "so_lista" de 01/11 a 22/12/2026; dos 33 que o revisor marcou como
+    ausentes, só 1 sai daqui, e o laudo dele está no PDF. Exame de vários parâmetros precisa de um terço deles: um "Eritrócitos" solto é da urina, não o hemograma.
     """
-    selados = [i for i in comparativo if i.get("evidencia") == SO_LISTA and i.get("exame")]
-    if not selados:
+    pendentes = [i for i in comparativo if i.get("evidencia") == SO_LISTA and i.get("exame")]
+    if not pendentes:
         return []
-    # Import aqui: o leitor de laboratório é pesado e só entra quando algum exame ficou com o selo.
+    # Import aqui: o leitor de laboratório é pesado e só entra quando algum exame ficou só na lista.
     from app.services import normalidade_exames
 
     lidos = set()
-    for item in normalidade_exames.avaliar_documento(markdown or "", selados):
+    for item in normalidade_exames.avaliar_documento(markdown or "", pendentes):
         com_valor = sum(1 for p in item["parametros"] if p["situacao"] != normalidade_exames.SEM_RESULTADO)
         if com_valor and com_valor * 3 >= len(item["parametros"]):
             lidos.add(item["exame"])
-    for item in selados:
+    for item in pendentes:
         if item["exame"] in lidos:
             item["evidencia"] = COM_RESULTADO
-            item["justificativa"] = item.pop("justificativa_comparacao", item.get("justificativa"))
     return sorted(lidos)
+
+
+def resolver_so_lista(
+    comparativo: list[dict[str, Any]],
+    foi_pedido: Callable[[str], bool],
+    prova_pelo_conteudo: Callable[[str], Optional[str]] = lambda _exame: None,
+) -> tuple[list[str], list[str]]:
+    """
+    Decide o exame que ficou "so_lista", no lugar. Devolve (faltantes, descartados). Roda depois de `anotar_comparativo` e
+    `reconhecer_pelo_valor_lido`.
+
+    Pedido pelo BRNET: vira faltante, como na exigência de laudo (`laudo_evidencia`). Não pedido: sai da comparação — a
+    comparação dava como "encontrado" o hemograma impresso na ficha de recepção de quem só fez o clínico (22 documentos
+    de 01/11 a 23/12/2026, todos aprovados pelo revisor), e virar faltante seria cobrar exame que ninguém pediu.
+    `prova_pelo_conteudo` é a mesma prova que recupera faltante pelo catálogo: com ela, o exame segue encontrado.
+    """
+    faltantes: list[str] = []
+    descartados: list[str] = []
+    ficam: list[dict[str, Any]] = []
+    for item in comparativo:
+        if item.get("evidencia") != SO_LISTA:
+            ficam.append(item)
+            continue
+        exame = item["exame"]
+        if prova_pelo_conteudo(exame):
+            item["evidencia"] = COM_RESULTADO
+        elif not foi_pedido(exame):
+            descartados.append(exame)
+            continue
+        else:
+            item.pop("evidencia")
+            item.pop("linha_origem", None)
+            item["status"] = "faltante"
+            item["justificativa"] = JUSTIFICATIVA_SO_LISTA
+            item["ajuste"] = {"regra": "exigir_laudo", "tipo": "LABORATORIO", "antes": "encontrado"}
+            faltantes.append(exame)
+        ficam.append(item)
+    comparativo[:] = ficam
+    return faltantes, descartados
 
 
 def descartar_extras_do_mesmo_resultado(
