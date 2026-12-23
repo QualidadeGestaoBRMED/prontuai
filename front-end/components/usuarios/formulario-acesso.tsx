@@ -11,15 +11,15 @@
  *     padrão; só o Administrador muda). O cargo Visualizador saiu;
  *   - clínica credenciada: só Enviador, com a clínica vinculada.
  * E-mail BR MED pode ser clínica. E-mail de fora pode ser equipe interna (visita
- * de cliente interessado), mas só com a confirmação explícita, que o servidor
- * também exige (`confirmar_acesso_interno`).
+ * de cliente interessado): escolher "Equipe interna" é a confirmação que o servidor
+ * exige (`confirmar_acesso_interno`), sem aviso nem checkbox (23/12/2026).
  *
  * Por quê: de 19/10 a 17/12/2026 a tela somava cargos e abria com Checador
  * marcado. Quem cadastrava uma clínica marcava Enviador e o Checador ficava, e
  * quatro contas de clínica passaram a ler documentos de todas as clínicas sem
  * ninguém ter decidido isso.
  */
-import { Building2, Check, CircleCheck, EyeOff, Info, KeyRound, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Building2, Check, CircleCheck, EyeOff, Info, KeyRound, ShieldCheck } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -179,8 +179,6 @@ export function FormularioAcesso({
   tipoSugerido,
   tipo,
   onTipo,
-  confirmadoExterno,
-  onConfirmadoExterno,
   cargo,
   onCargo,
   cargosPermitidos,
@@ -198,9 +196,6 @@ export function FormularioAcesso({
   /** O tipo escolhido; começa no sugerido. */
   tipo: TipoConta | null;
   onTipo: (tipo: TipoConta) => void;
-  /** E-mail de fora como equipe interna: o checkbox de confirmação. */
-  confirmadoExterno: boolean;
-  onConfirmadoExterno: (v: boolean) => void;
   cargo: UserRole | null;
   onCargo: (cargo: UserRole) => void;
   /** Cargos internos que quem está editando pode atribuir. */
@@ -218,7 +213,6 @@ export function FormularioAcesso({
   cargosAtuais?: UserRole[];
 }) {
   const somados = (cargosAtuais?.length ?? 0) > 1;
-  const externoComoInterno = tipoSugerido === "clinica" && tipo === "interna";
   const internoComoClinica = tipoSugerido === "interna" && tipo === "clinica";
   // O MANAGER só atribui Checador: sem cargo interno possível, o e-mail de fora não vira equipe.
   const podeEquipe = cargosPermitidos.length > 0;
@@ -247,26 +241,6 @@ export function FormularioAcesso({
           />
         </div>
 
-        {externoComoInterno && (
-          <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-xs text-red-800">
-              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="font-semibold">E-mail de fora da BR MED como equipe interna</div>
-                Com cargo interno, esta conta vê documentos de pacientes de todas as clínicas. Use só quando for
-                intencional (ex.: visita de cliente interessado) e desative a conta quando acabar.
-              </div>
-            </div>
-            <label htmlFor="confirmar-externo" className="mt-2.5 flex cursor-pointer items-center gap-2 pl-6 text-xs font-medium text-red-900">
-              <Checkbox
-                id="confirmar-externo"
-                checked={confirmadoExterno}
-                onCheckedChange={(v) => onConfirmadoExterno(v === true)}
-              />
-              Confirmo o acesso de equipe interna para este e-mail
-            </label>
-          </div>
-        )}
         {internoComoClinica && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
             <Info className="h-3.5 w-3.5 shrink-0" />
