@@ -3,6 +3,9 @@ services:
     image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
     container_name: prontuai-backend-stg
     restart: unless-stopped
+    # O entrypoint deixa as requisições em curso (um PDF subindo) terminarem: até
+    # 20 s no nginx e 30 s no gunicorn. Com os 10 s padrão o Docker as cortava.
+    stop_grace_period: 60s
     env_file:
       - .env
     ports:

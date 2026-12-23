@@ -30,6 +30,13 @@ echo "Serviços iniciados - Nginx (PID: $NGINX_PID) e Gunicorn (PID: $GUNICORN_P
 # Função para lidar com sinais de término
 cleanup() {
     echo "Encerrando serviços..."
+    # Primeiro o nginx, com QUIT: para de aceitar e termina o que já está subindo.
+    # Com os dois parando juntos, um PDF pela metade perdia o gunicorn e dava 502.
+    kill -QUIT $NGINX_PID 2>/dev/null || true
+    for _ in $(seq 1 40); do
+        kill -0 $NGINX_PID 2>/dev/null || break
+        sleep 0.5
+    done
     kill -TERM $GUNICORN_PID 2>/dev/null || true
     kill -TERM $NGINX_PID 2>/dev/null || true
     wait $GUNICORN_PID 2>/dev/null || true
