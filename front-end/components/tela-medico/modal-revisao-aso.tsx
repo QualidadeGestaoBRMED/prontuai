@@ -1,5 +1,6 @@
 "use client"
 
+import { usePermissions } from "@/hooks/usePermissions"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ChevronLeftIcon, ChevronRightIcon, Loader2 } from "lucide-react"
 import { useNormalidade, type EstadoNormalidade } from "@/components/comparacao-detalhada"
@@ -50,6 +51,8 @@ type Sugestao = Pick<
   acao_obrigatoria: AcaoObrigatoria | null
   /** A referência da empresa ao lado da faixa do laudo; null no Protocolo BR MED. */
   referencias_cliente: ReferenciasCliente | null
+  /** Auditor (STC-1374) num documento sem cálculo guardado: a abertura dele não calcula. */
+  nao_calculada?: boolean
 }
 
 interface Particularidade {
@@ -185,6 +188,15 @@ function useCondutaSugerida(documentoId: string | null): Sugestao | null {
         if (!resposta.ok) throw new Error(String(resposta.status))
         const dados = await resposta.json()
         if (!ativo) return
+        // Só o Auditor recebe isto na abertura. Fora do cache: na próxima, o cálculo já pode existir.
+        if (dados?.guardado === false) {
+          setSugestao({
+            ...SEM_SUGESTAO_CARREGADA,
+            nao_calculada: true,
+            decisao_registrada: dados.decisao_registrada?.situacao_aso ?? null,
+          })
+          return
+        }
         const atual = paraSugestao(dados)
         condutasJaCarregadas.set(documentoId, atual)
         setSugestao(atual)
@@ -357,6 +369,9 @@ export function ModalRevisaoAso({
     }
   }, [documento, normalidade, localizacoes.porExame, sugestao])
 
+  // Auditor (STC-1374): abre a revisão do ASO sem registrar a decisão.
+  const { somenteLeitura } = usePermissions()
+
   /** Grava a decisão no back-end (trilha de auditoria) antes de marcar como registrada. */
   const registrar = async (decisao: DecisaoMedico): Promise<boolean> => {
     if (!documento) return false
@@ -391,7 +406,9 @@ export function ModalRevisaoAso({
             posicaoNaLista={entreDocumentos ? `${entreDocumentos.posicao} de ${entreDocumentos.total}` : undefined}
             condutaCarregando={condutaCarregando}
             condutaFalhou={sugestaoCarregada === SEM_SUGESTAO_CARREGADA}
+            condutaNaoCalculada={!!sugestaoCarregada?.nao_calculada}
             onRegistrar={registrar}
+            somenteLeitura={somenteLeitura}
             onDocumentoAberto={setDocumentoAberto}
           />
         ) : (

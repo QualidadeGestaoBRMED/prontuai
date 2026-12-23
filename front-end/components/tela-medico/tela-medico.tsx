@@ -301,10 +301,14 @@ interface TelaMedicoProps {
   condutaCarregando?: boolean
   /** A sugestão não veio (rota ou modelo fora do ar): os exames ficam com a referência do laudo e um aviso. */
   condutaFalhou?: boolean
+  /** Auditor (STC-1374) num documento sem cálculo guardado: a abertura dele não chama o modelo. */
+  condutaNaoCalculada?: boolean
   /** "3 de 12": o documento na lista, quando a revisão tem setas para o anterior e o próximo. */
   posicaoNaLista?: string
   /** Grava a decisão; `false` (ou erro) mantém a tela sem o selo "Registrado" e avisa. */
   onRegistrar?: (decisao: DecisaoMedico) => Promise<boolean> | boolean | void
+  /** Auditor (STC-1374): vê a sugestão e a ficha, mas não registra a decisão. */
+  somenteLeitura?: boolean
   /** Avisa quando o documento abre ou fecha: a tela alarga, e as setas de fora acompanham a borda. */
   onDocumentoAberto?: (aberto: boolean) => void
 }
@@ -342,9 +346,11 @@ export function TelaMedico({
   decisaoRegistrada = null,
   condutaCarregando = false,
   condutaFalhou = false,
+  condutaNaoCalculada = false,
   posicaoNaLista,
   onRegistrar,
   onDocumentoAberto,
+  somenteLeitura = false,
 }: TelaMedicoProps) {
   const ctx = analise.contexto
   const sug = analise.conduta_sugerida
@@ -762,7 +768,8 @@ export function TelaMedico({
     // O clique no exame: fechado → alterados (ou todos, sem alterado) → todos.
     const avancar = () =>
       mudarNivel(id, nivel === "fechada" && n?.parametros?.some((par) => lido(par) && alterado(par)) ? "alterados" : "todos")
-    const fix = n ? (
+    // O Auditor (STC-1374) não corrige leitura.
+    const fix = n && !somenteLeitura ? (
       <div className="fix" id={`fix-${id}`}>
         {fixAbertos[id] ? (
           <>
@@ -992,7 +999,9 @@ export function TelaMedico({
   )
   const pedeJustificativa = !!exigencia && !!escolha && escolha !== exigencia.situacao_aso
   const semJustificativa = pedeJustificativa && !obs.trim()
-  const footHint = condutaCarregando
+  const footHint = somenteLeitura
+    ? "Somente leitura: seu cargo vê a conduta, mas não registra a decisão."
+    : condutaCarregando
     ? "Aguarde a sugestão do ProntuAI para registrar."
     : !escolha
     ? "Escolha uma conduta para registrar."
@@ -1102,12 +1111,14 @@ export function TelaMedico({
                   <EsqueletoPontos />
                 ) : (
                 <>
-                {(condutaCarregando || condutaFalhou) && (
+                {(condutaCarregando || condutaFalhou || condutaNaoCalculada) && (
                   <p className="aviso-regras" role="status">
                     <Icone nome="alert" />
                     {condutaCarregando
                       ? "As regras do cliente ainda estão sendo calculadas. Por enquanto, referências do laudo."
-                      : "Regras do cliente indisponíveis. Referências do laudo."}
+                      : condutaNaoCalculada
+                        ? "As regras do cliente ainda não foram calculadas. Referências do laudo."
+                        : "Regras do cliente indisponíveis. Referências do laudo."}
                   </p>
                 )}
                 {acionam.length > 0 && (
@@ -1357,6 +1368,11 @@ export function TelaMedico({
                         </>
                       )}
                     </>
+                  ) : condutaNaoCalculada ? (
+                    <>
+                      <div className="sugg-val none">Ainda não calculada</div>
+                      <p className="sugg-expl">A sugestão aparece aqui depois que o ProntuAI a calcular para este documento.</p>
+                    </>
                   ) : (
                     <>
                       <div className="sugg-val none">Revisão necessária</div>
@@ -1439,9 +1455,9 @@ export function TelaMedico({
                 <button
                   className="submit"
                   type="button"
-                  disabled={!escolha || enviando || semJustificativa || condutaCarregando}
+                  disabled={somenteLeitura || !escolha || enviando || semJustificativa || condutaCarregando}
                   onClick={async () => {
-                    if (!escolha || enviando || semJustificativa || condutaCarregando) return
+                    if (somenteLeitura || !escolha || enviando || semJustificativa || condutaCarregando) return
                     const agora = agoraIso()
                     setDecididoEm(agora)
                     setEnviando(true)
