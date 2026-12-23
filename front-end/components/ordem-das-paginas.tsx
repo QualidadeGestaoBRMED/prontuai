@@ -68,6 +68,17 @@ function Miniatura({ documento, numero }: { documento: PDFDocumentProxy; numero:
   return <canvas ref={canvas} className="block w-full bg-white" style={{ width: LARGURA_MINIATURA }} />
 }
 
+/** Aparece nas duas abas: é na do documento que o clique no exame cairia na página errada. */
+export function AvisoOrdemNaoAplicada({ reordenacao }: { reordenacao?: ReordenacaoPaginas | null }) {
+  if (reordenacao?.arquivo_reordenado !== false) return null
+  return (
+    <div className="mb-2 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+      <TriangleAlertIcon className="size-4 shrink-0" />
+      O PDF não pôde ser regravado na ordem nova: o destaque dos exames pode cair na página errada.
+    </div>
+  )
+}
+
 export function OrdemDasPaginas({
   arquivo,
   reordenacao,
@@ -153,13 +164,6 @@ export function OrdemDasPaginas({
           ))}
         </div>
       </div>
-
-      {reordenacao.arquivo_reordenado === false && (
-        <div className="flex items-center gap-2 border-b bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <TriangleAlertIcon className="size-4 shrink-0" />
-          O PDF não pôde ser regravado na ordem nova: o destaque dos exames pode cair na página errada.
-        </div>
-      )}
 
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {falhou ? (

@@ -24,7 +24,7 @@ import { ParametroLido } from "@/types/normalidade"
 import { motivoDataAntiga, motivoDataDivergente, ordenarComparativo, soNaListaComoNaoEncontrado } from "@/components/exames-comparativo-table"
 import { ComparacaoDetalhada, useNormalidade } from "@/components/comparacao-detalhada"
 import { ControleNavegacao, Destaque, VisualizadorPdf } from "@/components/visualizador-pdf"
-import { OrdemDasPaginas } from "@/components/ordem-das-paginas"
+import { AvisoOrdemNaoAplicada, OrdemDasPaginas } from "@/components/ordem-das-paginas"
 import { carregarTextoDocumento, useDivergenciasPagina, useLocalizacoes } from "@/hooks/use-localizacoes"
 import {
   AvisoDivergencia,
@@ -899,6 +899,7 @@ export function DocumentDetailsModalChecagem({
                     </Button>
                   )}
                 </div>
+                <AvisoOrdemNaoAplicada reordenacao={result.result.reordenacao_paginas} />
                 <div className="h-[70vh] rounded-lg border bg-muted/20 overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
                   {documentUrl && vistaDocumento === "ordem" && result.result.reordenacao_paginas ? (
                     <OrdemDasPaginas

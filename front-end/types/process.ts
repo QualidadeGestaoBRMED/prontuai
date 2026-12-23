@@ -223,7 +223,7 @@ export type ReordenacaoPaginas = {
   ordem: number[]
   /** Tipo de cada página original: `tipos[0]` é o da original 1. */
   tipos: string[]
-  /** False quando o OCR foi renumerado mas o PDF não pôde ser regravado. */
+  /** False quando o OCR foi renumerado mas o PDF não se deixa reordenar. Falha só de gravação não chega aqui: o back-end entrega o PDF já na ordem nova. */
   arquivo_reordenado?: boolean
 }
 

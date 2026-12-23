@@ -200,6 +200,30 @@ def test_falha_na_troca_do_arquivo_nao_deixa_copia_orfa(tmp_path, monkeypatch):
     monkeypatch.setattr(modulo.os, "replace", falha)
     modulo._reordenar_arquivo_guardado(str(guardado), resultado, "job")
 
-    assert resultado["reordenacao_paginas"]["arquivo_reordenado"] is False
+    # O PDF se deixa reordenar, só não deu para gravar: `/view` o entrega na ordem nova.
+    assert resultado["reordenacao_paginas"]["reordenar_na_leitura"] is True
+    assert "arquivo_reordenado" not in resultado["reordenacao_paginas"]
     assert _paginas_do_pdf(guardado.read_bytes()) == [1, 2, 3]
     assert [p.name for p in tmp_path.iterdir()] == ["job_exame.pdf"]
+
+
+# ── O arquivo que não pôde ser regravado sai na ordem certa ao abrir ────────
+
+def _documento(reordenacao):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(id="doc", result_payload={"reordenacao_paginas": reordenacao})
+
+
+def test_view_reordena_na_leitura_so_quando_a_gravacao_falhou(tmp_path):
+    import importlib
+
+    documents = importlib.import_module("app.api.v1.documents")
+    arquivo = tmp_path / "exame.pdf"
+    arquivo.write_bytes(_pdf(3))
+
+    pendente = _documento({"alterada": True, "ordem": [3, 1, 2], "reordenar_na_leitura": True})
+    assert _paginas_do_pdf(documents._pdf_reordenado_na_leitura(pendente, str(arquivo))) == [3, 1, 2]
+    regravado = _documento({"alterada": True, "ordem": [3, 1, 2], "arquivo_reordenado": True})
+    assert documents._pdf_reordenado_na_leitura(regravado, str(arquivo)) is None
+    assert documents._pdf_reordenado_na_leitura(_documento(None), str(arquivo)) is None

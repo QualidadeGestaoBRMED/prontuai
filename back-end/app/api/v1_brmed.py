@@ -99,7 +99,9 @@ def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id
     reordenacao = resultado.get("reordenacao_paginas") if isinstance(resultado, dict) else None
     if not stored_path or not isinstance(reordenacao, dict) or not reordenacao.get("alterada"):
         return
+    reordenacao.pop("reordenar_na_leitura", None)  # reaproveitado de um envio em que a gravação falhou
     criados: list[Path] = []
+    reordenado = None
     try:
         with open(stored_path, "rb") as arquivo:
             conteudo = arquivo.read()
@@ -115,9 +117,15 @@ def _reordenar_arquivo_guardado(stored_path: str | None, resultado: dict, job_id
         reordenacao["arquivo_reordenado"] = True
         logger.info("[JOB %s] PDF regravado com as páginas reordenadas", job_id)
     except Exception as erro:
-        # O OCR já está na numeração nova: o destaque no PDF vai cair na página
-        # errada. A aba "Ordem das páginas" mostra o aviso.
-        reordenacao["arquivo_reordenado"] = False
+        # O OCR já está na numeração nova. Se o PDF se deixa reordenar e só a
+        # gravação falhou (disco cheio), `/documents/{id}/view` o entrega na ordem
+        # nova a cada abertura. Se nem isso, o destaque cai na página errada e a
+        # Checagem mostra o aviso.
+        if reordenado is not None:
+            reordenacao.pop("arquivo_reordenado", None)
+            reordenacao["reordenar_na_leitura"] = True
+        else:
+            reordenacao["arquivo_reordenado"] = False
         # O arquivo guardado continua o que chegou: a cópia e o provisório sobrariam sem ninguém apontar para eles.
         for sobra in criados:
             sobra.unlink(missing_ok=True)
