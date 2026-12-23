@@ -189,3 +189,29 @@ def test_documento_exigido_pela_empresa_e_regra_formal(bloco_motivado: str):
     formal = ramo[inicio:ramo.index("THEN 'regra_formal'", inicio)]
     for termo in ("\\mkit\\M", "decreto", "digitaliz", "\\mnrs?\\M"):
         assert termo in formal, termo
+
+
+def test_rejeitado_so_por_copia_conta_como_acerto(sql: str):
+    """A clínica mandou o mesmo prontuário duas vezes e o revisor derrubou uma das
+    cópias: a IA leu certo. Lê o motivo, e só na rejeição do que a IA aprovou."""
+    inicio = sql.index("SELECT (ia.ia_status = 'validated' AND h.humano_status = 'rejected'")
+    bloco = sql[inicio:sql.index(") dup", inicio)]
+    pega, exclui = re.search(r"~ '([^']+)'", bloco).group(1), "".join(re.findall(r"'([^']+)'", bloco[bloco.index("!~"):]))
+    py = lambda r: re.compile(r.replace(r"\m", r"\b").replace(r"\M", r"\b"))
+
+    def duplicado(motivo: str) -> bool:
+        return bool(py(pega).search(motivo)) and not py(exclui).search(motivo)
+
+    for motivo in ("colocou duas vezes", "colcou duas vezes", "duas vezes", "colocou dois", "duplicidade",
+                   "documento enviado em duplicidade.", "clinica enviou duas vezes o prontuario"):
+        assert duplicado(motivo), motivo
+    for motivo in ("aso em duas paginas", "aso cortado ou em duas paginas.", "duas vezes e errado", "aso com dois carimbos.",
+                   "documento enviado em duplicidade. aso com data ou carimbo errado.", "aso rasurado", ""):
+        assert not duplicado(motivo), motivo
+
+
+def test_copia_repetida_tem_contador_proprio(sql: str):
+    assert "WHEN dup.envio_duplicado THEN true" in sql
+    assert "'ext_envio_duplicado',   ext_envio_duplicado" in sql
+    # senão a mesma linha apareceria também como "justificativa escrita antes do modal"
+    assert "AND NOT j.envio_duplicado)" in sql

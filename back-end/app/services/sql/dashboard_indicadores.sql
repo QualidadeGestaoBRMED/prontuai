@@ -183,8 +183,12 @@ julgamento AS (
                     'cliente pediu|cliente solicitou|cliente nao enviou|aguardando|combinad'
                  || '|^teste')
                 THEN true
+            -- o mesmo prontuario veio duas vezes: a IA leu certo, a outra copia
+            -- foi analisada e esta saiu so por ser repetida
+            WHEN dup.envio_duplicado THEN true
             ELSE false
         END AS jeitinho,
+        (fb.motivo_externo IS NULL AND dup.envio_duplicado) AS envio_duplicado,
         -- O motivo externo como codigo, quando veio do modal; NULL no historico
         -- classificado por palavra-chave.
         fb.motivo_externo,
@@ -210,6 +214,18 @@ julgamento AS (
                                 ELSE d.rejection_reason END, '')),
             'ÁÀÂÃÉÊÍÓÔÕÚÜÇáàâãéêíóôõúüç', 'AAAAEEIOOOUUCaaaaeeiooouuc')) AS motivo
     ) mm
+    -- Rejeitado SO por ser copia ("colocou duas vezes", ou "Duplicado" no modal,
+    -- que escreve "Documento enviado em duplicidade."). Le o motivo, e nao o
+    -- content_hash: o mesmo arquivo rejeitado por ASO rasurado e aprovado no
+    -- reenvio e divergencia de verdade. Motivo que cita tambem um defeito fica
+    -- de fora ("aso em duas paginas", "duas vezes e errado").
+    CROSS JOIN LATERAL (
+        SELECT (ia.ia_status = 'validated' AND h.humano_status = 'rejected'
+                AND mm.motivo ~ '\mduas vezes\M|\mduplicidade\M|^coloc[a-z]+ dois[ .!]*$'
+                AND mm.motivo !~ ('errad|falt|cortad|carimb|assin|ilegiv|incomplet|rasur'
+                               || '|\mpaginas?\M|\mfolhas?\M|\mdatas?\M|outr[oa] (pessoa|paciente|colaborador)')
+               ) AS envio_duplicado
+    ) dup
     -- O revisor citou, pelo nome, um exame que o BRNET pediu?
     --
     -- Palavra-chave sozinha nao separa as duas coisas, porque "falta" quase
@@ -378,7 +394,9 @@ acc AS (
                            AND j.motivo_externo IN ('CNPJ_DIVERGENTE', 'ATENDIMENTO_NAO_REGISTRADO'))
                                                                                             AS falha_externa,
         -- Divergencias resolvidas por motivo externo, por codigo do parecer.
+        -- `ext_envio_duplicado` e a rejeicao so por copia repetida, lida do motivo.
         -- `ext_sem_codigo` e o historico anterior ao modal, achado por palavra-chave.
+        count(*) FILTER (WHERE j.envio_duplicado)                                           AS ext_envio_duplicado,
         count(*) FILTER (WHERE ((j.ia_status = 'validated' AND j.humano_status = 'rejected')
                              OR (j.ia_status = 'pending' AND j.humano_status = 'validated'))
                            AND j.jeitinho AND j.motivo_externo = 'EXAME_POR_FORA')          AS ext_exame_por_fora,
@@ -405,7 +423,8 @@ acc AS (
                            AND j.jeitinho AND j.motivo_externo = 'OUTRO')                   AS ext_outro,
         count(*) FILTER (WHERE ((j.ia_status = 'validated' AND j.humano_status = 'rejected')
                              OR (j.ia_status = 'pending' AND j.humano_status = 'validated'))
-                           AND j.jeitinho AND j.motivo_externo IS NULL)                     AS ext_sem_codigo,
+                           AND j.jeitinho AND j.motivo_externo IS NULL
+                           AND NOT j.envio_duplicado)                                       AS ext_sem_codigo,
 
         -- por que a acuracia nao esta maior
         count(*) FILTER (WHERE j.categoria = 'exame_nao_detectado') AS mot_exame_nao_detectado,
@@ -478,6 +497,7 @@ SELECT jsonb_pretty(jsonb_build_object(
                    'ext_cliente_autorizou', ext_cliente_autorizou,
                    'ext_exame_nao_exigido', ext_exame_nao_exigido,
                    'ext_outro',             ext_outro,
+                   'ext_envio_duplicado',   ext_envio_duplicado,
                    'ext_sem_codigo',        ext_sem_codigo,
                    'mot_exame_nao_detectado', mot_exame_nao_detectado,
                    'mot_regra_formal',      mot_regra_formal,

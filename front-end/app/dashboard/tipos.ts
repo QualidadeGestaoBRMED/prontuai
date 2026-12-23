@@ -67,6 +67,8 @@ export interface PontoAcuracia {
   ext_cliente_autorizou?: number;
   ext_exame_nao_exigido?: number;
   ext_outro?: number;
+  /** Rejeitado só por ser cópia de um prontuário já enviado: a IA leu certo. */
+  ext_envio_duplicado?: number;
   /** Histórico anterior ao modal, achado por palavra-chave na justificativa. */
   ext_sem_codigo?: number;
 }

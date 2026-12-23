@@ -400,7 +400,7 @@ export const COMO_CALCULAMOS: Record<IdIndicador, ComoCalculamos> = {
       {
         titulo: "A exceção: motivo externo",
         texto:
-          "Nem toda divergência é erro da IA. Às vezes o revisor contraria a IA por uma razão que estava fora do documento — o exame chegou por outro canal, o paciente já tinha o resultado no sistema, a clínica confirmou por fora. Nesses casos a leitura da IA estava certa para o que ela tinha em mãos, e o caso conta como acerto. Quem diz isso é o revisor: ao liberar o que a IA rejeitou, ele marca no parecer que ela acertou e escolhe o motivo. Antes do parecer, o motivo era reconhecido pelo texto da justificativa.",
+          "Nem toda divergência é erro da IA. Às vezes o revisor contraria a IA por uma razão que estava fora do documento — o exame chegou por outro canal, o paciente já tinha o resultado no sistema, a clínica confirmou por fora. Nesses casos a leitura da IA estava certa para o que ela tinha em mãos, e o caso conta como acerto. Quem diz isso é o revisor: ao liberar o que a IA rejeitou, ele marca no parecer que ela acertou e escolhe o motivo. Antes do parecer, o motivo era reconhecido pelo texto da justificativa. Também conta como acerto o prontuário que a IA aprovou e o revisor rejeitou só porque a clínica mandou duas vezes.",
       },
       {
         titulo: "Onde mora o risco",
@@ -484,7 +484,7 @@ export const COMO_CALCULAMOS: Record<IdIndicador, ComoCalculamos> = {
       {
         titulo: "Resolvidas por motivo externo",
         texto:
-          "Abaixo das barras, as divergências em que o revisor marcou no parecer que a decisão mudou por algo fora do documento — exame feito em outro sistema, voucher não anexado, CNPJ de outra empresa, atendimento ainda fora do BRNET, duplicidade, autorização do cliente. Contam como acerto, por isso não estão nas barras. \"Justificativa escrita antes do modal\" é o histórico reconhecido por palavra-chave.",
+          "Abaixo das barras, as divergências em que o revisor marcou no parecer que a decisão mudou por algo fora do documento — exame feito em outro sistema, voucher não anexado, CNPJ de outra empresa, atendimento ainda fora do BRNET, duplicidade, autorização do cliente — e as rejeições só porque a clínica mandou o mesmo prontuário duas vezes. Contam como acerto, por isso não estão nas barras. \"Justificativa escrita antes do modal\" é o histórico reconhecido por palavra-chave.",
       },
       {
         titulo: "Como cada uma é classificada",
@@ -1586,6 +1586,7 @@ export function calcularVisao({ dados, filtro, comparar, verTodasClinicas }: Opc
   };
   const motivosExternos = [
     ...MOTIVOS_EXTERNOS.map((m) => ({ name: m.rotulo, count: soma(accAtual, CAMPO_MOTIVO_EXTERNO[m.codigo]) })),
+    { name: "Mesmo prontuário enviado duas vezes (rejeitado por isso)", count: soma(accAtual, "ext_envio_duplicado") },
     { name: "Justificativa escrita antes do modal", count: soma(accAtual, "ext_sem_codigo") },
   ]
     .filter((m) => m.count > 0)
