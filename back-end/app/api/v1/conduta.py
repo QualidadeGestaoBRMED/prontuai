@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth import require_admin, require_conduta
 from app.core.database import user_db
-from app.models.user import User
+from app.models.user import User, somente_leitura
 from app.services import faltantes_encontrados
 from app.services.conduta import conduta_sugerida as cs
 from app.services.conduta.fila_aprovacao import conduta_para_abertura, fila as fila_conduta
@@ -59,14 +59,19 @@ async def conduta_do_documento(
 
     `previa=true` (a lista do médico, antes de abrir): só o cálculo já guardado, sem esperar a fila, sem calcular
     (documento sem cálculo volta `{"guardado": false}`) e sem registrar exibição. O modal abre com ela na hora e
-    a chamada normal, por trás, registra a exibição (10/12/2026)."""
+    a chamada normal, por trás, registra a exibição (10/12/2026).
+
+    O Auditor (STC-1374) lê sempre como na prévia: este GET grava a exibição e pode calcular, e ele não altera nada.
+    Documento sem cálculo volta `{"guardado": false}` e a tela dele mostra "Ainda não calculada"."""
     document = user_db.get_document_by_id(document_id)
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Documento não encontrado")
-    if previa:
+    if previa or somente_leitura(current_user):
         out = await asyncio.to_thread(conduta_para_abertura, document, True)
         if out.get("guardado") is False:
-            return {"guardado": False}
+            if previa:
+                return {"guardado": False}
+            return {"guardado": False, "decisao_registrada": await asyncio.to_thread(_decisao_registrada, document_id)}
         out["exibicao_id"] = None
         out["decisao_registrada"] = await asyncio.to_thread(_decisao_registrada, document_id)
         return out
