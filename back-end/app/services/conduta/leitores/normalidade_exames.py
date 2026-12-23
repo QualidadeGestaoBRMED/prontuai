@@ -829,7 +829,9 @@ _RX_HOMEM = re.compile(r"\b(?:HOMEM|HOMENS|HOMEN|HONEM|HAMENS|MASCULINO)\b|\bMAS
                        r"|\bMASC?\b(?=\s*\d)")
 _RX_MULHER = re.compile(r"\b(?:MULHER|MULHERES|MUIHER|MUIHERES|MULHARES|FEMININO)\b|\bFE(?:M|RN)\.|\bFEM\b(?=\s*\d)")
 # "Sexo: M", "Gênero / Genre: Masculino". "Para pacientes DO sexo feminino, anotar DUM" (ficha) não é o sexo.
-_RX_SEXO = re.compile(r"(?<!PACIENTES DO )(?<!PACIENTE DO )\b(?:SEXO|GENERO(?:\s*/\s*GENRE)?|GENRE|GENDER)\s*[:/]?\s*(MASCULINO|FEMININO|MALE|FEMALE|M|F)\b")
+_RX_SEXO = re.compile(r"(?<!PACIENTES DO )(?<!PACIENTE DO )\b(?:SEXO|GENERO(?:\s*/\s*GENRE)?|GENRE|GENDER)\s*[:/]?\s*(MASCULINO|FEMININO|MALE|FEMALE|M|F)\b"
+                      # "SEXO F M X": as opções do formulário, não a resposta (23/12/2026).
+                      r"(?!\W+(?:MASCULINO|FEMININO|M|F)\b)")
 _RX_ADULTO = re.compile(r"\bADU[LI]TOS?\b(?:\s+(?:ACIMA|MAIOR(?:ES)?)\s+DE\s+\d+\s+ANOS)?"
                         # v35: "SUPERIOR A 1 MES 70 A 99", "MAIOR QUE 1 ANO ATE 41": vale para todo adulto.
                         r"|\b(?:SUPERIOR|ACIMA|MAIOR(?:ES)?|MAICR|MAIS)\s+(?:A|DE|QUE)\s+(?:1[0-2]?|[2-9])\s+(?:MES(?:ES)?|ANOS?)\b(?!\W{0,3}(?:A|ATE|E)\s+\d+\s*(?:MES|ANO))")
@@ -2374,7 +2376,11 @@ _RX_NEGA_ACHADO = re.compile(r"\bNAO\b|AUSENCIA|PESQUISA|PESQUISAD|DETECTA|INDIC
 _RX_FEZES_NEGATIVO = re.compile(
     r"\bCULTURA NEGATIVA\b|\bNEGATIV[OA]\b|\bNAO (?:HOUVE|FORAM|SE)\W+(?:\w+\W+){0,2}?(?:CRESCIMENTO|DESENVOLVIMENTO|OBSERVAD"
     r"|ENCONTRAD|VISUALIZAD|VIST|ISOLAD|DETECTAD)\w*[^.]{0,90}|\bAUSENCIA DE (?:CRESCIMENTO|OVOS|CISTOS|PARASIT|HELMINT|PROTOZO"
-    r"|BACTERIAS?|PATOGENOS|ENTEROPATOGENOS|MICRO ?-?ORGANISMOS)[^.]{0,60}|\b(?:PROTOZOARIOS|HELMINTOS) AUSENTES\b")
+    r"|BACTERIAS?|PATOGENOS|ENTEROPATOGENOS|MICRO ?-?ORGANISMOS)[^.]{0,60}|\b(?:PROTOZOARIOS|HELMINTOS|LARVAS) AUSENTES?\b")
+# Atestado do médico: "os resultados dos exames de coprocultura e parasitológico de fezes não apresentaram nenhum dos
+# patógenos da tabela abaixo: ... Giardia lamblia ..." virava "alterado" com a lista do que não foi achado (23/12/2026).
+_RX_NENHUM_DA_LISTA = re.compile(r"\bNAO (?:APRESENT|FORAM|FOI|HOUVE|CONST)\w*\W+(?:\w+\W+){0,3}?NENHUM\w*\W+(?:DOS\W+|DAS\W+)?"
+                                 r"(?:PATOGENO|PARASIT|MICRO|AGENTE|GERME|BACTERIA|ORGANISMO)")
 # O bloco tem de ser do laboratório (a lista de exames do ASO não tem nada disso).
 _RX_CONTEXTO_LAB = re.compile(r"RESULTADO|METODO|MATERIAL|CONCLUSAO|AMOSTRA|MICRO ?-?ORGANISMO|PROTOZOARIOS|HELMINTOS"
                               r"|REFERENCIA|ISOLADO")
@@ -2410,7 +2416,7 @@ def _ler_fezes(p: Parametro, norm: str, fronteiras: list[int]) -> Optional[Leitu
     for m in _nomes_no_texto(p.chave, norm):
         ini = m.end()
         bloco = _bloco(p, norm, ini, fronteiras, 450)
-        achados = _achados_fezes(p, bloco)
+        achados = [] if _RX_NENHUM_DA_LISTA.search(norm, max(0, m.start() - 300), ini + 200) else _achados_fezes(p, bloco)
         if achados:
             textos = list(dict.fromkeys(_texto_do_achado(a.group(0)) for a in achados))
             a = achados[0]
@@ -2747,6 +2753,27 @@ def _situacao_da_linha(texto: str) -> str:
     return SEM_REFERENCIA
 
 
+def _percentual_com_digito_a_mais(leituras: dict[str, Leitura], total: float) -> dict[str, Leitura]:
+    """"MONOCITOS 18% 256 /MM3" num laudo de 3.200 leucócitos que diz 8%: o OCR pôs um dígito na frente, e o monócito saía
+    "acima" (23/12/2026). Só com três provas juntas: os percentuais passam de 100, a contagem dá o outro número, que é o
+    final do lido, e com ele a soma fecha em 100."""
+    saida = dict(leituras)
+    nomes = [n for n in ("bastonetes", "segmentados", "eosinofilos", "basofilos", "linfocitos", "monocitos")
+             if n in saida and saida[n].valor is not None]
+    soma = sum(saida[n].valor for n in nomes)
+    if len(nomes) < 5 or soma < 103:
+        return saida
+    for nome in nomes:
+        pct, ab = saida[nome], saida.get(f"{nome}_abs")
+        if ab is None or ab.valor is None or not re.fullmatch(r"\d{2}(?:[.,]\d+)?", pct.valor_texto):
+            continue
+        certo = _numero(pct.valor_texto[1:])
+        if abs(ab.valor * 100 / total - certo) <= 0.6 and abs(soma - pct.valor + certo - 100) <= 1:
+            saida[nome] = replace(pct, valor=certo, valor_texto=pct.valor_texto[1:])
+            break
+    return saida
+
+
 def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
     """O absoluto do leucograma tem de bater com percentual × leucócitos (10/12/2026). O OCR perde o começo do número
     ("Segmentados 61% 291 /mm³" no laudo que diz 4.291, com 7.035 leucócitos), e o 291 aparecia "abaixo" de 2.475.
@@ -2755,7 +2782,7 @@ def _diferencial_coerente(leituras: dict[str, Leitura]) -> dict[str, Leitura]:
     total = leituras.get("leucocitos")
     if total is None or not total.valor:
         return leituras
-    saida = dict(leituras)
+    saida = _percentual_com_digito_a_mais(leituras, total.valor)
     for nome in ("bastonetes", "segmentados", "neutrofilos", "eosinofilos", "basofilos", "linfocitos", "monocitos"):
         pct, ab = saida.get(nome), saida.get(f"{nome}_abs")
         if pct is None or ab is None or pct.valor is None or ab.valor is None or not (0 < pct.valor <= 100):

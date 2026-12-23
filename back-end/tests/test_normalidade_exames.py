@@ -1711,3 +1711,45 @@ def test_hba1c_com_a_referencia_na_pagina_seguinte():
     # Sem mandar ver adiante, ou sem "diabetes" ao lado, a faixa pode ser de outro exame.
     assert lida(laudo.format("") + risco)["situacao"] == "sem_referencia"
     assert lida(laudo.format("Vide abaixo") + "Ácido úrico\nMulheres: menor que 5,7 mg/dL\n")["situacao"] == "sem_referencia"
+
+
+@pytest.mark.parametrize("percentual, esperado", [("18", 8), ("8", 8)])
+def test_monocito_com_digito_a_mais(percentual, esperado):
+    """A contagem (256 de 3.200) e a soma dizem 8%; o OCR pôs um 1 na frente."""
+    md = f"""HEMOGRAMA COMPLETO
+Leucócitos 3.200 /mm3 3.600 a 12.000 /mm3
+Segmentados 39 % 1.248 /mm3 40 a 75 % 1.440 a 9.000 /mm3
+Eosinófilos 1 % 32 /mm3 1 a 5 % 36 a 600 /mm3
+Basófilos 1 % 32 /mm3 0 a 2 % 0 a 240 /mm3
+Linfócitos 51 % 1.632 /mm3 20 a 45 % 720 a 5.400 /mm3
+Monócitos {percentual} % 256 /mm3 1 a 12 % 36 a 1.440 /mm3
+"""
+    lidas = ne.ler_valores(md, "M", 40)
+    assert (lidas["monocitos"].valor, lidas["monocitos_abs"].valor) == (esperado, 256)
+
+
+def test_monocito_alto_de_verdade_continua_alto():
+    md = """HEMOGRAMA COMPLETO
+Leucócitos 3.200 /mm3 3.600 a 12.000 /mm3
+Segmentados 39 % 1.248 /mm3 40 a 75 % 1.440 a 9.000 /mm3
+Eosinófilos 1 % 32 /mm3 1 a 5 % 36 a 600 /mm3
+Basófilos 1 % 32 /mm3 0 a 2 % 0 a 240 /mm3
+Linfócitos 41 % 1.312 /mm3 20 a 45 % 720 a 5.400 /mm3
+Monócitos 18 % 576 /mm3 1 a 12 % 36 a 1.440 /mm3
+"""
+    assert ne.classificar(ne.ler_valores(md, "M", 40)["monocitos"]) == "acima"
+
+
+def test_sexo_das_opcoes_do_formulario_nao_e_o_do_paciente():
+    assert ne._sexo_do_documento("DATA DE NASCIMENTO SEXO F M X PROFISSAO") is None
+    assert ne._sexo_do_documento("SEXO F M X PROFISSAO PEDIDO 1 SEXO MASCULINO RG") == "M"
+
+
+def test_atestado_sem_patogenos_da_lista_e_negativo():
+    md = """Atesto que os exames de coprocultura e parasitológico de fezes não apresentaram nenhum dos patógenos da tabela abaixo:
+PARASITOLÓGICO DE FEZES
+Entamoeba histolytica
+Giardia lamblia
+"""
+    lida = ne.ler_valores(md).get("parasitologico")
+    assert lida is None or ne.classificar(lida) == "normal"
