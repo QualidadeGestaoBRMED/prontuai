@@ -101,7 +101,12 @@ const data = {
 };
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, roles } = usePermissions();
+  const { isAdmin, isManagement, canCurateExams, canViewDashboard, canUseConduta, somenteLeitura, roles } = usePermissions();
+  // O Auditor (STC-1374) vê o menu do ADMIN; o que ele faz em cada tela é outra conta.
+  const veComoAdmin = isAdmin || somenteLeitura;
+  const veGestao = isManagement || somenteLeitura;
+  const veCatalogo = canCurateExams || somenteLeitura;
+  const veConduta = canUseConduta || (somenteLeitura && CONDUTA_MEDICA_VISIVEL);
   const documentsRoutes = new Set(["/pendentes", "/historico", "/checagem"]);
   const handleDocumentsRefresh = (url?: string) => {
     if (!url || !documentsRoutes.has(url)) return;
@@ -120,8 +125,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       return roles.includes("MEDICO") && !temAnexarDaClinica;
     }
     // A gestão vê todo o menu, menos a Conduta Médica, que é só de quem a usa (o Gestor saiu dela, STC-1333).
-    if (item.url === "/medico") return canUseConduta;
-    if (isManagement) return true;
+    if (item.url === "/medico") return veConduta;
+    if (veGestao) return true;
     if (!roles.length) return false;
     if (!item.roles || item.roles.length === 0) return true;
     // Qualquer cargo serve: o CHECKER + SENDER vê Checagem E Anexar Prontuário.
@@ -179,14 +184,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         )}
 
         {/* Admin Section - Apenas para administradores */}
-        {(isManagement || canCurateExams || canViewDashboard || canUseConduta) && (
+        {(veGestao || veCatalogo || canViewDashboard || veConduta) && (
           <SidebarGroup>
             <SidebarGroupLabel className="uppercase text-sidebar-foreground/50">
               Administração
             </SidebarGroupLabel>
             <SidebarGroupContent className="px-2">
               <SidebarMenu>
-                {isManagement && (
+                {veGestao && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     asChild
@@ -220,7 +225,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
-                {isAdmin && (
+                {veComoAdmin && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       asChild
@@ -237,7 +242,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
-                {isAdmin && (
+                {veComoAdmin && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       asChild
@@ -254,7 +259,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}
-                {isManagement && (
+                {veGestao && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     asChild
@@ -271,7 +276,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
-                {canCurateExams && (
+                {veCatalogo && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     asChild
@@ -288,7 +293,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
-                {canUseConduta && (
+                {veConduta && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     asChild

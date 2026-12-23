@@ -62,6 +62,7 @@ export const ROTULO_CARGO: Record<UserRole, string> = {
   // não acompanha mudanças de nome — trocar o texto aqui basta.
   CURATOR: "Saúde",
   MEDICO: "Médico",
+  AUDITOR: "Auditor",
   CHECKER: "Checador",
   SENDER: "Enviador",
   VIEWER: "Visualizador",
@@ -72,6 +73,7 @@ export const DESCRICAO_CARGO: Record<UserRole, string> = {
   MANAGER: "Gerencia clínicas e usuários, envia e checa documentos",
   CURATOR: "Catálogo de exames",
   MEDICO: "Conduta médica e critérios de aptidão por empresa",
+  AUDITOR: "Vê tudo o que o Administrador vê, sem alterar nada",
   CHECKER: "Checagem de documentos",
   SENDER: "Envio de documentos da clínica vinculada",
   VIEWER: "Dashboard de indicadores",
@@ -88,6 +90,8 @@ function acessoDoCargo(cargo: UserRole): string {
       return "catálogo de exames";
     case "MEDICO":
       return "conduta médica de documentos de todas as clínicas";
+    case "AUDITOR":
+      return "todas as telas do Administrador em somente leitura: não aprova, não rejeita e não edita nada";
     case "CHECKER":
       return "checagem de documentos de todas as clínicas";
     case "SENDER":
@@ -99,7 +103,8 @@ function acessoDoCargo(cargo: UserRole): string {
 
 // Ordem de exibição dos cargos internos (a mesma da tela anterior).
 // O Visualizador saiu (STC-1333): o dashboard é o checkbox abaixo da lista.
-export const CARGOS_INTERNOS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO"];
+// O Auditor (STC-1374) vem por último: só o Administrador o atribui (fora de `PAPEIS_DO_GESTOR`).
+export const CARGOS_INTERNOS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "AUDITOR"];
 
 function CartaoTipo({
   tipo,

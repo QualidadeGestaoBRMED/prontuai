@@ -29,6 +29,9 @@ export default function LoginPage() {
       router.replace("/admin/exames");
     } else if (role === "MEDICO" && CONDUTA_MEDICA_VISIVEL) {
       router.replace("/medico");
+    } else if (role === "AUDITOR") {
+      // Somente leitura (STC-1374): não envia nada, então começa pela Checagem.
+      router.replace("/checagem");
     } else if (role === "VIEWER") {
       // Principal VIEWER = só o Visualizador: a única tela dele é o dashboard.
       router.replace("/dashboard");

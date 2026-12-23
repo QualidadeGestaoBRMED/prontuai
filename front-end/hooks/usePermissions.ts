@@ -3,14 +3,14 @@
 import { useSession } from "next-auth/react";
 import { CONDUTA_MEDICA_VISIVEL } from "@/lib/conduta-medica";
 
-export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
+export type UserRole = "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER";
 
 /**
  * Um usuário pode ter mais de um cargo. Esta é a ordem do back-end
  * (`PRECEDENCIA_PAPEIS` em back-end/app/models/user.py): o primeiro da lista é
  * o papel principal, o que vai para a auditoria. Mude as duas juntas.
  */
-export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"];
+export const PRECEDENCIA_PAPEIS: UserRole[] = ["ADMIN", "MANAGER", "CHECKER", "CURATOR", "MEDICO", "AUDITOR", "SENDER", "VIEWER"];
 
 /**
  * Os cargos do usuário, na ordem de precedência. Sessão aberta antes do deploy
@@ -28,7 +28,7 @@ export function papeisDoUsuario(user?: { role?: UserRole; roles?: UserRole[] } |
  * aqui ela só some da tela. Mude os dois juntos.
  */
 export const CARGOS_CONTIDOS: Partial<Record<UserRole, UserRole[]>> = {
-  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "SENDER", "VIEWER"],
+  ADMIN: ["MANAGER", "CHECKER", "CURATOR", "MEDICO", "AUDITOR", "SENDER", "VIEWER"],
   // O MANAGER não contém o MEDICO desde a STC-1333: a Conduta Médica é só do Médico e do ADMIN.
   MANAGER: ["CHECKER", "SENDER", "VIEWER"],
 };
@@ -46,6 +46,23 @@ export function semCargosContidos(papeis: UserRole[]): UserRole[] {
 /** Tem pelo menos um dos cargos permitidos — a mesma regra do `_exigir_papel` do back. */
 export function temAlgumPapel(papeis: UserRole[], permitidos: UserRole[]): boolean {
   return papeis.some((p) => permitidos.includes(p));
+}
+
+/**
+ * Auditor (STC-1374): vê tudo o que o ADMIN vê e não altera nada. Vale enquanto
+ * ele for o único cargo. Espelho de `somente_leitura` em back-end/app/models/user.py,
+ * que é quem barra a escrita de verdade; aqui só se esconde o que ele não pode usar.
+ */
+export function eSomenteLeitura(papeis: UserRole[]): boolean {
+  return papeis.length > 0 && papeis.every((p) => p === "AUDITOR");
+}
+
+/**
+ * Pode ABRIR a tela: tem um dos cargos dela ou é o Auditor numa tela do ADMIN.
+ * Para o que se faz dentro da tela, use as flags de `usePermissions`.
+ */
+export function podeVerTela(papeis: UserRole[], permitidos: UserRole[]): boolean {
+  return temAlgumPapel(papeis, permitidos) || (papeis.includes("AUDITOR") && permitidos.includes("ADMIN"));
 }
 
 
@@ -78,6 +95,11 @@ export interface PermissionsHook {
   canSendDocuments: boolean;
   /** Apenas ADMIN: exclusões e operações de sistema */
   canDelete: boolean;
+  /**
+   * Auditor (STC-1374): vê as telas e os menus do ADMIN, mas nenhuma flag de
+   * ação acima fica verdadeira para ele. Use para mostrar o "Somente leitura".
+   */
+  somenteLeitura: boolean;
   isLoading: boolean;
   isAuthenticated: boolean;
 }
@@ -97,7 +119,7 @@ function buildPermissions(roles: UserRole[], verDashboard?: boolean) {
   // Espelho de `pode_ver_dashboard` em back-end/app/models/user.py (STC-1333): só
   // o Administrador (sempre) e o Gestor, salvo se a gestão desmarcou "Ver o
   // dashboard" (chega no login como `ver_dashboard`; sessão anterior ao campo vê).
-  const canViewDashboard = tem("ADMIN") || (tem("MANAGER") && verDashboard !== false);
+  const canViewDashboard = tem("ADMIN", "AUDITOR") || (tem("MANAGER") && verDashboard !== false);
   // Com a Conduta Médica oculta (`lib/conduta-medica.ts`), ninguém a usa, nem os Critérios de Aptidão.
   const canUseConduta = CONDUTA_MEDICA_VISIVEL && temAlgumPapel(roles, CONDUTA_ROLES);
   const isChecker = tem("CHECKER") || isManagement;
@@ -115,6 +137,7 @@ function buildPermissions(roles: UserRole[], verDashboard?: boolean) {
     canValidateExams: isChecker,
     canSendDocuments: isSender,
     canDelete: isAdmin,
+    somenteLeitura: eSomenteLeitura(roles),
   };
 }
 

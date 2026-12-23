@@ -8,9 +8,9 @@ declare module "next-auth" {
       name: string;
       email: string;
       image?: string;
-      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
+      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER";
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
-      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER")[];
+      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER")[];
       is_active: boolean;
       /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
       ver_dashboard?: boolean;
@@ -23,9 +23,9 @@ declare module "next-auth" {
       id: string;
       email: string;
       name: string;
-      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
+      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER";
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
-      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER")[];
+      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER")[];
       is_active: boolean;
       /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
       ver_dashboard?: boolean;
@@ -42,9 +42,9 @@ declare module "next-auth/jwt" {
       email: string;
       name: string;
       image?: string;
-      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER";
+      role: "ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER";
       /** Todos os cargos; `role` é o principal. Sessão anterior aos cargos múltiplos não tem. */
-      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "CHECKER" | "SENDER" | "VIEWER")[];
+      roles?: ("ADMIN" | "MANAGER" | "CURATOR" | "MEDICO" | "AUDITOR" | "CHECKER" | "SENDER" | "VIEWER")[];
       is_active: boolean;
       /** Gestor vê o dashboard (padrão true). Só vale para o MANAGER; ver `canViewDashboard`. */
       ver_dashboard?: boolean;
