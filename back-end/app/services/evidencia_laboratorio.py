@@ -73,9 +73,10 @@ _DATA = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{1,2}/\d{2,4}\b")
 # O texto normalizado só tem A-Z, 0-9, "/" e espaço. O "%" vira a palavra PCT em
 # `normalizar`, senão o "5,6%" da hemoglobina glicada não seria resultado.
 _RESULTADO = re.compile(
-    r"RESULTADO\s+\d|VALOR(ES)? DE REFERENCIA"
+    r"RESULTADO\s+\d|VALOR(ES)? DE REFERENCIA|\bINDETECTAVEL\b|\bNAO DETECTAD[AO]\b"
     r"|\d+([.,]\d+)?\s*(MILHOES|MIL/MM3|/MM3|/UL|UI/ML|UI ML|MUI/L|UUI/ML|PUI/ML|UI|MG/DL|MG DL"
-    r"|G/DL|G DL|U/L|U L|UI/L|MUI|NG/ML|NG ML|UG/DL|UG DL|%|MM3|MIL|MMOL|MEQ|PG|FL|UG/G|MG/G|PCT)\b"
+    r"|G/DL|G DL|U/L|U L|UI/L|MUI|NG/ML|NG ML|UG/DL|UG DL|%|MM3|MIL|MMOL|MEQ|PG|FL|UG/G|MG/G|PCT"
+    r"|MG/L|UG/L|MCG/(?:L|G|DL)|MICROUI/ML)\b"
 )
 
 # Laudo liberado antes do resultado: o que vem depois é do exame seguinte (22/12/2026).
@@ -86,8 +87,9 @@ _CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 
 def normalizar(texto: str) -> str:
     """Sem acento, maiúsculo, só A-Z, 0-9 e "/" (para as unidades), espaço simples.
-    O "%" vira " PCT " para continuar contando como unidade."""
-    texto = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().upper()
+    O "%" vira " PCT " e o "µ" vira "U" ("224 µg/g") para continuarem contando como unidade."""
+    texto = re.sub("[\u00b5\u03bc]", "u", texto or "")
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().upper()
     texto = texto.replace("%", " PCT ")
     return re.sub(r"[^A-Z0-9/]+", " ", texto).strip()
 

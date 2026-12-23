@@ -1,0 +1,245 @@
+{
+ "versao": "036",
+ "descricao": "Nomes e formatos de laudo que a busca não reconhecia; sem eles, o exame com laudo anexado viraria 'Não encontrado' (23/12/2026).",
+ "regras": [
+  {
+   "chave": "termos_extras.trans_muconico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 60,
+   "padrao_nome": "TRANS\\ ?MUCONICO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "TRANS TRANS MUCONICO",
+     "ACIDO T T MUCONICO",
+     "TRANS MUCONICO",
+     "TRASMUCONICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO TRANS TRANSMUCONICO"
+    ]
+   },
+   "notas": "O BRNET pede 'TRANS-TRANSMUCÔNICO'; o laudo traz 'Trans Mucônico Pré-Jornada' (DASA) ou 'Trasmucônico'."
+  },
+  {
+   "chave": "termos_extras.hemoglobina_glicada",
+   "perfil": "hemoglobina_glicada",
+   "papel": "termos_extras",
+   "ordem": 50,
+   "padrao_nome": "HEMOGLOBINA\\ GLICADA",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "A1C",
+     "HBA1C",
+     "HEMOGLOBINA GLICOSILADA"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "HEMOGLOBINA GLICADA"
+    ]
+   },
+   "notas": "Laudo antigo imprime 'Hemoglobina glicosilada'."
+  },
+  {
+   "chave": "termos_extras.delta_aminolevulinico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 100,
+   "padrao_nome": "DELTA\\ ?AMINO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "DELTA AMINO LEVULINICO",
+     "DELTA AMINOL LEVULINICO",
+     "DELTA AMINOLEVULINICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO DELTA AMINOLEVULINICO"
+    ]
+   },
+   "notas": "O laudo separa 'delta amino levulínico'."
+  },
+  {
+   "chave": "termos_extras.tricloroacetico",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 110,
+   "padrao_nome": "TRICLOROACETICO",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "TRICLORO ACETICO"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ACIDO TRICLOROACETICO"
+    ]
+   },
+   "notas": "DASA imprime 'Ácido Tricloro Acético'."
+  },
+  {
+   "chave": "termos_extras.zinco_urinario",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 120,
+   "padrao_nome": "^(?=.*ZINCO)(?=.*URIN)",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "ZINCO URINA"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "ZINCO URINARIO"
+    ]
+   },
+   "notas": "O laudo imprime 'ZINCO URINA'."
+  },
+  {
+   "chave": "termos_extras.bilirrubinas",
+   "perfil": "laboratorio",
+   "papel": "termos_extras",
+   "ordem": 130,
+   "padrao_nome": "BILIRRUBINA",
+   "condicao": null,
+   "parametros": {
+    "termos": [
+     "BILIRRUBINA TOTAL",
+     "BILIRRUBINAS TOTAL"
+    ]
+   },
+   "motivo": null,
+   "exemplos": {
+    "nome_sim": [
+     "BILIRRUBINA TOTAL E FRACOES"
+    ]
+   },
+   "notas": "DASA imprime 'Bilirrubinas Total, Direta e Indireta'."
+  },
+  {
+   "chave": "prova_conteudo.glicemia",
+   "perfil": "glicemia",
+   "papel": "prova_conteudo",
+   "ordem": 30,
+   "padrao_nome": "GLICEMIA",
+   "condicao": {
+    "regex": "(GLICOSE|GLICEMIA).{0,150}MG ?DL|GLICOSE (?:A )?ACEITACAO DESTE RESULTADO.{0,400}RESULTADO VALORES DE REFERENCIA \\d{2,3} MG ?DL"
+   },
+   "parametros": {},
+   "motivo": "laudo de glicose com resultado em mg/dL",
+   "exemplos": {
+    "nome_sim": [
+     "GLICEMIA DE JEJUM"
+    ],
+    "nome_nao": [
+     "GLICOSE"
+    ],
+    "texto_sim": [
+     " GLICOSE RESULTADO 93 MG DL ",
+     " A GLICOSE ACEITACAO DESTE RESULTADO ESTA CONDICIONADA A VERIFICACAO DE SUA AUTENTICIDADE COM O LAUDO ORIGINAL OU ATRAVES DA INTERNET NO ENDERECO PAG 1 1 MATERIAL SORO COLETADO EM 10 11 2026 09 28 METODO ENZIMATICO COM HEXOQUINASE RESULTADO VALORES DE REFERENCIA 86 MG DL "
+    ],
+    "texto_nao": [
+     " GLICEMIA DE JEJUM 15 10 2026 "
+    ]
+   },
+   "notas": "Dezembro/2026: no laudo do Mont'Serrat o rodapé cai entre 'GLICOSE' e o resultado, além dos 150 caracteres."
+  },
+  {
+   "chave": "prova_conteudo.glicose_valor_antes",
+   "perfil": "glicemia",
+   "papel": "prova_conteudo",
+   "ordem": 140,
+   "padrao_nome": "^(GLICOSE|GLICEMIA)",
+   "condicao": {
+    "regex": "\\d MG ?DL GLICOSE COLETA \\d"
+   },
+   "parametros": {},
+   "motivo": "laudo de glicose com o resultado impresso antes do nome",
+   "exemplos": {
+    "nome_sim": [
+     "GLICOSE",
+     "GLICEMIA DE JEJUM"
+    ],
+    "nome_nao": [
+     "HEMOGLOBINA GLICADA"
+    ],
+    "texto_sim": [
+     " EXAME RESULTADO VALOR ES DE REFERENCIA 65 MG DL 70 0 A 99 0 MG DL GLICOSE COLETA 16 11 2026 MATERIAL SORO "
+    ],
+    "texto_nao": [
+     " GLICOSE 15 12 2026 CLINICO OCUPACIONAL "
+    ]
+   },
+   "notas": "Dezembro/2026: o OCR lê a coluna do resultado antes do nome do exame."
+  },
+  {
+   "chave": "prova_conteudo.tsh_valor_antes",
+   "perfil": "laboratorio",
+   "papel": "prova_conteudo",
+   "ordem": 150,
+   "padrao_nome": "^TSH\\b",
+   "condicao": {
+    "regex": "\\d U?UI ML TIREOESTIMULANTE"
+   },
+   "parametros": {},
+   "motivo": "laudo de TSH com o resultado impresso antes do nome",
+   "exemplos": {
+    "nome_sim": [
+     "TSH"
+    ],
+    "nome_nao": [
+     "T4 LIVRE"
+    ],
+    "texto_sim": [
+     " 0 38 A 5 33 UI ML HORMONIO 2 92 UI ML TIREOESTIMULANTE ULTRASSENSIVEL TSH METODO QUIMIOLUMINESCENCIA "
+    ],
+    "texto_nao": [
+     " TSH 15 12 2026 HEMOGRAMA "
+    ]
+   },
+   "notas": "Dezembro/2026: DASA quebra 'Hormônio / 2,92 µUI/mL / Tireoestimulante'."
+  },
+  {
+   "chave": "prova_conteudo.vdrl",
+   "perfil": "sorologia",
+   "papel": "prova_conteudo",
+   "ordem": 110,
+   "padrao_nome": "^VDRL$",
+   "condicao": {
+    "regex": "REACAO DE V ?D ?R ?L.{0,300}REAGENTE|\\bVDRL\\b.{0,150}\\bREAGENTE\\b"
+   },
+   "parametros": {},
+   "motivo": "reação de VDRL com resultado",
+   "exemplos": {
+    "nome_sim": [
+     "VDRL"
+    ],
+    "nome_nao": [
+     "VDRL QUANTITATIVO"
+    ],
+    "texto_sim": [
+     " REACAO DE V D R L DATA DE COLETA 28 10 2026 MATERIAL BIOLOGICO SORO METODO FLOCULACAO RESULTADO NAO REAGENTE ",
+     " VDRL MATERIAL SORO RESULTADO NAO REAGENTE "
+    ],
+    "texto_nao": [
+     " VDRL 28 10 2026 ESPIROMETRIA 28 10 2026 "
+    ]
+   },
+   "notas": "Novembro/2026: 'Reação de V D R L' (letras separadas pelo OCR). Dezembro/2026: também 'VDRL ... não reagente' — o resultado não tem unidade e, sem a prova, o laudo viraria 'Não encontrado'. Teste treponêmico não conta: é outro exame."
+  }
+ ]
+}
