@@ -138,6 +138,26 @@ def test_pdf_que_nao_abre_levanta_erro_para_o_ocr_seguir_na_ordem_original():
     (["LABORATÓRIO EXEMPLO", "Glicose 90 mg/dL", *["Resultado conferido"] * 12, "R.T. Unidade Toxicológico"],
      "laboratorio"),
     (["LABORATÓRIO EXEMPLO", "Cocaína negativo", "Maconha negativo", "Anfetamina negativo"], "toxicologico"),
+    # O exame pelo título que não é o principal, e o traçado que não tem título (STC-1377).
+    (["Clínica Exemplo", "Exame Audiológico", "Nome: Fulano", "Audiômetro: AD229"], "audiometria"),
+    (["Resultados do Teste de Função Pulmonar", "ID do Paciente", "Masculino 170 cm"], "espirometria"),
+    (["Fulano de Tal - Exm: ex12345", "Deitado 25mm/s", "V1", "D1", "V2", "AVR", "V3", "AVL"], "eletrocardiograma"),
+    (["FULANO (M) 30 anos", "Realização: 01/12/2026 - Arquivo: 12345_1", "50 µV", "Informe o nome do médico"],
+     "eletroencefalograma"),
+    (["GABINETE DE RADIOLOGIA DR. EXEMPLO", "Paciente: Fulano", "Campos pulmonares sem alteração"], "imagem"),
+    # "FICHA MÉDICA" como cabeçalho de outro exame; e a ficha de verdade, que cita os exames.
+    (["PREVENIR", "FICHA MÉDICA", "NOME Fulano", "Teste Ishihara/Daltonismo -", "Olho Esquerdo: Acuidade visual"],
+     "acuidade_visual"),
+    (["FICHA MÉDICA", "Anamnese: sem queixas", "Exame: Acuidade visual normal"], "ficha_clinica"),
+    # Cita o ASO em frase: recibo de entrega e declaração não são o ASO.
+    (["BR MED", "Comprovante de Recebimento de ASO", "ATESTADO DE SAÚDE OCUPACIONAL"], "outro"),
+    (["BR MED", *["Dados do colaborador"] * 12,
+      "Declaro que recebi a via correspondente ao meu Atestado de Saúde Ocupacional (ASO), ciente do teor."], "outro"),
+    (["BR MED", *["Dados do colaborador"] * 12, "ASO - Atestado de Saúde Ocupacional"], "aso"),
+    (["Gmail Recepção <contato@exemplo.com>", "Agendamento", "1 mensagem", "EXAME CLÍNICO e AUDIOMETRIA TONAL"], "outro"),
+    # Segunda folha do e-mail de agendamento: orientações de preparo, um exame por parágrafo.
+    (["ACUIDADE VISUAL / VISUAL ACUITY", "Caso faça uso de óculos, é necessário que os leve para o exame.",
+      "AUDIOMETRIA TONAL", "Não se expor a sons fortes"], "outro"),
     # E-mail impresso cita ASO e ficha, mas não é nenhum deles.
     (["De: clinica@exemplo.com", "Para: agenda@exemplo.com", "Assunto: imprimir o KIT (ASO e ficha médica)"], "outro"),
 ])
