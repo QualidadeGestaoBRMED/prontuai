@@ -13,6 +13,14 @@ permissions:
   contents: read
   packages: write
 
+# Um deploy por vez, como na v1. O deploy espera os documentos em processamento
+# (até 10 min): sem isto dois merges seguidos esperariam juntos, e o mais antigo
+# poderia subir por último. O que está rodando termina; dos que esperam, o GitHub
+# fica só com o mais novo.
+concurrency:
+  group: backend-deploy-staging
+  cancel-in-progress: false
+
 env:
   DEPLOY_PATH: ${{ vars.AWS_STAGING_VPS_DEPLOY_PATH || '/home/ubuntu/prontuai-staging' }}
 
