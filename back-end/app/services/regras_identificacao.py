@@ -97,6 +97,7 @@ CARGAS = (
     "035_nomes_laudo_dez26_b.json",
     "036_nomes_laudo_so_lista.json",
     "037_laudo_espirometria.json",
+    "038_toxicologico_capilar.json",
 )
 
 # Teto de tamanho de regex vinda do painel: as maiores da carga inicial têm ~250.

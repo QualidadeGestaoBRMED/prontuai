@@ -1,0 +1,79 @@
+{
+  "versao": "038",
+  "descricao": "Toxicológico capilar (larga janela) reconhecido pelo painel de drogas do próprio laudo (23/12/2026).",
+  "regras": [
+    {
+      "chave": "prova_conteudo.toxicologico_capilar",
+      "perfil": "toxicologico",
+      "papel": "prova_conteudo",
+      "ordem": 21,
+      "padrao_nome": "TOXICOL.*(?:CAPILAR|LARGA JANELA|QUERATINA)",
+      "condicao": {
+        "todos": [
+          {
+            "contar": [
+              {
+                "regex": "COCAINA"
+              },
+              {
+                "regex": "BENZOILECGONINA"
+              },
+              {
+                "regex": "COCAETILENO|NORCOCAINA"
+              },
+              {
+                "regex": "CANAB|MACONHA|\\bTHC\\b"
+              },
+              {
+                "regex": "ANFETAMIN"
+              },
+              {
+                "regex": "METANFETAMIN"
+              },
+              {
+                "regex": "\\bMDMA\\b|\\bMDA\\b|ECSTASY"
+              },
+              {
+                "regex": "OPIACE|MORFINA|CODEINA|HEROINA"
+              },
+              {
+                "regex": "MAZINDOL|FEMPROPOREX|ANFEPRAMONA"
+              },
+              {
+                "regex": "FENCICLIDINA"
+              }
+            ],
+            "minimo": 4
+          },
+          {
+            "regex": "NAO DETECTAD|DETECTAD|NEGATIVO|POSITIVO"
+          },
+          {
+            "regex": "\\bNG MG\\b(?! (?:DE )?CREAT).{0,120}\\bNG MG\\b(?! (?:DE )?CREAT)"
+          }
+        ]
+      },
+      "parametros": {},
+      "motivo": "laudo capilar por substância ({contagem} drogas) com resultado",
+      "exemplos": {
+        "nome_sim": [
+          "TOXICOLOGICO CAPILAR",
+          "EXAME TOXICOLOGICO DE LARGA JANELA"
+        ],
+        "nome_nao": [
+          "TOXICOLOGICO",
+          "TOXICOLOGICO URINA"
+        ],
+        "texto_sim": [
+          " LAUDO DE ANALISE TOXICOLOGICA ORIGEM DA COLETA CABELO ANFETAMINA 0 2 NG MG NAO DETECTADO COCAINA 0 5 NG MG NAO DETECTADO MORFINA 0 2 NG MG NAO DETECTADO MACONHA THC 0 05 NG MG NAO DETECTADO ",
+          " COCAINA NEGATIVO MACONHA NEGATIVO MAZINDOL NEGATIVO COCAINA BENZOILECGONINA 0 05 NG MG MORFINA CODEINA 0 2 NG MG "
+        ],
+        "texto_nao": [
+          " MEDICO RESPONSAVEL PELO PCMSO TOXICOLOGICO CAPILAR COCAINA NEGATIVO 300 NG ML BENZOILECGONINA NEGATIVO THC NEGATIVO 50 NG ML ANFETAMINAS NEGATIVO MATERIAL URINA ",
+          " CADEIA DE CUSTODIA COMPRIMENTO DO SEGMENTO DE PELO JANELA DE DETECCAO 180 DIAS DROGAS ANALISADAS COCAINA BENZOILECGONINA MACONHA THC MAZINDOL MORFINA "
+        ]
+      },
+      "notas": "23/12/2026: a regra do toxicológico exclui o capilar de propósito (o de urina não o prova) e o laudo do capilar saía como faltante. A unidade ng/mg por droga é a marca: o de urina usa ng/mL e a cadeia de custódia lista as drogas sem unidade nem resultado. 'Pelo', 'cabelo' e 'janela de detecção' não servem: aparecem no ASO, no preparo e na custódia."
+    }
+  ]
+}
