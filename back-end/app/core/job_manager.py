@@ -199,6 +199,13 @@ class JobManager:
         logger.info(f"[JobManager] Job criado: {job_id} (tipo={job_type})")
         return job_id
 
+    def adotar(self, record: Dict[str, Any]) -> Job:
+        """Traz para a memória um job que está no banco (retomada no startup)."""
+        job = self._hydrate_job_from_record(record)
+        with self._lock:
+            self._jobs[job.job_id] = job
+        return job
+
     async def get_job(self, job_id: str) -> Optional[Job]:
         """Retorna um job pelo ID."""
         with self._lock:

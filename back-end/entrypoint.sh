@@ -14,10 +14,12 @@ NGINX_PID=$!
 # Aguardar nginx iniciar
 sleep 2
 
-# Iniciar aplicação FastAPI com gunicorn
+# Iniciar aplicação FastAPI com gunicorn. Exportado para a aplicação saber quantos
+# workers tem (a retomada de envios só roda com um).
+export WORKERS=${WORKERS:-4}
 echo "Iniciando FastAPI com Gunicorn..."
 exec gunicorn main:app \
-    --workers ${WORKERS:-4} \
+    --workers "$WORKERS" \
     --worker-class uvicorn.workers.UvicornWorker \
     --bind 127.0.0.1:8000 \
     --timeout 120 \

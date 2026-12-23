@@ -808,6 +808,47 @@ class PostgresUserDatabase:
         finally:
             session.close()
 
+    def tomar_jobs_interrompidos(self, *, criados_desde: datetime, criados_ate: datetime, mensagem: str) -> list[dict]:
+        """Jobs ativos deixados pelo processo anterior, já marcados como retomados (ver `services/retomada_envios`).
+
+        `retomadas` no metadata conta as vezes, e o `updated_at` novo tira o job da mira do watchdog.
+        """
+        session = self._get_session()
+        try:
+            models = (
+                session.query(JobModel)
+                .filter(JobModel.status.in_(["pending", "in_progress"]))
+                .filter(JobModel.created_at >= criados_desde, JobModel.created_at < criados_ate)
+                .order_by(JobModel.created_at.asc())
+                .with_for_update(skip_locked=True)
+                .all()
+            )
+            for model in models:
+                metadata = self._model_to_job_dict(model)["metadata"] or {}
+                metadata["retomadas"] = int(metadata.get("retomadas") or 0) + 1
+                model.metadata_json = json.dumps(metadata, ensure_ascii=False)
+                model.status = "pending"
+                model.message = mensagem
+                model.updated_at = datetime.utcnow()
+            session.commit()
+            return [self._model_to_job_dict(model) for model in models]
+        finally:
+            session.close()
+
+    def documento_do_arquivo(self, file_path: str, desde: datetime) -> Optional[Document]:
+        """O documento gravado a partir deste PDF guardado, enviado de `desde` em diante."""
+        session = self._get_session()
+        try:
+            model = (
+                session.query(DocumentModel)
+                .filter(DocumentModel.uploaded_at >= desde, DocumentModel.file_path == file_path)
+                .order_by(DocumentModel.uploaded_at.asc())
+                .first()
+            )
+            return self._model_to_document(model) if model else None
+        finally:
+            session.close()
+
     def list_job_records_scoped(
         self,
         *,

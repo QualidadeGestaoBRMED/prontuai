@@ -376,6 +376,14 @@ async def startup_event():
     except Exception as e:
         logger.warning(f"Carga do vocabulário de nomes falhou: {e}")
 
+    # Envios que o processo anterior deixou pela metade (deploy, queda). Antes do watchdog, que os daria como falhos.
+    try:
+        from app.api.v1_brmed import refazer_envio
+        from app.services import retomada_envios
+        retomada_envios.retomar_no_startup(refazer_envio)
+    except Exception as e:
+        logger.warning(f"Retomada dos envios interrompidos falhou: {type(e).__name__}")
+
     # Watchdog de jobs para encerrar processamentos travados
     try:
         from app.core.job_watchdog import job_watchdog_loop

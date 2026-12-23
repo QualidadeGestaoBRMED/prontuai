@@ -21,6 +21,9 @@ services:
       - REORDENAR_PAGINAS_NO_ENVIO=true
       # JobManager está em memória; múltiplos workers causam 404 em /v1/jobs.
       - WORKERS=${WORKERS:-1}
+      # Refaz no startup os envios que a troca do container interrompeu (STC-1252).
+      # Exige WORKERS=1 e um back-end só neste banco.
+      - RETOMAR_ENVIOS_NO_STARTUP=true
       # Rate limit compartilhado entre instâncias
       - REDIS_URL=${REDIS_URL:-redis://prontuai-redis-stg:6379/0}
       # Limites por minuto (auth conta por IP; os demais por usuário logado).

@@ -17,6 +17,9 @@ services:
       # logs passam a sair do perimetro para a VPS compartilhada.
       - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-true}
       - WORKERS=${WORKERS:-1}
+      # Refaz no startup os envios que a troca do container interrompeu (STC-1252).
+      # Exige WORKERS=1 e um back-end só neste banco.
+      - RETOMAR_ENVIOS_NO_STARTUP=true
       # Rate limit compartilhado entre instâncias
       - REDIS_URL=${REDIS_URL:-redis://prontuai-redis:6379/0}
       # Limites por minuto (auth conta por IP; os demais por usuário logado).
