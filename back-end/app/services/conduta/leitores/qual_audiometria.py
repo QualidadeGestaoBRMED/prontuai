@@ -116,6 +116,9 @@ _OPCOES_GRAU = re.compile(r"\(\s*\)?\s*LEVE\b.{0,12}\(\s*\)?\s*MODERAD|\(\s*\)?\
 # dos padrões de normalidade" / "Limiares tonais alterados, sugerindo Perda Auditiva:". Com a caixa marcada a linha
 # começa por "(X)" e não casa.
 _OPCAO_CONCLUSAO = re.compile(r"LIMIARES TONAIS (?:DENTRO DOS PADROES DE NORMALIDADE|(ALTERADOS,? SUGERINDO PERDA AUDITIVA ?:))")
+# O par da Portaria 19 no formulário manuscrito ("Dentro dos limites aceitáveis" / "Rebaixamento Auditivo", com a caixinha
+# à esquerda): sem a marca não se sabe qual vale, e o "rebaixamento" impresso dava "alterado" em exame normal (23/12/2026).
+_OPCAO_PORTARIA = re.compile(r"(?:LIMIARES )?DENTRO DOS LIMITES ACEITAVEIS|(REBAIXAMENTO AUDITIVO)")
 _OPCAO = re.compile(
     r"(?:NORMAL|ALTERAD[OA]S?|ESTAVEL|AGRAVAMENTO|DESENCADEAMENTO|PIORA|MELHORA|REFERENCIAL|SEQUENCIAL"
     r"|(?:LIMIARES )?ACEITAVEIS|(?:NAO )?SUGESTIV[OA]S? DE (?:PAIR|PAINPSE|PERDA[A-Z ]*)|CONDUTIVA|NEUROSSENSORIAL"
@@ -140,6 +143,8 @@ _ALTERADO = re.compile(
     # Laudo manuscrito (21/12/2026): "dentro da normalidade conforme média tritonal, COM ALTERAGAO em 6K - 30dB"
     # (alteração lida com G/Z/LL), "PERDA ISOLADA nas frequências 4K e 6K", "curva apresenta QUEDA NAS FREQUÊNCIAS".
     r"|MEDIA TRITONAL\b.{0,60}\bCONFIGURACAO (?:AUDIOMETRICA )?(?:EM )?(?:\| )?(?:EM )?(?:ENTALHE|DESCENDENTE)"
+    # "Limiares aucudegicar com alterocoo bilaterol / com configuração entolhe OE" (manuscrito, 23/12/2026).
+    r"|\bLIMIARES (?:\w+ )?COM ALTER\w{3,6}\b|CONFIGURACAO (?:EM )?ENT[AO]LHE"
     r"|\bA[LI]{1,2}[TL]ERA[GCZ]\w*|PERDA ISOLADA|(?:QUEDA|PERDA) NAS? FREQU"
 )
 # Rodapé/legenda de critério que cita "perda auditiva" sem ser conclusão.
@@ -257,6 +262,10 @@ def _linhas_lidas(linhas: list[str], a: int, b: int) -> list[str]:
     if len({bool(m.group(1)) for _, m in modelo}) == 2:
         for k, _ in modelo:
             fora[k] = True
+    portaria = [(k, m) for k, n in enumerate(seg) if (m := _OPCAO_PORTARIA.fullmatch(n))]
+    for (k, m), (k2, m2) in zip(portaria, portaria[1:]):
+        if k2 - k <= 2 and bool(m.group(1)) != bool(m2.group(1)):
+            fora[k] = fora[k2] = True
     opc = [bool(_OPCAO.fullmatch(n)) for n in seg]
     for k in range(len(seg)):
         # "Obstrução Total" / "Obstrução Parcial" / "Alterada": a opção logo depois de outra da meatoscopia é dela.

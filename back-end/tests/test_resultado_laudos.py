@@ -831,3 +831,21 @@ def test_acuidade_com_a_medida_em_outra_pagina():
 def test_acuidade_corte_do_protocolo_brmed(laudo, esperado):
     from app.services.conduta.leitores import qual_acuidade
     assert qual_acuidade.ler("ACUIDADE VISUAL\n" + laudo)["acuidade_visual"] == esperado
+
+
+# ── Bateria de 30 documentos (23/12/2026) ──
+
+def test_audiometria_com_as_duas_opcoes_impressas_e_sem_marca():
+    from app.services.conduta.leitores import qual_audiometria
+
+    opcoes = "AUDIOMETRIA\nAUDIÔMETRO\nDIAGNÓSTICO AUDIOLÓGICO E EVOLUTIVO\n{}\n{}\nEstável\nDesencadeamento\nAgravamento\n"
+    ler = lambda *linhas: qual_audiometria.ler(opcoes.format(*linhas))["audiometria"]
+    assert ler("Dentro dos limites aceitáveis", "Rebaixamento Auditivo") == "sem_conclusao"
+    assert ler("Dentro dos limites aceitáveis", "(X) Rebaixamento Auditivo") == "alterado"
+
+
+def test_audiometria_manuscrita_com_alteracao_mal_lida():
+    from app.services.conduta.leitores import qual_audiometria
+
+    md = "AUDIOMETRIA OCUPACIONAL\nORELHA DIREITA\nLaudo: Limiares aucudegicar com alterocoo bilaterol\n00 com configuração entolhe OE\n"
+    assert qual_audiometria.ler(md)["audiometria"] == "alterado"
