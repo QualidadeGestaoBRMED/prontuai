@@ -849,3 +849,12 @@ def test_audiometria_manuscrita_com_alteracao_mal_lida():
 
     md = "AUDIOMETRIA OCUPACIONAL\nORELHA DIREITA\nLaudo: Limiares aucudegicar com alterocoo bilaterol\n00 com configuração entolhe OE\n"
     assert qual_audiometria.ler(md)["audiometria"] == "alterado"
+
+
+def test_glicemia_do_cabecalho_do_aparelho_nao_fecha_o_ecg():
+    from app.services.conduta.leitores import qual_ecg
+
+    cabecalho = "LAUDO DE ELETROCARDIOGRAMA (ECG)\nNome: Fulano de Tal\nGlicemia\n{}\nIMC (kg/cm) 32\nRitmo sinusal\nImpressão: exame normal\n"
+    assert qual_ecg.ler(cabecalho.format("(mg/dL) 0"))["ecg"] == "normal"
+    # O laudo de glicemia de verdade continua encerrando.
+    assert qual_ecg.ler("ELETROCARDIOGRAMA\nNome: Fulano\nGLICEMIA\nMaterial: soro\nExame normal\n")["ecg"] is None

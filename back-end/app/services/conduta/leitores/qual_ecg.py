@@ -127,6 +127,13 @@ def _item_de_lista(linhas: list[str], i: int) -> bool:
     return bool(_ITEM_NUMERADO.match(prox) or (len(prox) <= 90 and _OUTRO_TITULO.search(prox)))
 
 
+def _campo_do_aparelho(linhas: list[str], j: int) -> bool:
+    """"Glicemia" / "(mg/dL) 0" no cabeçalho do aparelho, junto do IMC e do colesterol: não é título de outro exame, e
+    fechava a janela antes da conclusão ("Impressão: exame normal" saía sem laudo; 23/12/2026)."""
+    return bool(re.fullmatch(r"(?:GLICEMIA|GLICOSE)\b.{0,12}", linhas[j])
+                and re.match(r"\(?MG ?/ ?DL\)?\W*\d*$", linhas[j + 1] if j + 1 < len(linhas) else ""))
+
+
 def _janelas(linhas: list[str]) -> list[str]:
     janelas: list[str] = []
     i = 0
@@ -138,7 +145,8 @@ def _janelas(linhas: list[str]) -> list[str]:
             j = i + 1
             while j < len(linhas) and orcamento > 0:
                 lj = linhas[j]
-                if len(lj) <= 90 and _OUTRO_TITULO.search(lj) and not _TITULO_ECG.search(lj):
+                if (len(lj) <= 90 and _OUTRO_TITULO.search(lj) and not _TITULO_ECG.search(lj)
+                        and not _campo_do_aparelho(linhas, j)):
                     break
                 if _PAGINA.match(lj) and len(corpo) > 3:  # laudo não costuma atravessar página
                     break
