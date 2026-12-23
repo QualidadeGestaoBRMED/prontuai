@@ -1,0 +1,110 @@
+{
+ "versao": "035",
+ "descricao": "Etanol na urina, triglicérides e lipidograma por fração dados como faltantes com o laudo anexado (23/12/2026).",
+ "regras": [
+  {
+   "chave": "prova_conteudo.etanol_urina",
+   "perfil": "etanol",
+   "papel": "prova_conteudo",
+   "ordem": 40,
+   "padrao_nome": "^(?=.*(?:ETANOL|ALCOOL))(?=.*URIN)",
+   "condicao": {
+    "regex": "(ETANOL|ALCOOL ETILICO).{0,200}URINA|URINA.{0,200}(ETANOL|ALCOOL ETILICO)|ETANOL MATERI ?AL (?:BIOLOGICO )?URI ?NA\\b"
+   },
+   "parametros": {},
+   "motivo": "laudo de etanol em urina",
+   "exemplos": {
+    "nome_sim": [
+     "ETANOL URINARIO",
+     "ALCOOL NA URINA"
+    ],
+    "nome_nao": [
+     "ETANOL SANGUINEO"
+    ],
+    "texto_sim": [
+     " ETANOL MATERIAL URINA RESULTADO NAO DETECTADO ",
+     " ETANOL MATERI AL URI NA COLETADO EM 02 12 2026 METODO CROMATOGRAFI A GASOSA RESUL TADO 1 0 MG L "
+    ],
+    "texto_nao": [
+     " ETANOL SORO ",
+     " ETANOL MATERIAL SORO COLETADO EM 02 12 2026 RESULTADO 1 0 MG L "
+    ]
+   },
+   "notas": "Dezembro/2026: laudo com as palavras partidas pelo OCR ('MATERI AL URI NA'), em 2 documentos que o revisor liberou."
+  },
+  {
+   "chave": "prova_conteudo.lipidograma",
+   "perfil": "lipidios",
+   "papel": "prova_conteudo",
+   "ordem": 10,
+   "padrao_nome": "LIPIDOGRAMA|PERFIL LIPIDICO",
+   "condicao": {
+    "contar": [
+     {
+      "regex": "COLESTEROL TOTAL(?:.{0,150}MG ?DL|.{0,250}RESULTADO \\d{1,3}(?: \\d)? MG ?DL)"
+     },
+     {
+      "regex": "HDL(?:.{0,150}MG ?DL|.{0,250}RESULTADO \\d{1,3}(?: \\d)? MG ?DL)"
+     },
+     {
+      "regex": "LDL(?:.{0,150}MG ?DL|.{0,250}RESULTADO \\d{1,3}(?: \\d)? MG ?DL)"
+     },
+     {
+      "regex": "TRIGLICER(?:.{0,150}MG ?DL|.{0,250}RESULTADO \\d{1,3}(?: \\d)? MG ?DL)"
+     }
+    ],
+    "minimo": 3
+   },
+   "parametros": {},
+   "motivo": "laudos dos componentes do perfil lipídico com resultado em mg/dL",
+   "exemplos": {
+    "nome_sim": [
+     "LIPIDOGRAMA",
+     "PERFIL LIPIDICO"
+    ],
+    "nome_nao": [
+     "COLESTEROL TOTAL"
+    ],
+    "texto_sim": [
+     " COLESTEROL TOTAL 180 MG DL HDL 50 MG DL LDL 110 MG DL ",
+     " TRIGLICERIDEOS DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 60 6 MG DL COLESTEROL TOTAL DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 184 8 MG DL COLESTEROL HDL DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 56 5 MG DL COLESTEROL LDL DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 116 2 MG DL "
+    ],
+    "texto_nao": [
+     " COLESTEROL TOTAL 180 MG DL HDL 50 MG DL ",
+     " PADRONIZACAO DO PERFIL LIPIDICO ",
+     " COLESTEROL TOTAL DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 184 8 MG DL COLESTEROL HDL DATA E HORA DE COLETA 11 12 2026 08 52 DATA E HORA DE LIBERACAO 11 12 2026 14 42 MATERIAL BIOLOGICO SORO METODO ENZIMATICO VALOR DE REFERENCIA RESULTADO 56 5 MG DL "
+    ]
+   },
+   "notas": "Recuperar faltante pelo conteúdo: replay em 2.581 documentos (14/09 a 05/10) contra o revisor, +15 corrigidos, −2. Dezembro/2026: laudo por fração com coleta, liberação e método entre o nome e o resultado passava dos 150 caracteres; a janela vai a 250 quando o valor vem depois de 'RESULTADO'."
+  },
+  {
+   "chave": "prova_conteudo.triglicerideos",
+   "perfil": "lipidios",
+   "papel": "prova_conteudo",
+   "ordem": 130,
+   "padrao_nome": "^TRIGLICER[A-Z]+$",
+   "condicao": {
+    "regex": "TRIGLICER[A-Z]+ (?:DATA|METODO|MATERIAL).{0,250}RESULTADO \\d{2,4}(?: \\d)? MG ?DL"
+   },
+   "parametros": {},
+   "motivo": "triglicerídeos com método e resultado",
+   "exemplos": {
+    "nome_sim": [
+     "TRIGLICERIDEOS",
+     "TRIGLICERIDES"
+    ],
+    "nome_nao": [
+     "COLESTEROL TOTAL"
+    ],
+    "texto_sim": [
+     " TRIGLICERIDES DATA DE COLETA 09 12 2026 07 46 MATERIAL BIOLOGICO SORO METODO ENZIMATICO REACAO DE TRINDER ASPECTO DO SORO LIMPIDO VALORES REFERENCIAIS RESULTADO 148 MG DL "
+    ],
+    "texto_nao": [
+     " TRIGLICERIDEOS 09 12 2026 ESPIROMETRIA 09 12 2026 ",
+     " TRIGLICERIDES DATA DE COLETA 09 12 2026 COM JEJUM INFERIOR A 150 MG DL "
+    ]
+   },
+   "notas": "Dezembro/2026: laudo impresso como 'Triglicérides', com método e resultado, dado como faltante; o revisor liberou."
+  }
+ ]
+}
