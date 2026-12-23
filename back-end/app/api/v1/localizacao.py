@@ -212,6 +212,7 @@ def divergencias_do_documento(
             payload.get("patient_name"),
             payload.get("cpf_processado") or document.cpf,
             (payload.get("analysis_details") or {}).get("outra_pessoa"),
+            payload.get("reordenacao_paginas"),
         )
     except Exception as e:
         # Informativo: falha aqui não trava a tela. Só o tipo do erro vai para o log.

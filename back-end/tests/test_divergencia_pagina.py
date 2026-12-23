@@ -171,3 +171,40 @@ def test_outra_pessoa_traz_o_nome_dela(monkeypatch):
     assert nomes[("nome_paciente", "diferente", 5)]
     assert "CICRANO" in nomes[("nome_paciente", "diferente", 5)].upper()
     assert nomes[("nome_paciente", "ausente", 3)] is None
+
+
+# ── A folha que continua o laudo da anterior ────────────────────────────────
+
+FICHA_1 = ["Ficha Médica", "Nome Completo: MARIA FICTICIA DA SILVA", "Anamnese: sem queixas"]
+FICHA_2 = ["Exame Físico", "Ficha Clínica Ocupacional", "Paciente orientado e corado", "Pressão Arterial 120/80",
+           *["Normal"] * 7, "Médico Examinador", "Paciente"]  # assinaturas no rodapé
+
+
+def _ausentes_em(paginas, inicio, reordenacao=None):
+    titulo = {"x": 0, "y": 0, "w": 1, "h": 1}
+    respostas = [_resposta(*[(texto, 0.05 * i) for i, texto in enumerate(pagina, 1)]) for pagina in paginas]
+    achados = divergencia_pagina.divergencias(
+        _linhas_de(*respostas), {inicio: titulo}, set(), "MARIA FICTICIA DA SILVA", None, None, reordenacao
+    )
+    return [a["pagina"] for a in achados]
+
+
+def test_segunda_folha_da_ficha_vale_o_nome_da_primeira():
+    assert _ausentes_em([FICHA_1, FICHA_2], 2) == []
+    lado_a_lado = {"ordem": [3, 4], "tipos": ["outro", "outro", "ficha_clinica", "ficha_clinica"]}
+    assert _ausentes_em([FICHA_1, FICHA_2], 2, lado_a_lado) == []
+
+
+def test_pagina_que_a_reordenacao_aproximou_continua_com_o_aviso():
+    aproximadas = {"ordem": [1, 3, 2], "tipos": ["ficha_clinica", "outro", "ficha_clinica"]}
+    assert _ausentes_em([FICHA_1, FICHA_2, ["Declaração"]], 2, aproximadas) == [2]
+
+
+@pytest.mark.parametrize("campo", ["Nome:", "Nome do Colaborador:", "Paciente", "Idade"])
+def test_formulario_com_identificacao_em_branco_continua_com_o_aviso(campo):
+    assert _ausentes_em([FICHA_1, ["Ficha Médica", campo, "Exame Físico"]], 2) == [2]
+
+
+def test_folha_anterior_de_outro_exame_nao_conta():
+    audio = ["Audiometria Tonal", "Nome: MARIA FICTICIA DA SILVA"]
+    assert _ausentes_em([audio, FICHA_2], 2) == [2]

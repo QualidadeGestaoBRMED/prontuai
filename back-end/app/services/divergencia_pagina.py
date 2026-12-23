@@ -11,7 +11,9 @@ dois sentidos:
   (`identidade_laudo`), sem detectar de novo.
 - **ausente**: o laudo de um exame da tabela não traz o nome do paciente
   (campo `nome_paciente`), ou não traz nem o nome nem o CPF (campo `cpf`).
-  O laudo vai da página em que ele começa até a anterior ao próximo laudo.
+  O laudo vai da página em que ele começa até a anterior ao próximo laudo; a
+  folha que continua o laudo da anterior vale pelo nome que está nela
+  (`_nome_na_folha_anterior`).
 
 O que ficou de fora, por medição em 500 documentos de produção (cópia de
 09/12/2026):
@@ -38,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Optional
 
-from app.services import identidade_laudo, layout_ocr
+from app.services import identidade_laudo, layout_ocr, reordenacao_paginas
 
 DIFERENTE = "diferente"
 AUSENTE = "ausente"
@@ -170,6 +172,13 @@ _ROTULO_NOME_SOZINHO = re.compile(
     r"(?i)^[\s#*>|-]*(?:nome(?:\s+do\s+paciente|\s+completo)?|paciente|patient(?:\s+name)?|"
     r"colaborador[a]?|funcion[aá]ri[oa]|trabalhador[a]?|sobrenome)\s*:?\s*$"
 )
+# Qualquer campo do cabeçalho em que um formulário identifica o paciente, com ou sem valor. Exige o rótulo sozinho
+# ou seguido de dois-pontos: "Paciente orientado e corado" é frase do exame físico, não cabeçalho.
+_ROTULO_IDENTIFICACAO = re.compile(
+    r"(?i)^[\s#*>|-]*(?:nome(?:\s+d[oa]\s+\w+|\s+completo)?|paciente|patient(?:\s+name)?|colaborador[a]?|"
+    r"funcion[aá]ri[oa]|trabalhador[a]?|sobrenome|idade|(?:data\s+de\s+)?nascimento|data\s+nasc\.?|c\.?p\.?f\.?|r\.?g\.?)"
+    r"\s*(?::.*)?$"
+)
 _ROTULO_CPF = re.compile(r"(?i)\bC\.?P\.?F\b")
 
 
@@ -207,6 +216,62 @@ def _apontar(campo: Optional[tuple], titulo: tuple[int, dict]) -> tuple[int, dic
     return linha.pagina, layout_ocr.caixa_json(caixa)
 
 
+def _folhas_de_continuacao(
+    por_pagina: dict[int, list[layout_ocr.LinhaPosicionada]], reordenacao: Optional[dict]
+) -> set[int]:
+    """
+    Páginas que são do mesmo tipo da anterior e chegaram do lado dela no PDF da
+    clínica: a segunda folha da ficha, a do laboratório. Página do mesmo tipo que
+    a reordenação aproximou não conta, pode ser outro laudo.
+    """
+    ultima = max(por_pagina, default=0)
+    ordem = (reordenacao or {}).get("ordem") or []
+    tipos_originais = (reordenacao or {}).get("tipos") or []
+    if len(ordem) == len(tipos_originais) and len(ordem) >= ultima:
+        tipos = [tipos_originais[original - 1] for original in ordem]
+    else:
+        ordem = list(range(1, ultima + 1))
+        tipos = []
+        for pagina in ordem:
+            texto = "\n".join(linha.texto for linha in por_pagina.get(pagina, []))
+            tipos.append(reordenacao_paginas.tipo_da_pagina(texto, len(texto.split())))
+    return {
+        i + 1
+        for i in range(1, len(ordem))
+        if tipos[i] == tipos[i - 1] and tipos[i] not in ("outro", "em_branco") and abs(ordem[i] - ordem[i - 1]) == 1
+    }
+
+
+def _tem_cabecalho_proprio(linhas: list[layout_ocr.LinhaPosicionada]) -> bool:
+    """A página tem campo de identificação na metade de cima. No rodapé, "Paciente" é a linha da assinatura."""
+    return any(
+        linha.caixa[1] < layout_ocr.ESCALA / 2 and _ROTULO_IDENTIFICACAO.match(linha.texto) for linha in linhas
+    )
+
+
+def _nome_na_folha_anterior(
+    inicio: int,
+    por_pagina: dict[int, list[layout_ocr.LinhaPosicionada]],
+    continuacoes: set[int],
+    paginas_lista: set[int],
+    nome_paciente: Optional[str],
+) -> bool:
+    """
+    O exame aparece na segunda folha do laudo (o "Exame Físico" da ficha, o
+    hemograma do laboratório) e o nome do paciente só na primeira (23/12/2026).
+    Folha com cabeçalho de identificação próprio, mesmo em branco, é outro
+    formulário e não herda: o campo vazio é justamente o aviso.
+    """
+    pagina = inicio
+    while pagina in continuacoes and pagina - 1 not in paginas_lista:
+        if _tem_cabecalho_proprio(por_pagina.get(pagina, [])):
+            return False
+        pagina -= 1
+        if nome_presente([linha.texto for linha in por_pagina.get(pagina, [])], nome_paciente):
+            return True
+    return False
+
+
 def _ausentes(
     linhas: list[layout_ocr.LinhaPosicionada],
     inicios_laudo: dict[int, dict],
@@ -214,6 +279,7 @@ def _ausentes(
     nome_paciente: Optional[str],
     cpf_paciente: str,
     de_outras_pessoas: set[int] = frozenset(),
+    reordenacao: Optional[dict] = None,
 ) -> list[dict]:
     """
     O laudo sem o nome do paciente, ou sem o nome e sem o CPF. O aviso aponta o
@@ -229,12 +295,15 @@ def _ausentes(
     alheias = {id(linhas[i]) for i in de_outras_pessoas}
     ultima = max(por_pagina)
     inicios = sorted(inicios_laudo)
+    continuacoes = _folhas_de_continuacao(por_pagina, reordenacao)
     achados = []
     for n, inicio in enumerate(inicios):
         fim = inicios[n + 1] - 1 if n + 1 < len(inicios) else ultima
         do_laudo = [l for p in range(inicio, fim + 1) if p not in paginas_lista for l in por_pagina.get(p, [])]
         textos = [l.texto for l in do_laudo]
         if nome_presente(textos, nome_paciente):
+            continue
+        if _nome_na_folha_anterior(inicio, por_pagina, continuacoes, paginas_lista, nome_paciente):
             continue
         titulo = (inicio, inicios_laudo[inicio])
         proprias = [l for l in do_laudo if id(l) not in alheias]
@@ -254,6 +323,7 @@ def divergencias(
     nome_paciente: Optional[str],
     cpf_paciente: Optional[str],
     outras_pessoas: Optional[Iterable[dict]] = None,
+    reordenacao: Optional[dict] = None,
 ) -> list[dict]:
     """
     Cada página em que o CPF ou o nome não bate: {campo, tipo, pagina, caixas, nome}.
@@ -264,13 +334,14 @@ def divergencias(
     com a caixa (já em fração da página, `layout_ocr.caixa_json`) da linha que
     o identifica (o título), fora das páginas de lista
     (`paginas_lista`: ASO, voucher). `outras_pessoas` é o
-    `analysis_details.outra_pessoa` gravado. Uma entrada por campo, tipo e
+    `analysis_details.outra_pessoa` gravado e `reordenacao`, o
+    `reordenacao_paginas` (sem ele, os tipos saem do texto). Uma entrada por campo, tipo e
     página, em ordem de campo (CPF, nome), tipo (diferente, ausente) e página.
     A página do aviso de ausente é a do campo que ele aponta (ver `_ausentes`).
     """
     cpf = _digitos(cpf_paciente)
     achados = _diferentes(linhas, outras_pessoas or []) + _ausentes(
-        linhas, inicios_laudo, paginas_lista, nome_paciente, cpf, _linhas_de_outras_pessoas(linhas, outras_pessoas)
+        linhas, inicios_laudo, paginas_lista, nome_paciente, cpf, _linhas_de_outras_pessoas(linhas, outras_pessoas), reordenacao
     )
     vistos: dict[tuple[str, str, int], dict] = {}
     for achado in achados:
