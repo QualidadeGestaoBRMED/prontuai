@@ -145,24 +145,16 @@ def _so_na_lista(exame, md=None):
 
 def test_exame_pedido_so_na_lista_vira_faltante():
     comparativo = _so_na_lista("URÉIA")
-    assert ev.resolver_so_lista(comparativo, lambda _e: True) == (["URÉIA"], [])
+    assert ev.resolver_so_lista(comparativo) == ["URÉIA"]
     ureia = comparativo[0]
     assert ureia["status"] == "faltante" and ureia["justificativa"] == ev.JUSTIFICATIVA_SO_LISTA
     assert ureia["ajuste"] == {"regra": "exigir_laudo", "tipo": "LABORATORIO", "antes": "encontrado"}
     assert "evidencia" not in ureia and "linha_origem" not in ureia
 
 
-def test_exame_que_o_brnet_nao_pediu_sai_da_comparacao():
-    # Ficha de recepção com todos os exames impressos, de quem só fez o clínico.
-    comparativo = [{"exame": "CLÍNICO OCUPACIONAL", "status": "encontrado"}] + _so_na_lista(
-        "HEMOGRAMA", "Exame Clinico\nTeste de Ishihara\nHemograma\n## TGO\nAudiometria\n")
-    assert ev.resolver_so_lista(comparativo, lambda e: e != "HEMOGRAMA") == ([], ["HEMOGRAMA"])
-    assert [i["exame"] for i in comparativo] == ["CLÍNICO OCUPACIONAL"]
-
-
 def test_prova_pelo_conteudo_mantem_o_exame():
     comparativo = _so_na_lista("URÉIA")
-    assert ev.resolver_so_lista(comparativo, lambda _e: True, lambda _e: "laudo com resultado") == ([], [])
+    assert ev.resolver_so_lista(comparativo, lambda _e: "laudo com resultado") == []
     assert comparativo[0]["status"] == "encontrado" and comparativo[0]["evidencia"] == "com_resultado"
 
 
@@ -230,6 +222,7 @@ def test_workflow_exame_so_listado(monkeypatch, pedidos, tabela_final, faltantes
     assert [(i["exame"], i["status"]) for i in resultado["tabela_comparacao"]] == tabela_final
     assert resultado["status"] == "success"
     assert resultado["validation_result"]["exames_faltantes"] == faltantes
+    assert resultado["validation_result"]["exames_extras"] == [e for e, s in tabela_final if s == "extra_no_ocr"]
     assert ws.decisao_da_ia(resultado) == ("pending" if faltantes else "validated")
     assert resultado["decisao_final"].startswith("Faltam exames" if faltantes else "Todos os exames")
     assert "exames_so_lista" not in resultado["confidence_details"]

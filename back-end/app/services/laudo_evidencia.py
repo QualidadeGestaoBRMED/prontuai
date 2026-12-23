@@ -42,7 +42,7 @@ do voucher e do e-mail de agendamento).
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app.services import evidencia_laboratorio, regras_identificacao
 
@@ -71,6 +71,9 @@ def evidencia_de_faltante(exame_norm: str, markdown_norm: str) -> Optional[str]:
 # que casa ("RADIOGRAFIA DE TÓRAX PADRÃO OIT" é RX_OIT, não RX). As que não
 # exigem laudo (sem condição) continuam no catálogo só para classificar e ficar
 # fora da exigência.
+
+
+JUSTIFICATIVA_NAO_PEDIDO = "Este exame foi encontrado no documento, mas não está previsto na lista de exames do BRNET."
 
 
 def tipo_do_exame(exame_norm: str) -> Optional[str]:
@@ -211,3 +214,57 @@ def ajustar_comparativo(
                 item["ajuste"] = {"regra": "conteudo_do_laudo", "motivo": motivo, "antes": "faltante"}
                 mudancas.append({"exame": exame, "de": "faltante", "para": "encontrado", "regra": "conteudo_do_laudo"})
     return mudancas
+
+
+def tirar_nao_pedidos_sem_laudo(
+    comparativo: list[dict[str, Any]],
+    markdown: str,
+    normalizar: Callable[[str], str],
+    foi_pedido: Callable[[str], bool],
+    sinonimos_de: Callable[[str], Iterable[str]] = lambda _chave: (),
+) -> list[str]:
+    """
+    Tira do comparativo, no lugar, o exame que o BRNET não pediu e que o documento só CITA. Devolve os nomes.
+
+    "Além do previsto" é o exame que está de fato no PDF e não foi pedido (23/12/2026). Citado na lista do ASO, na guia
+    ou na ficha de recepção não conta, e virar faltante seria cobrar exame que ninguém pediu. Fica o que tem laudo:
+
+      - conteúdo que prova o exame (`evidencia_de_faltante`);
+      - laboratório: resultado perto do nome ou valor lido no laudo;
+      - os demais: a marca do laudo, quando o exame tem, e o nome fora das listas.
+
+    O que fica é extra, mesmo que a comparação o tenha dado como encontrado. Roda ANTES de `ajustar_comparativo`.
+    """
+    markdown_norm = f" {normalizar(markdown or '')} "
+    if not markdown_norm.strip():
+        return []
+    nao_pedidos = [i for i in comparativo if i.get("exame") and i.get("status") != "faltante" and not foi_pedido(i["exame"])]
+    if not nao_pedidos:
+        return []
+    laboratorio = [{"exame": i["exame"], "status": "encontrado"} for i in nao_pedidos
+                   if evidencia_laboratorio.eh_laboratorio(i["exame"])]
+    if evidencia_laboratorio.anotar_comparativo(laboratorio, markdown, sinonimos_de):
+        evidencia_laboratorio.reconhecer_pelo_valor_lido(laboratorio, markdown)
+    evidencia = {i["exame"]: i.get("evidencia") for i in laboratorio}
+    fora_das_listas = f" {' '.join(sem_listas(markdown_norm).split())} "
+
+    def tem_laudo(exame: str) -> bool:
+        exame_norm = normalizar(exame)
+        if evidencia_de_faltante(exame_norm, markdown_norm):
+            return True
+        if exame in evidencia:
+            return evidencia[exame] == evidencia_laboratorio.COM_RESULTADO
+        if falta_laudo(exame_norm, markdown_norm):
+            return False
+        termos = (normalizar(t) for t in evidencia_laboratorio.termos_do_item(exame, sinonimos_de))
+        return any(f" {t} " in fora_das_listas for t in termos if t)
+
+    tirados: list[str] = []
+    for item in nao_pedidos:
+        if not tem_laudo(item["exame"]):
+            tirados.append(item["exame"])
+            comparativo[:] = [i for i in comparativo if i is not item]
+        elif item["status"] == "encontrado":
+            item["status"] = "extra_no_ocr"
+            item["justificativa"] = JUSTIFICATIVA_NAO_PEDIDO
+    return tirados

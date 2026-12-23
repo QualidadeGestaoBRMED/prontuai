@@ -16,7 +16,8 @@ APAGAR as datas da janela, e devolve:
   None             o nome nem aparece no texto: a regra não opina.
 
 O exame pedido que fica "so_lista" vira faltante ("Não encontrado" na tela), e o que
-o BRNET nem pediu sai da comparação: ver `resolver_so_lista`. Até 23/12/2026 era só um
+o BRNET nem pediu sai da comparação: ver `resolver_so_lista` e
+`laudo_evidencia.tirar_nao_pedidos_sem_laudo`. Até 23/12/2026 era só um
 selo ("Só na lista do ASO"), que avisava o revisor sem mudar a decisão. Não chama API e
 não envia dado a ninguém; roda sobre o markdown local.
 
@@ -264,41 +265,30 @@ def reconhecer_pelo_valor_lido(comparativo: list[dict[str, Any]], markdown: str)
 
 def resolver_so_lista(
     comparativo: list[dict[str, Any]],
-    foi_pedido: Callable[[str], bool],
     prova_pelo_conteudo: Callable[[str], Optional[str]] = lambda _exame: None,
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     """
-    Decide o exame que ficou "so_lista", no lugar. Devolve (faltantes, descartados). Roda depois de `anotar_comparativo` e
-    `reconhecer_pelo_valor_lido`.
+    Vira faltante, no lugar, o exame que ficou "so_lista", como na exigência de laudo (`laudo_evidencia`). Devolve os
+    exames. Roda depois de `anotar_comparativo` e `reconhecer_pelo_valor_lido`; o que o BRNET não pediu já saiu em
+    `laudo_evidencia.tirar_nao_pedidos_sem_laudo`.
 
-    Pedido pelo BRNET: vira faltante, como na exigência de laudo (`laudo_evidencia`). Não pedido: sai da comparação — a
-    comparação dava como "encontrado" o hemograma impresso na ficha de recepção de quem só fez o clínico (22 documentos
-    de 01/11 a 23/12/2026, todos aprovados pelo revisor), e virar faltante seria cobrar exame que ninguém pediu.
     `prova_pelo_conteudo` é a mesma prova que recupera faltante pelo catálogo: com ela, o exame segue encontrado.
     """
     faltantes: list[str] = []
-    descartados: list[str] = []
-    ficam: list[dict[str, Any]] = []
     for item in comparativo:
         if item.get("evidencia") != SO_LISTA:
-            ficam.append(item)
             continue
         exame = item["exame"]
         if prova_pelo_conteudo(exame):
             item["evidencia"] = COM_RESULTADO
-        elif not foi_pedido(exame):
-            descartados.append(exame)
             continue
-        else:
-            item.pop("evidencia")
-            item.pop("linha_origem", None)
-            item["status"] = "faltante"
-            item["justificativa"] = JUSTIFICATIVA_SO_LISTA
-            item["ajuste"] = {"regra": "exigir_laudo", "tipo": "LABORATORIO", "antes": "encontrado"}
-            faltantes.append(exame)
-        ficam.append(item)
-    comparativo[:] = ficam
-    return faltantes, descartados
+        item.pop("evidencia")
+        item.pop("linha_origem", None)
+        item["status"] = "faltante"
+        item["justificativa"] = JUSTIFICATIVA_SO_LISTA
+        item["ajuste"] = {"regra": "exigir_laudo", "tipo": "LABORATORIO", "antes": "encontrado"}
+        faltantes.append(exame)
+    return faltantes
 
 
 def descartar_extras_do_mesmo_resultado(

@@ -1460,6 +1460,24 @@ async def _processar_documento_completo_impl(
     )
     logger.info(f"[WORKFLOW] Validação concluída em {time.perf_counter() - t_validacao:.2f}s")
 
+    # Exame que o BRNET não pediu só fica na tabela, como extra, se estiver de fato no
+    # PDF; o que o documento apenas cita na lista do ASO sai (23/12/2026).
+    if not resultado_validacao.get("erro") and evidencia_laboratorio.HABILITADA:
+        try:
+            tirados = laudo_evidencia.tirar_nao_pedidos_sem_laudo(
+                resultado_validacao.get("exames_comparativo", []),
+                markdown_content or "",
+                _normalizar_busca,
+                lambda exame: validacao_service.foi_pedido(exame, exames_brnet),
+                exam_catalog_source.sinonimos_de,
+            )
+            _refazer_veredito(resultado_validacao)
+            if tirados:
+                _log_event("nao_pedidos_so_citados", run_id=run_id, exames=tirados)
+        except Exception as e:
+            # Só limpa a tabela: falha aqui não pode derrubar a validação.
+            logger.warning(f"[WORKFLOW] Exames não pedidos falhou: {type(e).__name__}: {e}")
+
     # Corrige o veredito pelo conteúdo do laudo, sobre o markdown local. Fica depois
     # da comparação para que nenhuma chamada nova à OpenAI seja feita.
     if not resultado_validacao.get("erro") and (
@@ -1478,7 +1496,7 @@ async def _processar_documento_completo_impl(
             _log_event("laudo_evidencia", run_id=run_id, mudancas=mudancas_laudo)
 
     # Laboratório cujo nome só está na lista do ASO, sem resultado no PDF: o exame
-    # pedido vira faltante e o que o BRNET não pediu sai da comparação (23/12/2026).
+    # pedido vira faltante (23/12/2026). O não pedido já saiu acima.
     if not resultado_validacao.get("erro") and evidencia_laboratorio.HABILITADA:
         comparativo_lab = resultado_validacao.get("exames_comparativo", [])
         markdown_busca = f" {_normalizar_busca(markdown_content or '')} "
@@ -1488,15 +1506,14 @@ async def _processar_documento_completo_impl(
             )
             if so_lista:
                 evidencia_laboratorio.reconhecer_pelo_valor_lido(comparativo_lab, markdown_content or "")
-                faltantes_lab, descartados_lab = evidencia_laboratorio.resolver_so_lista(
+                faltantes_lab = evidencia_laboratorio.resolver_so_lista(
                     comparativo_lab,
-                    lambda exame: validacao_service.foi_pedido(exame, exames_brnet),
                     lambda exame: laudo_evidencia.evidencia_de_faltante(_normalizar_busca(exame), markdown_busca),
                 )
-                if faltantes_lab or descartados_lab:
+                if faltantes_lab:
                     _refazer_veredito(resultado_validacao)
                     # Só nomes de exame: a linha de origem pode ter dado do paciente.
-                    _log_event("exames_so_lista", run_id=run_id, faltantes=faltantes_lab, descartados=descartados_lab)
+                    _log_event("exames_so_lista", run_id=run_id, faltantes=faltantes_lab)
             extras_repetidos = evidencia_laboratorio.descartar_extras_do_mesmo_resultado(
                 comparativo_lab, markdown_content or "", exam_catalog_source.sinonimos_de
             )
