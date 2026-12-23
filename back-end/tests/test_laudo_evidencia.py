@@ -158,10 +158,10 @@ def test_exame_com_laudo_continua_encontrado():
 
 
 def test_tipos_fora_da_regra_nao_sao_exigidos():
-    # Transaminases, hemograma, espirometria e RX comum barravam mais documentos
-    # certos do que pegavam: ficam fora da exigência.
+    # Transaminases, hemograma e RX comum barravam mais documentos certos do que
+    # pegavam: ficam fora da exigência. A espirometria saiu daqui na carga 037.
     itens = [("TGO (AST)", "encontrado"), ("HEMOGRAMA COMPLETO COM PLAQUETAS", "encontrado"),
-             ("ESPIROMETRIA", "encontrado"), ("RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL", "encontrado")]
+             ("RADIOGRAFIA DE COLUNA LOMBO SACRA AP/PERFIL", "encontrado")]
     status, mud = ajusta(itens, "ATESTADO DE SAÚDE OCUPACIONAL lista de exames sem laudo")
     assert set(status.values()) == {"encontrado"} and not mud
 

@@ -1,0 +1,41 @@
+{
+  "versao": "037",
+  "descricao": "Espirometria passa a exigir o laudo: nomes, medidas e conclusões que o identificam (23/12/2026).",
+  "regras": [
+    {
+      "chave": "marca_laudo.espirometria",
+      "perfil": "espirometria",
+      "papel": "marca_laudo",
+      "ordem": 60,
+      "padrao_nome": "ESPIROMETR",
+      "condicao": {
+        "regex": "INDICES? ESPIROMETRIC|FUNC(?:AO|OES) PULMONAR|PULMONARY FUNCTION|VOLUME PULMONAR|DISTURBIO VENTILATORIO|LAUDO (?:DE |DA )?ESPIROMETR|EXAME ESPIROMETRIA DATA DE (?:EMISSAO|IMPRESSAO|REGISTRO)|(?:PERFIL|PADRAO) RESTRITIVO|CURVA FLUXO|FLUXO VOLUME|ESPIROMETRIA (?:NORMAL|DENTRO|SEM ALTERAC)|CAPACIDADE VITAL|\\b(?:FVC|FEV ?1|CVF|VEF ?1|PEF|FEF ?25|TIFFENEAU)\\b"
+      },
+      "parametros": {
+        "tipo": "ESPIROMETRIA",
+        "estrategia": "marca"
+      },
+      "motivo": null,
+      "exemplos": {
+        "nome_sim": [
+          "ESPIROMETRIA"
+        ],
+        "texto_sim": [
+          " EXAME ESPIROMETRIA INDICE ESPIROMETRICOS DENTRO DOS PADROES DE NORMALIDADE ",
+          " PROVA DE FUNCAO PULMONAR ",
+          " RESULTADOS DE TESTE DE FUNCOES PULMONARES ",
+          " PULMONARY FUNCTION REPORT ",
+          " EXAME ESPIROMETRIA DATA DE EMISSAO DO LAUDO 07 12 2026 NORMAL ",
+          " FVC 4 32 FEV1 3 51 "
+        ],
+        "texto_nao": [
+          " ESPIROMETRIA 10 11 2026 SPIROMETRY ",
+          " DETECTADO NO EXAME COMPLEMENTAR DE ESPIROMETRIA REALIZADO EM ",
+          " ANAMNESE PARA ESPIROMETRIA ",
+          " 04 EXAMES ACUIDADE VISUAL ESPIROMETRIA AUDIOMETRIA TONAL "
+        ]
+      },
+      "notas": "23/12/2026: a regra existia sem condição e a espirometria só citada no ASO passava como encontrada. A declaração de alteração respiratória e a anamnese citam o exame e não são laudo. Medido contra o revisor: set/out pega 9 ausentes e barra 1 aprovado; nov/dez, 8 e 2 (a não pedida pelo BRNET sai antes, sem barrar)."
+    }
+  ]
+}

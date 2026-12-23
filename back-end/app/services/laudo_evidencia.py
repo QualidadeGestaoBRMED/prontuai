@@ -19,7 +19,8 @@ Medido por replay no texto gravado de 2.581 documentos revisados (14/09 a 05/10/
 contra a decisão do revisor: (1) +15 corrigidos, −2; (2) +25 corrigidos, −9. Os
 tipos de (2) foram escolhidos em 14/09–28/09 e confirmados fora da amostra em 05/10.
 Glicose e transaminases ficaram FORA de (2): barravam mais documentos certos do que
-pegavam. Hemograma, espirometria, RX comum, EEG e toxicológico também ficaram fora.
+pegavam. Hemograma, RX comum, EEG e toxicológico também ficaram fora.
+A espirometria entrou em 23/12/2026 (carga 037), depois de reconhecidos os outros nomes do laudo.
 Mexer nas listas sem medir de novo reintroduz o erro.
 
 Ajustes de 20/10/2026, cada um medido no texto gravado de 14/09 a 19/10 (conferência
