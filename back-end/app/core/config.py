@@ -25,6 +25,9 @@ class Settings:
     LOG_FILE = os.getenv("LOG_FILE", "logs/app.log")
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     LOG_FORMAT = os.getenv("LOG_FORMAT", "plain")
+    # Grava em disco o OCR (`ocr_resultados/`) e a validação (`auditoria_validacao/`) de cada envio.
+    # São dados de paciente em texto aberto: só para depurar em ambiente local.
+    SALVAR_ARQUIVOS_DE_DEPURACAO = os.getenv("SALVAR_ARQUIVOS_DE_DEPURACAO", "false").lower() == "true"
     AUDIT_LOG_ENABLED = os.getenv("AUDIT_LOG_ENABLED", "true").lower() == "true"
 
     # Varredura determinística do markdown pelos termos do catálogo de exames.

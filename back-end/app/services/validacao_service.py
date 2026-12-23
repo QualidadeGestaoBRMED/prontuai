@@ -1,6 +1,7 @@
 import os
 import re
 import unicodedata
+from uuid import uuid4
 from typing import List, Dict, Any, Optional
 import logging
 import hashlib
@@ -380,10 +381,16 @@ async def comparar_exames_com_rag(exames_ocr: list[str], exames_brnet: list[str]
 
 
 def salvar_auditoria(cpf: str, obrigatorios: List[str], enviados: List[str], resultado: Dict[str, Any]):
-    """Salva o resultado da validação para auditoria."""
+    """
+    Salva o resultado da validação em arquivo, para depuração. Desligado por
+    padrão (`SALVAR_ARQUIVOS_DE_DEPURACAO`): o arquivo leva o CPF, ninguém o lê e
+    o mesmo resultado já fica gravado no documento, no banco.
+    """
+    if not settings.SALVAR_ARQUIVOS_DE_DEPURACAO:
+        return ""
     os.makedirs("auditoria_validacao", exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    fn = f"auditoria_validacao/validacao_{cpf}_{ts}.json"
+    fn = f"auditoria_validacao/validacao_{uuid4().hex}_{ts}.json"
     with open(fn, "w", encoding="utf-8") as f:
         json.dump({
             "cpf": cpf,

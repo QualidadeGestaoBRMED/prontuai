@@ -1,3 +1,4 @@
+import hashlib
 import os
 import asyncio
 import time
@@ -1747,12 +1748,13 @@ async def _ocr_pipeline_impl(
 
     # Salvar markdown
     caminho_md = None
-    if salvar_markdown:
+    # O texto inteiro do prontuário em arquivo: só para depuração, e nunca com o nome do PDF.
+    if salvar_markdown and settings.SALVAR_ARQUIVOS_DE_DEPURACAO:
         os.makedirs("ocr_resultados", exist_ok=True)
         from datetime import datetime
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        base_nome = os.path.splitext(file.filename)[0]
-        caminho_md = f"ocr_resultados/ocr_{base_nome}_{timestamp}.md"
+        resumo = hashlib.sha256((file.filename or "").encode("utf-8")).hexdigest()[:8]
+        caminho_md = f"ocr_resultados/ocr_{resumo}_{timestamp}.md"
         with open(caminho_md, "w", encoding="utf-8") as f:
             f.write(markdown)
         logger.info(f"[OCR] Markdown salvo em: {caminho_md}")
